@@ -35,7 +35,7 @@ def cut(s, n): s = str(s or ""); return s if len(s) <= n else s[:n] + "\n… (cu
 
 # ---------- models ----------
 def local_models():
-    ids = json.load(open(HOME + "/.local/share/strata-ondemand/models.json"))
+    ids = [i for i, p in json.load(open(HOME + "/.local/share/strata-ondemand/models.json")).items() if isinstance(p, str) or all(os.path.exists(os.path.expanduser(x)) for x in p["llama"] if x.endswith(".gguf"))]  # not the ones still being downloaded
     try: c = json.load(open(HOME + "/.config/opencode/opencode.json"))["providers"]["strata"]["models"]
     except Exception: c = {}
     return [{"id": i, "name": re.sub(r" \(.*\)$", "", c.get(i, {}).get("name", i)), "photos": "image" in c.get(i, {}).get("capabilities", {}).get("input", []), "room": c.get(i, {}).get("limit", {}).get("input", 24000)} for i in ids]
@@ -100,6 +100,7 @@ def wish(text, photo):
 _film = r"(?:videos?|video clips?|clips?|gifs?|animations?|movies?)"
 _move = re.compile(r"\b(?:animate|bring (?:it|this|that|her|him|them|the \w+) to life|(?:make|have|let) (?:it|this|that|her|him|them|the \w+) (?:move|moving|dance|walk|run|drive|fly|wave|talk)|(?:into|to|as) (?:an? |the )?(?:\w+ )?" + _film + r"|(?:make|turn|do|give me|want|need|now|generate|create|convert)(?: me| it| this| that| her| him| them)?(?: as| into| to)?(?: an?| the)?(?: short| quick| new| full)* " + _film + r"|" + _film + r" of (?:it|this|that|her|him|them))\b(?! (?:camera|game|call|player|star|poster|theat|controller|card))|^\W*(?:an? |the )?" + _film + r"\W*$", re.I)
 _still = re.compile(r"\b(?:no|not|without|don'?t want|instead of) (?:a |an |the |any )?" + _film + r"\b|\b(?:as|into|just|only|it|back to) (?:a |an |single |still |the )*(?:picture|image|photo)\b|^\W*(?:an? |the )?(?:picture|image|photo)\W*$", re.I)
+ABOUT_SELF = re.compile(r"\b(?:yourself|(?:who|what|which model|how (?:big|fast|smart|old)) are you|(?:what|which) (?:ai |language |llm )?models?\b.{0,40}\b(?:you|have|use|using|installed|available|switch|loaded|running|there)|(?:can|could|do|how do|how can|how could|did|does) (?:you|this) (?:work|improve|learn|evolve|upgrade|update|fix yourself|see photos|run (?:locally|offline)|store|remember|know about yourself|unload|switch)|your (?:own |current )?(?:model|models|setup|architecture|source|code|memory|memories|tools|speed|limits?|limitations?|weaknesses|abilities|settings|failures?|errors?|version|lock|guide|services?|benchmarks?)|this (?:ai |whole )?(?:setup|system|architecture|assistant|app)\b|(?:the )?(?:self.?improve\w*|self.?aware\w*)|(?:strata|llama\.cpp|comfyui|nemochonk|nemotron|gemma)\b.{0,60}\?)", re.I)
 def other_mode(t, kind, last):
     """Whether a message in image mode really asks for a video, or the other way round."""
     if kind != "video": return "video" if _move.search(t) and not re.search(r"\b(?:no|not|without|don'?t want|instead of) (?:a |an |the |any )?" + _film + r"\b", t, re.I) else None
@@ -296,6 +297,7 @@ class Talk:
             if not draw or r["steer"]: self.wake(r)
             if r.get("words"): nudge0 = [{"role": "user", "content": "(Automatic note: the user chose to stay in the chat, without making a picture or video. Answer in words, and do not offer it again.)"}]
             else: nudge0 = []
+            if not draw: self.know(r)
             webs = 0; nudge = []
             for _ in range(0 if draw and not r["steer"] else 60):
                 self.take(r); tools = [t for k in self.kinds() for t in TOOLS[k]] + (PICTURE if os.path.isdir(COMFY_DIR) and not r.get("words") else []) + SETUP
@@ -392,6 +394,17 @@ class Talk:
             else: ms[i + 1:] = [m for m in tail if m["role"] == "user"]
             self.start(draw)
         changed()
+    def know(self, r):
+        """A question about the assistant itself is looked up before the model answers, so that no model answers it from imagination."""
+        with self.lock: m = self.d["ms"][-1]
+        if m["role"] != "user" or not isinstance(m["content"], str) or len(m["content"]) > 400 or not ABOUT_SELF.search(m["content"]): return
+        w = qm.one_line(m["content"], 200); i = "s" + secrets.token_hex(6); r["doing"] = "Looking up its own setup…"; changed()
+        try: found = SELF.ask(w)
+        except Exception as e: SELF.problem(f"looking up the setup failed: {type(e).__name__}"); return
+        with self.lock:
+            if r["stop"]: raise Stopped
+            self.d["ms"].append({"role": "assistant", "content": "", "tool_calls": [{"id": i, "type": "function", "function": {"name": "about_setup", "arguments": json.dumps({"question": w}, ensure_ascii=False)}}]})
+        self.add(r, {"role": "tool", "tool_call_id": i, "content": found, "_title": "Looked up its own setup", "_ok": True})
     def wanted(self, r):
         """If the newest message clearly asks for a picture or video: asks whether to switch, before any model is loaded."""
         if not os.path.isdir(COMFY_DIR): return None

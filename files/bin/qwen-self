@@ -83,7 +83,7 @@ def models():
     except (OSError, ValueError, KeyError): info = {}
     for i, p in ids.items():
         c = info.get(i, {}); s = "" if isinstance(p, str) else f", {sum(size(x) for x in p['llama'] if x.endswith('.gguf')):.1f} GB on disk"
-        out.append(f"- {re.sub(r' [(].*[)]$', '', c.get('name', i))} (id {i}): run by {'Strata, preset ' + p if isinstance(p, str) else 'llama.cpp'}{s}; {'sees photos' if 'image' in c.get('capabilities', {}).get('input', []) else 'text only'}; context {c.get('limit', {}).get('context', '?')} tokens; {'LOADED NOW' if i in on else 'not loaded'}")
+        out.append(f"- {re.sub(r' [(].*[)]$', '', c.get('name', i))} (id {i}): run by {'Strata, preset ' + p if isinstance(p, str) else 'llama.cpp'}{s}; {'sees photos' if 'image' in c.get('capabilities', {}).get('input', []) else 'text only'}; context {c.get('limit', {}).get('context', '?')} tokens; {'LOADED NOW' if i in on else 'not loaded' if isinstance(p, str) or all(os.path.exists(os.path.expanduser(x)) for x in p['llama'] if x.endswith('.gguf')) else 'STILL BEING DOWNLOADED, not usable yet'}")
     d = HOME + "/ComfyUI/models/diffusion_models"
     if os.path.isdir(d): out += [f"- image or video model {n.removesuffix('.safetensors')}: run by ComfyUI, {size(d + '/' + n):.1f} GB" for n in sorted(os.listdir(d)) if n.endswith(".safetensors")]
     return out
@@ -98,7 +98,7 @@ def facts():
         except (OSError, ValueError, KeyError): return 0
     head = sh("git", "log", "-1", "--format=%h, %cd: %s", "--date=format:%-d %b %Y %H:%M", cwd=REPO)[1] if os.path.isdir(REPO + "/.git") else "no history yet"
     return "\n".join(["Models:", *models(), f"Now: {st.get('answers', 0)} answers and {st.get('pictures', 0)} pictures being made, {st.get('waiting', 0)} waiting. ComfyUI is {'running' if comfy else 'closed'}.",
-        "Services: " + ", ".join(f"{s} {sh('systemctl', '--user', 'is-active', s)[1]}" for s in SERVICES) + ".", "Graphics card (name, used, total, °C, driver): " + gpu, f"Memory: {mem['MemAvailable']:.0f} of {mem['MemTotal']:.0f} GB free. Disk: {disk.free / 1e9:.0f} of {disk.total / 1e9:.0f} GB free.",
+        "Services: " + ", ".join(f"{s} {sh('systemctl', '--user', 'is-active', s)[1]}" for s in SERVICES) + ".", "Graphics card (name, used, total, °C, driver): " + gpu, f"Memory: {mem['MemAvailable']:.0f} of {mem['MemTotal']:.0f} GB free. Disk: {disk.free / 1e9:.0f} of {disk.total / 1e9:.0f} GB free." + (" THAT IS LOW: tell the user, at least 25 GB should stay free." if disk.free < 25e9 else ""),
         "Versions: " + ", ".join(f"{a} {b.removeprefix('strata ')}" for a, b in ver) + ".", f"Paired phones: {phones('qwen-chat')} for chat, {phones('qwen-mail')} for mail.", "Last change to the setup: " + head])
 def problems(days=7):
     """What failed lately: only kinds and counts, never what anybody asked."""
@@ -173,8 +173,7 @@ def test():
     for rel, _, new in c:
         if rel == "strata-ondemand/models.json" and not bad:
             for i, p in json.loads(new).items():
-                if not isinstance(p, str): bad += [f"{i}: {x} is not there" for x in p["llama"] if x.endswith(".gguf") and not os.path.exists(os.path.expanduser(x))]
-                elif not os.path.exists(f"{HOME}/.local/state/strata/launch/{p}.choices.json"): bad.append(f"{i}: Strata has no preset {p}")
+                if isinstance(p, str) and not os.path.exists(f"{HOME}/.local/state/strata/launch/{p}.choices.json"): bad.append(f"{i}: Strata has no preset {p}")
     for f in sorted(os.listdir(SRC + "/tests")) if os.path.isdir(SRC + "/tests") else []:
         r, o = sh(sys.executable, f"{SRC}/tests/{f}", timeout=120)
         if r: bad.append(f"test {f}: {o[-300:]}")

@@ -30,7 +30,8 @@ class Gone(Exception): pass
 
 def log(*a): print(*a, flush=True)
 def presets():
-    with open(MODELS) as f: return json.load(f)
+    """The models that can be used now. One whose files are still being downloaded is left out until they are all there."""
+    with open(MODELS) as f: return {i: p for i, p in json.load(f).items() if isinstance(p, str) or os.path.exists(LLAMA) and all(os.path.exists(os.path.expanduser(x)) for x in p["llama"] if x.endswith(".gguf"))}
 
 def get_ids(port):
     try:
@@ -149,7 +150,7 @@ def client_gone(sock):
 def acquire(model, sock):
     """Waits in line for the graphics card, then counts this prompt as active. model None: a picture."""
     global active, images, last_use
-    if model and model not in presets(): raise Refused(404, f"Unknown model '{model}'. Add it to {MODELS}.")
+    if model and model not in presets(): raise Refused(404, f"'{model}' is not here. It may still be downloading, or it is missing in {MODELS}.")
     me = object(); end = time.monotonic() + PATIENCE
     def wait_until(ready):
         while not ready():

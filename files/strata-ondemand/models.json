@@ -1,4 +1,90 @@
 {
   "qwen4-35b-a3b-gsq-rco-iq3_xxs": "qwen",
-  "nemochonk-compact": "nemochonk"
+  "nemochonk-compact": "nemochonk",
+  "nemotron-bolt-e4b": {
+    "llama": [
+      "-m",
+      "~/.local/share/llama/models/Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf",
+      "--spec-draft-model",
+      "~/.local/share/llama/models/Nemotron-3.5-Bolt-E4B-DFlash-BF16.gguf",
+      "--spec-type",
+      "draft-dflash",
+      "--spec-draft-n-max",
+      "7",
+      "--spec-draft-ngl",
+      "999",
+      "-c",
+      "65536",
+      "-np",
+      "1",
+      "-ngl",
+      "999",
+      "--jinja",
+      "--temp",
+      "1.0",
+      "--top-p",
+      "0.95"
+    ]
+  },
+  "gemma-4-e2b": {
+    "llama": [
+      "-m",
+      "~/.local/share/llama/models/gemma-4-E2B_q4_0-it.gguf",
+      "--mmproj",
+      "~/.local/share/llama/models/gemma-4-E2B-it-mmproj.gguf",
+      "-c",
+      "65536",
+      "-ngl",
+      "999",
+      "-np",
+      "1",
+      "--jinja",
+      "--temp",
+      "1.0",
+      "--top-p",
+      "0.95",
+      "--top-k",
+      "64"
+    ]
+  },
+  "gemma-4-e4b": {
+    "llama": [
+      "-m",
+      "~/.local/share/llama/models/gemma-4-E4B_q4_0-it.gguf",
+      "--mmproj",
+      "~/.local/share/llama/models/gemma-4-E4B-it-mmproj.gguf",
+      "-c",
+      "65536",
+      "-ngl",
+      "999",
+      "-np",
+      "1",
+      "--jinja",
+      "--temp",
+      "1.0",
+      "--top-p",
+      "0.95",
+      "--top-k",
+      "64"
+    ]
+  },
+  "gemma-4-26b-a4b": {
+    "llama": [
+      "-m",
+      "~/.local/share/llama/models/gemma-4-26B_q4_0-it.gguf",
+      "--mmproj",
+      "~/.local/share/llama/models/gemma-4-26B-it-mmproj.gguf",
+      "-c",
+      "65536",
+      "-np",
+      "1",
+      "--jinja",
+      "--temp",
+      "1.0",
+      "--top-p",
+      "0.95",
+      "--top-k",
+      "64"
+    ]
+  }
 }

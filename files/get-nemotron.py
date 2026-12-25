@@ -22,4 +22,6 @@ if not os.path.exists(f"{H}/{TAG}/llama-server"):
             for m in z.getmembers(): m.name = m.name.split("/", 1)[-1] if m.name.startswith(("llama-", "./llama-", "cudart")) and "/" in m.name else m.name
             z.extractall(t, filter="data")
         os.remove(f)
-print("llama.cpp:", os.listdir(f"{H}/{TAG}")[:6])
+cur = f"{H}/current"
+if not os.path.exists(cur): os.symlink(TAG, cur)
+print("llama.cpp:", TAG, "ready" if os.path.exists(cur + "/llama-server") else "is NOT complete")

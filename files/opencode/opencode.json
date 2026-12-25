@@ -75,7 +75,8 @@
           "capabilities": {
             "tools": true,
             "input": [
-              "text"
+              "text",
+              "image"
             ],
             "output": [
               "text"
@@ -120,6 +121,141 @@
             "context": 32768,
             "input": 28672,
             "output": 4096
+          }
+        },
+        "nemotron-bolt-e4b": {
+          "name": "Nemotron 3.5 Bolt E4B (llama.cpp, local)",
+          "type": "chat",
+          "capabilities": {
+            "tools": true,
+            "input": [
+              "text"
+            ],
+            "output": [
+              "text"
+            ],
+            "reasoning": {
+              "supported": true,
+              "toggle": true
+            }
+          },
+          "compatibility": {
+            "reasoningField": "reasoning_content"
+          },
+          "variants": [
+            {
+              "id": "none",
+              "body": {
+                "reasoning_effort": "none"
+              }
+            }
+          ],
+          "limit": {
+            "context": 65536,
+            "input": 49152,
+            "output": 16384
+          }
+        },
+        "gemma-4-e2b": {
+          "name": "Gemma 4 E2B (llama.cpp, local)",
+          "type": "chat",
+          "capabilities": {
+            "tools": true,
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ],
+            "reasoning": {
+              "supported": true,
+              "toggle": true
+            }
+          },
+          "compatibility": {
+            "reasoningField": "reasoning_content"
+          },
+          "variants": [
+            {
+              "id": "none",
+              "body": {
+                "reasoning_effort": "none"
+              }
+            }
+          ],
+          "limit": {
+            "context": 65536,
+            "input": 49152,
+            "output": 16384
+          }
+        },
+        "gemma-4-e4b": {
+          "name": "Gemma 4 E4B (llama.cpp, local)",
+          "type": "chat",
+          "capabilities": {
+            "tools": true,
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ],
+            "reasoning": {
+              "supported": true,
+              "toggle": true
+            }
+          },
+          "compatibility": {
+            "reasoningField": "reasoning_content"
+          },
+          "variants": [
+            {
+              "id": "none",
+              "body": {
+                "reasoning_effort": "none"
+              }
+            }
+          ],
+          "limit": {
+            "context": 65536,
+            "input": 49152,
+            "output": 16384
+          }
+        },
+        "gemma-4-26b-a4b": {
+          "name": "Gemma 4 26B A4B (llama.cpp, local)",
+          "type": "chat",
+          "capabilities": {
+            "tools": true,
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ],
+            "reasoning": {
+              "supported": true,
+              "toggle": true
+            }
+          },
+          "compatibility": {
+            "reasoningField": "reasoning_content"
+          },
+          "variants": [
+            {
+              "id": "none",
+              "body": {
+                "reasoning_effort": "none"
+              }
+            }
+          ],
+          "limit": {
+            "context": 65536,
+            "input": 49152,
+            "output": 16384
           }
         }
       }

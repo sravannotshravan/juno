@@ -23,7 +23,7 @@ On the phone: tap the model's name at the bottom, then pick one. In OpenCode: th
 
 ## Which model is best for what
 ~ best model recommend compare quality speed coding photos quick smart
-Qwen4-35B-A3B: the best all-rounder here, for coding, tools, photos and using the screen, about 92 tokens a second. Gemma 4 26B A4B: harder questions and photos. Gemma 4 E4B and E2B: small and quick, see photos. Nemotron 3.5 Bolt E4B: quick chat and tool use, text only, made by NVIDIA from Gemma 4 E4B. NemoChonk 95B: large, about 39 tokens a second, fills almost all memory, text only.
+Qwen4-35B-A3B: the best all-rounder here, for coding, tools, photos and using the screen, about 92 tokens a second. Gemma 4 26B A4B: harder questions and photos. Gemma 4 E4B and E2B: small and quick, see photos. Nemotron 3.5 Bolt E4B: quick chat and tool use, text only, made by NVIDIA from Gemma 4 E4B. NemoChonk 95B: large, about 39 tokens a second, fills almost all memory; it can see photos, but reads them slowly, on the processor.
 For improving this setup, use Qwen4-35B or Gemma 4 26B: the small ones make more mistakes in code.
 
 ## Add a new language model

@@ -1,0 +1,12 @@
+[Unit]
+Description=Fetch the language models that are still missing
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/QwenSetup/files/get-all-models.sh
+Restart=on-failure
+RestartSec=60
+Nice=10
+
+[Install]
+WantedBy=default.target
