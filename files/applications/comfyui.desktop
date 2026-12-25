@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ComfyUI
+Comment=Make and edit pictures and videos on this laptop
+Exec=__HOME__/.local/bin/comfyui-window
+Icon=comfyui
+Terminal=false
+StartupWMClass=msedge-127.0.0.1__-Default
+Categories=Graphics;

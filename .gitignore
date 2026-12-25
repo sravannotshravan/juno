@@ -1,0 +1,5 @@
+*.apk
+*.pdf
+*.deb
+__pycache__/
+*.new

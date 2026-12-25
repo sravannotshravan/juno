@@ -1,0 +1,126 @@
+diff --git a/asusd/src/asus_armoury.rs b/asusd/src/asus_armoury.rs
+index 6b44cf2..b84e124 100644
+--- a/asusd/src/asus_armoury.rs
++++ b/asusd/src/asus_armoury.rs
+@@ -1,6 +1,6 @@
+ use std::collections::HashMap;
+ use std::sync::Arc;
+-use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+ 
+ use config_traits::StdConfig;
+ use log::{debug, error, info, warn};
+@@ -522,12 +522,24 @@ impl AsusArmouryAttribute {
+             FirmwareAttribute::NvDynamicBoost
+             | FirmwareAttribute::NvTempTarget
+             | FirmwareAttribute::DgpuTgp => {
+-                let _ = std::process::Command::new("systemctl")
+-                    .args([
+-                        "try-restart",
+-                        "nvidia-powerd.service",
+-                    ])
+-                    .output();
++                // Wait for a burst of changes to settle: one restart per change
++                // trips systemd's start limit and leaves the service failed.
++                static LATEST: AtomicU64 = AtomicU64::new(0);
++                let ticket = LATEST.fetch_add(1, Ordering::SeqCst) + 1;
++                tokio::spawn(async move {
++                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
++                    if LATEST.load(Ordering::SeqCst) != ticket {
++                        return;
++                    }
++                    tokio::task::spawn_blocking(|| {
++                        let _ = std::process::Command::new("systemctl")
++                            .args([
++                                "try-restart",
++                                "nvidia-powerd.service",
++                            ])
++                            .output();
++                    });
++                });
+             }
+             _ => {}
+         }
+diff --git a/rog-aura/data/aura_support.ron b/rog-aura/data/aura_support.ron
+index 0b7a773..69a5817 100644
+--- a/rog-aura/data/aura_support.ron
++++ b/rog-aura/data/aura_support.ron
+@@ -1,4 +1,13 @@
+ ([
++    (
++        device_name: "FA401WV",
++        product_id: "",
++        layout_name: "",
++        basic_modes: [],
++        basic_zones: [],
++        advanced_type: r#None,
++        power_zones: [Keyboard],
++    ),
+     (
+         device_name: "FA506I",
+         product_id: "",
+diff --git a/rog-control-center/ui/main_window.slint b/rog-control-center/ui/main_window.slint
+index 85b8473..fa139d6 100644
+--- a/rog-control-center/ui/main_window.slint
++++ b/rog-control-center/ui/main_window.slint
+@@ -78,7 +78,7 @@ export component MainWindow inherits Window {
+             side-bar := SideBar {
+                 model: [
+                     @tr("Menu1" => "System Control"),
+-                    @tr("Menu2" => "Keyboard Aura"),
++                    AuraPageData.available_mode_names.length > 0 ? @tr("Menu2" => "Keyboard Aura") : @tr("Keyboard Light"),
+                     @tr("Menu3" => "AniMe Matrix"),
+                     @tr("Menu4" => "Slash Lighting"),
+                     @tr("Menu5" => "Fan Curves"),
+diff --git a/rog-control-center/ui/pages/aura.slint b/rog-control-center/ui/pages/aura.slint
+index e7c3d2a..2814f4d 100644
+--- a/rog-control-center/ui/pages/aura.slint
++++ b/rog-control-center/ui/pages/aura.slint
+@@ -8,6 +8,8 @@ import { AuraPowerGroup, AuraPowerGroupOld } from "../widgets/aura_power.slint";
+ export component PageAura inherits Rectangle {
+     property <bool> show_fade_cover: false;
+     property <bool> show_aura_power: false;
++    // Single-colour keyboards have no modes, colours or LED power zones to set
++    property <bool> has_modes: AuraPageData.available_mode_names.length > 0;
+     callback external_colour_change();
+     external_colour_change() => {
+         c1.colourbox = AuraPageData.led_mode_data.colour1;
+@@ -35,7 +37,7 @@ export component PageAura inherits Rectangle {
+                     }
+                 }
+ 
+-                SystemDropdown {
++                if root.has_modes: SystemDropdown {
+                     width: root.width * 1px / 2px;
+                     text: @tr("Aura mode");
+                     current_index <=> AuraPageData.current_available_mode;
+@@ -55,8 +57,9 @@ export component PageAura inherits Rectangle {
+             }
+ 
+             RogItem {
+-                min-height: 220px;
+-                max-height: 400px;
++                visible: root.has_modes;
++                min-height: root.has_modes ? 220px : 0px;
++                max-height: root.has_modes ? 400px : 0px;
+                 HorizontalLayout {
+                     padding-top: 5px;
+                     spacing: 10px;
+@@ -111,7 +114,7 @@ export component PageAura inherits Rectangle {
+                 }
+             }
+ 
+-            HorizontalLayout {
++            if root.has_modes: HorizontalLayout {
+                 spacing: 10px;
+                 min-height: 80px;
+                 max-height: 90px;
+@@ -180,7 +183,7 @@ export component PageAura inherits Rectangle {
+                 }
+             }
+ 
+-            HorizontalLayout {
++            if root.has_modes: HorizontalLayout {
+                 Button {
+                     text: @tr("Power Settings");
+                     clicked => {

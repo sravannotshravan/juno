@@ -1,0 +1,89 @@
+#!/usr/bin/python3 -I
+"""Qwen Chat Phone: turn phone access on or off, show a one-time pairing code, and remove phones."""
+import datetime, io, json, os, secrets, subprocess, sys, time
+import gi
+gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gtk
+HOME = os.path.expanduser("~"); CONF = os.environ.get("QWEN_CHAT_DIR") or HOME + "/.config/qwen-chat"; UNIT = "qwen-chat-link.service"
+sys.path.insert(0, HOME + "/.local/share/qwen-mail-link/lib")
+
+def load(n, default):
+    try: return json.load(open(f"{CONF}/{n}"))
+    except (FileNotFoundError, ValueError): return default
+def save(n, d):
+    os.makedirs(CONF, mode=0o700, exist_ok=True); t = f"{CONF}/{n}.tmp"
+    with open(os.open(t, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: json.dump(d, f)
+    os.replace(t, f"{CONF}/{n}")
+def forget(n):
+    try: os.remove(f"{CONF}/{n}")
+    except FileNotFoundError: pass
+def ctl(*a): return subprocess.run(["systemctl", "--user", *a], capture_output=True, text=True)
+def access(on):
+    if os.environ.get("QWEN_CHAT_DIR"): return True  # tests run their own copy
+    if on is None: return ctl("is-enabled", UNIT).returncode == 0
+    if on:
+        d = HOME + "/.config/systemd/user"; os.makedirs(d, exist_ok=True)
+        with open(f"{d}/{UNIT}", "w") as f: f.write("[Unit]\nDescription=Qwen Chat phone access\n\n[Service]\nExecStart=%h/.local/bin/qwen-chat-link\nRestart=on-failure\nKillMode=process\nRestartSec=10\nNoNewPrivileges=yes\nUMask=0077\n\n[Install]\nWantedBy=default.target\n")
+        ctl("daemon-reload")
+    r = ctl("enable" if on else "disable", "--now", UNIT)
+    if r.returncode: raise RuntimeError(r.stderr.strip()[:200])
+    return on
+
+class App(Adw.Application):
+    def __init__(self): super().__init__(application_id="local.qwen.ChatPhone"); self.win = self.mine = self.key = None; self.rows = []
+    def do_activate(self):
+        if self.win: self.win.present(); return
+        w = self.win = Adw.ApplicationWindow(application=self, title="Qwen Chat Phone", default_width=500, default_height=740); w.connect("close-request", lambda *_: (self.drop(), False)[1])
+        self.sw = Adw.SwitchRow(title="Phone access", subtitle="Paired phones can chat with your AI, look at your files, and have it change files, run commands and use the screen of this laptop. Pair only your own phone."); self.sw.set_active(access(None)); self.sw.connect("notify::active", self.flip)
+        self.ctl = Adw.ActionRow(title="Screen control", subtitle="Lets Chat see and use your screen, after you allow it on the phone. In the window that opens: pick your screens, turn on “Allow Remote Interaction”, then click Share."); self.set = Gtk.Button(valign=Gtk.Align.CENTER); self.set.connect("clicked", self.setup); self.ctl.add_suffix(self.set); self.shown()
+        g = Adw.PreferencesGroup(); g.add(self.sw); g.add(self.ctl); self.phones = Adw.PreferencesGroup(title="Phones"); self.info = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, css_classes=["dim-label"])
+        self.pic = Gtk.Picture(width_request=300, height_request=300, halign=Gtk.Align.CENTER, visible=False)
+        self.new = Gtk.Button(label="Show a pairing code", halign=Gtk.Align.CENTER, css_classes=["pill", "suggested-action"], visible=False); self.new.connect("clicked", self.code)
+        self.copy = Gtk.Button(label="Copy the code instead", halign=Gtk.Align.CENTER, css_classes=["flat"], visible=False); self.copy.connect("clicked", lambda *_: (w.get_clipboard().set(self.mine[1]), self.toast("Copied. It works once, for 5 minutes. Send it only to your own phone.")))
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_top=20, margin_bottom=20, margin_start=20, margin_end=20)
+        for x in (g, self.info, self.pic, self.new, self.copy, self.phones): b.append(x)
+        t = Adw.ToolbarView(content=Gtk.ScrolledWindow(child=Adw.Clamp(maximum_size=520, child=b), hscrollbar_policy=Gtk.PolicyType.NEVER)); t.add_top_bar(Adw.HeaderBar()); self.over = Adw.ToastOverlay(child=t); w.set_content(self.over); w.present()
+        self.look(); GLib.timeout_add(1000, self.look)
+    def toast(self, t): self.over.add_toast(Adw.Toast(title=GLib.markup_escape_text(t)))
+    def flip(self, *_):
+        if not self.sw.get_active(): self.drop()
+        try: access(self.sw.get_active())
+        except Exception as e: self.toast(f"Could not change phone access: {e}")
+        self.look()
+    def shown(self): on = os.path.exists(CONF + "/screen-token"); self.set.set_label("Turn off" if on else "Set up"); self.set.set_sensitive(True)
+    def setup(self, *_):
+        if os.path.exists(CONF + "/screen-token"): forget("screen-token"); self.shown(); return
+        self.set.set_sensitive(False); from gi.repository import Gio
+        p = Gio.Subprocess.new([HOME + "/.local/bin/qwen-chat-screen", "--setup"], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+        def done(p, r): _, o, _e = p.communicate_utf8_finish(r); self.shown(); self.toast("Screen control is ready" if (o or "").strip() == "ok" else (o or "").strip() or "Screen control could not start.")
+        p.communicate_utf8_async(None, None, done)
+    def drop(self):
+        p = load("link-pair.json", None)
+        if self.mine and p and p.get("secret") == self.mine[0]: forget("link-pair.json")
+        self.mine = None; self.pic.set_visible(False); self.copy.set_visible(False)
+    def code(self, *_):
+        import segno
+        st = load("link-status.json", None)
+        if not st: return
+        key = secrets.token_urlsafe(32); save("link-pair.json", {"secret": key, "until": time.time() + 300}); t = f"QWENCHAT1|{st['id']}|{key}|{st['relay'] or ''}"
+        b = io.BytesIO(); segno.make(t, error="m").save(b, kind="png", scale=8, border=4); self.pic.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(b.getvalue())))
+        self.mine = (key, t); self.pic.set_visible(True); self.copy.set_visible(True); self.look()
+    def remove(self, _, x): save("link.json", {"devices": [y for y in load("link.json", {"devices": []})["devices"] if y["id"] != x["id"]]}); self.look()
+    def look(self):
+        on = self.sw.get_active(); st = load("link-status.json", None) if on else None; l = load("link.json", {"devices": []})["devices"]; p = load("link-pair.json", None)
+        if self.mine and (not p or p["until"] < time.time() or p.get("wrong", 0) > 4 or p["secret"] != self.mine[0] or not st):
+            done = not p and st; self.drop()
+            if done: self.toast("Phone connected")
+        self.new.set_visible(bool(st) and not self.mine)
+        self.info.set_label("" if not on else "Starting…" if not st else "Scan this in the Qwen app on your phone, in Chat. It works once, for 5 minutes." if self.mine else "Ready" if st["online"] else "Waiting for the internet…")
+        key = [(x["id"], (st or {}).get("seen", {}).get(x["id"])) for x in l]
+        if key != self.key:
+            self.key = key
+            for r in self.rows: self.phones.remove(r)
+            self.rows = []
+            for x, (_, seen) in zip(l, key):
+                r = Adw.ActionRow(title=GLib.markup_escape_text(x["name"]), subtitle="Last used " + datetime.datetime.fromtimestamp(seen).strftime("%-d %b, %H:%M") if seen else "Added " + x["added"][:10])
+                b = Gtk.Button(icon_name="user-trash-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"], tooltip_text="Remove this phone"); b.connect("clicked", self.remove, x); r.add_suffix(b); self.phones.add(r); self.rows.append(r)
+            self.phones.set_visible(bool(l))
+        return True
+if __name__ == "__main__": GLib.set_prgname("local.qwen.ChatPhone"); App().run([])

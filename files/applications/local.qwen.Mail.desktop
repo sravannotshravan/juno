@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Qwen Mail
+Comment=Read, ask about and answer your email with local AI
+Exec=__HOME__/.local/bin/qwen-mail-app
+Icon=internet-mail
+Terminal=false
+Categories=Network;Email;
+Keywords=email;ai;gmail;
+StartupWMClass=local.qwen.Mail

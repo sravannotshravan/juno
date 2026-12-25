@@ -1,0 +1,297 @@
+#!/usr/bin/python3
+"""What this setup knows about itself, and how it changes itself safely.
+
+Knowing: a searchable database made from the written guides about the setup, from what its own programs say about themselves in
+their code, and from live facts read at the moment of asking.
+Changing: the folder ~/QwenSetup is a git repository with the source of every script. A change is made there, tested, and applied
+with the user's OK. The version before it is kept, and comes back by itself if a service does not come up again.
+
+  qwen-self ask QUESTION     search, with live facts
+  qwen-self facts            what is installed and going on now
+  qwen-self problems         what failed lately, without what anybody wrote
+  qwen-self note TEXT        remember a lesson about the setup
+  qwen-self diff             what differs between ~/QwenSetup and what is live
+  qwen-self test             check the changed files
+  qwen-self apply WHY        test, keep the old version, switch on, check, and go back if it fails
+  qwen-self undo             go back to the version before the last change
+  qwen-self log              the last changes
+  qwen-self mcp              tool server for OpenCode and Jan
+"""
+import ast, collections, datetime, hashlib, importlib.machinery, importlib.util, json, os, re, shutil, socket, subprocess, sys, time, urllib.request
+sys.dont_write_bytecode = True
+HOME = os.path.expanduser("~"); REPO = os.environ.get("QWEN_SELF_REPO") or HOME + "/QwenSetup"; BASE = os.environ.get("QWEN_SELF_DIR") or HOME + "/.local/share/qwen-self"
+BIN, SRC = HOME + "/.local/bin", REPO + "/files"
+SERVICES = ("strata-ondemand", "qwen-chat-link", "qwen-mail-link")
+short = lambda p: "~" + p[len(HOME):] if p.startswith(HOME) else p
+def sh(*a, timeout=30, cwd=None):
+    try: r = subprocess.run(a, capture_output=True, text=True, timeout=timeout, errors="replace", cwd=cwd); return r.returncode, (r.stdout + r.stderr).strip()
+    except (OSError, subprocess.SubprocessError) as e: return 1, str(e)
+def get(url):
+    try:
+        with urllib.request.urlopen(url, timeout=4) as r: return json.load(r)
+    except (OSError, ValueError): return None
+
+# ---------- the searchable database ----------
+def engine():
+    """The search of qwen-chat-guide, with this setup as its only subject."""
+    l = importlib.machinery.SourceFileLoader("self_guide", BIN + "/qwen-chat-guide"); g = importlib.util.module_from_spec(importlib.util.spec_from_loader("self_guide", l)); l.exec_module(g)
+    g.GUIDES = BASE + "/guides"; g._index_path = lambda: BASE + "/index.db"; read = g._read_guides
+    def guides():
+        entries, apps = read(); return entries + code() + lessons(), apps
+    g._read_guides = guides; g._read_shortcuts = g._read_help = lambda *a: []; g._read_dialogs = lambda *a: []; g._read_apps = lambda *a: ([], {})
+    g._stamp = lambda: hashlib.sha256(json.dumps([g.VERSION, [(p, os.stat(p).st_mtime_ns) for p in sources()]]).encode()).hexdigest()
+    return g
+def programs():
+    l = [f"{BIN}/{n}" for n in sorted(os.listdir(BIN)) if n.startswith(("qwen", "comfyui-window"))]
+    return [p for p in l + [HOME + "/.local/share/strata-ondemand/ondemand.py", HOME + "/ComfyUI/custom_nodes/laptop_helper/__init__.py"] if os.path.isfile(p)]
+def sources():
+    d = BASE + "/guides"; return sorted(d + "/" + n for n in os.listdir(d)) + programs() + [p for p in (BASE + "/lessons.md",) if os.path.exists(p)]
+def code():
+    """An entry for every program and every part of one that explains itself."""
+    out = []
+    for p in programs():
+        try: t = ast.parse(open(p, encoding="utf8").read())
+        except (SyntaxError, ValueError): continue
+        name = os.path.basename(p) if "laptop_helper" not in p else "laptop_helper"
+        if d := ast.get_docstring(t): out.append({"title": f"Program {name}: what it is", "words": "source code file program script " + name.replace("-", " "), "body": f"{short(p)}\n{d}", "app": "setup", "kind": "code", "source": "its own code"})
+        for n in ast.walk(t):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and (d := ast.get_docstring(n)):
+                out.append({"title": f"Code in {name}: {n.name}", "words": "source function " + re.sub(r"[_-]", " ", n.name + " " + name), "body": f"{short(p)}, line {n.lineno}\n{d}", "app": "setup", "kind": "code", "source": "its own code"})
+    return out
+def lessons():
+    try: l = [x[2:].strip() for x in open(BASE + "/lessons.md", encoding="utf8") if x.startswith("- ")]
+    except OSError: return []
+    return [{"title": "Lesson learned: " + x[:70], "words": "lesson learned note experience", "body": x, "app": "setup", "kind": "lesson", "source": "a lesson saved here"} for x in l]
+def note(text):
+    text = re.sub(r"\s+", " ", str(text)).strip()
+    if not 10 <= len(text) <= 600: raise RuntimeError("Write one lesson, in 10 to 600 characters.")
+    os.makedirs(BASE, exist_ok=True)
+    with open(BASE + "/lessons.md", "a", encoding="utf8") as f: f.write(f"- {text} ({datetime.date.today().isoformat()})\n")
+    return "Saved. It is found from now on when somebody asks about this."
+
+# ---------- live facts ----------
+def size(p):
+    try: return os.path.getsize(os.path.expanduser(p)) / 1e9
+    except OSError: return 0
+def models():
+    """Every model there is, from the files that decide it."""
+    out = []; state = get("http://127.0.0.1:8090/v1/models") or {"data": []}; on = {m["id"] for m in state["data"] if m.get("status", {}).get("value") == "loaded"}
+    try: ids = json.load(open(HOME + "/.local/share/strata-ondemand/models.json"))
+    except (OSError, ValueError): ids = {}
+    try: info = json.load(open(HOME + "/.config/opencode/opencode.json"))["providers"]["strata"]["models"]
+    except (OSError, ValueError, KeyError): info = {}
+    for i, p in ids.items():
+        c = info.get(i, {}); s = "" if isinstance(p, str) else f", {sum(size(x) for x in p['llama'] if x.endswith('.gguf')):.1f} GB on disk"
+        out.append(f"- {re.sub(r' [(].*[)]$', '', c.get('name', i))} (id {i}): run by {'Strata, preset ' + p if isinstance(p, str) else 'llama.cpp'}{s}; {'sees photos' if 'image' in c.get('capabilities', {}).get('input', []) else 'text only'}; context {c.get('limit', {}).get('context', '?')} tokens; {'LOADED NOW' if i in on else 'not loaded'}")
+    d = HOME + "/ComfyUI/models/diffusion_models"
+    if os.path.isdir(d): out += [f"- image or video model {n.removesuffix('.safetensors')}: run by ComfyUI, {size(d + '/' + n):.1f} GB" for n in sorted(os.listdir(d)) if n.endswith(".safetensors")]
+    return out
+def facts():
+    """What is installed and going on at this moment."""
+    st = get("http://127.0.0.1:8090/state") or {}; mem = {l.split(":")[0]: int(l.split()[1]) / 1048576 for l in open("/proc/meminfo")}; disk = shutil.disk_usage(HOME)
+    gpu = sh("nvidia-smi", "--query-gpu=name,memory.used,memory.total,temperature.gpu,driver_version", "--format=csv,noheader")[1]
+    ver = [("Strata", sh(BIN + "/strata", "--version")[1].split("(")[0].strip()), ("llama.cpp", os.path.basename(os.path.realpath(HOME + "/.local/share/llama/current"))), ("ComfyUI", (re.search(r'"([\d.]+)"', open(HOME + "/ComfyUI/comfyui_version.py").read()) or [0, "?"])[1] if os.path.exists(HOME + "/ComfyUI/comfyui_version.py") else "not installed"), ("OpenCode", sh(BIN + "/opencode", "--version")[1])]
+    with socket.socket() as s: s.settimeout(.5); comfy = s.connect_ex(("127.0.0.1", 8188)) == 0
+    def phones(d):
+        try: return len(json.load(open(f"{HOME}/.config/{d}/link.json"))["devices"])
+        except (OSError, ValueError, KeyError): return 0
+    head = sh("git", "log", "-1", "--format=%h, %cd: %s", "--date=format:%-d %b %Y %H:%M", cwd=REPO)[1] if os.path.isdir(REPO + "/.git") else "no history yet"
+    return "\n".join(["Models:", *models(), f"Now: {st.get('answers', 0)} answers and {st.get('pictures', 0)} pictures being made, {st.get('waiting', 0)} waiting. ComfyUI is {'running' if comfy else 'closed'}.",
+        "Services: " + ", ".join(f"{s} {sh('systemctl', '--user', 'is-active', s)[1]}" for s in SERVICES) + ".", "Graphics card (name, used, total, °C, driver): " + gpu, f"Memory: {mem['MemAvailable']:.0f} of {mem['MemTotal']:.0f} GB free. Disk: {disk.free / 1e9:.0f} of {disk.total / 1e9:.0f} GB free.",
+        "Versions: " + ", ".join(f"{a} {b.removeprefix('strata ')}" for a, b in ver) + ".", f"Paired phones: {phones('qwen-chat')} for chat, {phones('qwen-mail')} for mail.", "Last change to the setup: " + head])
+def problems(days=7):
+    """What failed lately: only kinds and counts, never what anybody asked."""
+    c = collections.Counter(); last = {}
+    try:
+        for l in open(BASE + "/problems.jsonl", encoding="utf8"):
+            x = json.loads(l)
+            if time.time() - x["t"] < days * 86400: c[x["what"]] += 1; last[x["what"]] = x["t"]
+    except (OSError, ValueError, KeyError): pass
+    for s in (*SERVICES, "comfyui", "llama-ondemand"):
+        n = [l for l in sh("journalctl", "--user", "-u", s, "--since", f"-{days} days", "-p", "err", "-o", "cat", "--no-pager")[1].splitlines() if l and not l.startswith("-- ")]
+        if n: c[f"{s} reported: {n[-1][:160]}"] += len(n)
+    return "\n".join(f"- {n}x {w}" + (f" (last {datetime.datetime.fromtimestamp(last[w]):%-d %b %H:%M})" if w in last else "") for w, n in c.most_common(15)) or f"No failures noted in the last {days} days."
+LIVE = re.compile(r"\b(?:which|what|how many|list|installed|have|available)\b.*\bmodels?\b|\bmodels?\b.*\b(?:have|installed|there|loaded)\b|\b(?:now|current(?:ly)?|right now|status|state|running|loaded|version|versions|updated?|disk|space|free|memory|ram|vram|temperature|paired|phones?|busy|waiting|you (?:are|run|made)|are you|who|yourself)\b", re.I)
+WRONG = re.compile(r"\b(?:fail\w*|error\w*|problem\w*|wrong|broke\w*|issue\w*|improve\w*|better|weak\w*|crash\w*)\b", re.I)
+def ask(q, most=3800):
+    """The answer material for one question: the best parts of the database, with live facts where they matter."""
+    q = re.sub(r"\s+", " ", str(q)).strip()[:300]; found = engine().look_up("setup", q, most); out = [] if found.startswith("Nothing in the guide") else [found]
+    if LIVE.search(q) or not out: out.append("LIVE FACTS, read just now. If they differ from the text above, these are right:\n" + facts())
+    if WRONG.search(q): out.append("FAILURES IN THE LAST 7 DAYS:\n" + problems())
+    return "\n\n".join(out)
+
+# ---------- changing the setup ----------
+def target(rel):
+    """Where a file of the repository lives, or None if it is not one that gets installed."""
+    a, _, b = rel.partition("/"); T = {"bin": BIN, "systemd": HOME + "/.config/systemd/user", "applications": HOME + "/.local/share/applications", "strata-ondemand": HOME + "/.local/share/strata-ondemand", "ai-memory": HOME + "/.local/share/ai-memory", "qwen-chat-guide": HOME + "/.local/share/qwen-chat-guide", "qwen-self": HOME + "/.local/share/qwen-self"}
+    if a in T and b: return T[a] + "/" + b
+    if rel.startswith("comfyui/laptop_helper/"): return HOME + "/ComfyUI/custom_nodes/" + rel[8:]
+    return {"opencode/opencode.json": HOME + "/.config/opencode/opencode.json", "opencode/cli.json": HOME + "/.config/opencode/cli.json", "opencode/plugins/memory.ts": HOME + "/.config/opencode/plugins/memory.ts", "opencode/mail-folder/opencode.json": HOME + "/QwenMail/opencode.json"}.get(rel)
+def changed():
+    """[(name in the repository, live path, new content)] for every file that differs."""
+    out = []
+    for d, _, fs in os.walk(SRC):
+        for n in sorted(fs):
+            p = f"{d}/{n}"; rel = p[len(SRC) + 1:]; t = target(rel)
+            if not t or "__pycache__" in rel: continue
+            new = open(p, "rb").read().replace(b"__HOME__", HOME.encode())
+            if not os.path.exists(t) or open(t, "rb").read() != new: out.append((rel, t, new))
+    return out
+def diff():
+    out = []
+    for rel, t, new in changed():
+        r = subprocess.run(["diff", "-u", "--label", "live " + rel, "--label", "new " + rel, t if os.path.exists(t) else "/dev/null", "-"], input=new, capture_output=True); out.append(r.stdout.decode(errors="replace"))
+    return "\n".join(out) or "Nothing differs: the live setup is the same as ~/QwenSetup."
+# Lines that keep the user in control. A change that removes or alters one needs the user in person, at a terminal.
+GUARDS = {"bin/qwen-chat-link": ("def consent(", "def switch(", "private = ", "PRIVATE = (", "ASK = (", "def allowed", "risky"), "bin/qwen-mail": ("def confirm", "sent.log"), "bin/qwen-mail-link": ("def allowed(", "def waiting(", "hmac.compare_digest"), "bin/qwen-self": ("GUARDS = {", "def guarded(", "def apply(", "isatty"),
+          "strata-ondemand/ondemand.py": ("def allowed(", "wait_until(lambda: line[0] is me and not images and not active)", "did not let go"), "opencode/opencode.json": ('"effect"', '"action"', '"resource"')}
+def guarded():
+    """The safety lines that the waiting change would touch."""
+    out = []
+    for rel, t, new in changed():
+        if rel not in GUARDS or not os.path.exists(t): continue
+        old = open(t, encoding="utf8").read().splitlines(); now = new.decode().splitlines(); count = collections.Counter(now)
+        gone = [l.strip()[:110] for l in old if any(g in l for g in GUARDS[rel]) and count[l] < old.count(l)]
+        added = [l.strip()[:110] for l in now if rel == "opencode/opencode.json" and '"allow"' in l and count[l] > old.count(l)]
+        out += [f"{rel}: {l}" for l in gone + added]
+    return out
+def test():
+    """Checks every changed file. Returns the problems it found."""
+    bad = []; c = changed()
+    for rel, t, new in c:
+        try:
+            s = new.decode("utf8"); first = s.split("\n", 1)[0]
+            if rel.endswith(".json"): json.loads(s)
+            elif rel.endswith(".py") or "python" in first:
+                compile(s, rel, "exec")
+            elif "bash" in first or first == "#!/bin/sh":
+                r = subprocess.run(["bash", "-n"], input=new, capture_output=True)
+                if r.returncode: bad.append(f"{rel}: {r.stderr.decode()[:200]}")
+        except (SyntaxError, ValueError, UnicodeDecodeError) as e: bad.append(f"{rel}: {e}")
+        if re.search(rb"BEGIN [A-Z ]*PRIVATE KEY", new): bad.append(f"{rel}: holds a private key, which does not belong here")
+    for rel, _, new in c:
+        if rel == "strata-ondemand/models.json" and not bad:
+            for i, p in json.loads(new).items():
+                if not isinstance(p, str): bad += [f"{i}: {x} is not there" for x in p["llama"] if x.endswith(".gguf") and not os.path.exists(os.path.expanduser(x))]
+                elif not os.path.exists(f"{HOME}/.local/state/strata/launch/{p}.choices.json"): bad.append(f"{i}: Strata has no preset {p}")
+    for f in sorted(os.listdir(SRC + "/tests")) if os.path.isdir(SRC + "/tests") else []:
+        r, o = sh(sys.executable, f"{SRC}/tests/{f}", timeout=120)
+        if r: bad.append(f"test {f}: {o[-300:]}")
+    return bad
+def healthy(wait=40):
+    """Whether everything answers. Returns what does not."""
+    end = time.time() + wait
+    while True:
+        bad = [s for s in SERVICES if sh("systemctl", "--user", "is-active", s)[1] != "active"]
+        if not (get("http://127.0.0.1:8090/v1/models") or {}).get("data"): bad.append("the model service does not answer")
+        for d in ("qwen-chat", "qwen-mail"):
+            try: st = json.load(open(f"{HOME}/.config/{d}/link-status.json")); ok = os.path.exists(f"/proc/{st['pid']}")
+            except (OSError, ValueError, KeyError): ok = False
+            if not ok: bad.append(d + " link")
+        if not bad or time.time() > end: return bad
+        time.sleep(1)
+def put(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True); mode = os.stat(path).st_mode & 0o777 if os.path.exists(path) else 0o755 if path.startswith(BIN) or path.endswith(".sh") else 0o644
+    with open(path + ".new", "wb") as f: f.write(data)
+    os.chmod(path + ".new", mode); os.replace(path + ".new", path)
+def restart(rels):
+    if any(r.startswith("systemd/") for r in rels): sh("systemctl", "--user", "daemon-reload")
+    need = {s for s in SERVICES if any(r == f"systemd/{s}.service" for r in rels)}
+    if any(r.startswith("strata-ondemand/ondemand") for r in rels): need.add("strata-ondemand")
+    if any(r in ("bin/qwen-chat-link", "bin/qwen-chat-guide", "bin/qwen-chat-stats", "bin/qwen-picture", "bin/qwen-self", "bin/qwen-mail-link", "bin/qwen-mail") for r in rels): need.add("qwen-chat-link")
+    if any(r in ("bin/qwen-mail-link", "bin/qwen-mail") for r in rels): need.add("qwen-mail-link")
+    if need:  # a moment later, so that an answer that is being given over the phone can still arrive
+        time.sleep(1); sh("systemctl", "--user", "restart", *sorted(need), timeout=90)
+def busy():
+    s = get("http://127.0.0.1:8090/state") or {}; return s.get("answers", 0) + s.get("pictures", 0) + s.get("waiting", 0)
+def git(*a): return sh("git", "-c", "commit.gpgsign=false", *a, cwd=REPO)
+def apply(why, person=False):
+    """Switches the waiting change on. The version before it is kept, and comes back if anything does not come up again."""
+    c = changed(); why = re.sub(r"\s+", " ", why).strip()
+    if not c: return "Nothing to do: the live setup is the same as ~/QwenSetup."
+    if len(why) < 8: raise RuntimeError("Say in a sentence what this changes and why.")
+    if bad := test(): raise RuntimeError("Not applied. The tests found:\n- " + "\n- ".join(bad))
+    if (g := guarded()) and not person: raise RuntimeError("Not applied. This change touches lines that keep the user in control:\n- " + "\n- ".join(g[:12]) + "\nOnly the user can apply it, in a terminal: qwen-self apply --safety \"" + why.replace('"', "'") + '"')
+    end = time.time() + 120
+    while busy() and time.time() < end: time.sleep(1)
+    keep = f"{BASE}/versions/{time.strftime('%Y%m%d-%H%M%S')}"; os.makedirs(keep, mode=0o700); man = {"why": why, "files": {}}
+    for i, (rel, t, _) in enumerate(c):
+        man["files"][rel] = {"path": t, "kept": str(i) if os.path.exists(t) else None}
+        if os.path.exists(t): shutil.copy2(t, f"{keep}/{i}")
+    json.dump(man, open(keep + "/what.json", "w"), indent=1)
+    try:
+        for _, t, new in c: put(t, new)
+        restart([r for r, *_ in c]); wrong = healthy()
+    except Exception as e: wrong = [str(e)]
+    if wrong:
+        back(keep); again = healthy(); shutil.move(keep, keep + "-failed")
+        problem("a change to the setup was taken back: " + ", ".join(wrong)[:120])
+        raise RuntimeError(f"Taken back. After the change this did not work: {', '.join(wrong)}. The version before it is live again" + (f", but this still does not answer: {', '.join(again)}." if again else " and works."))
+    git("add", "-A"); git("commit", "-q", "-m", why); old = sorted(x for x in os.listdir(BASE + "/versions"))[:-20]
+    for x in old: shutil.rmtree(f"{BASE}/versions/{x}", ignore_errors=True)
+    return f"Applied and working: {', '.join(r for r, *_ in c)}. To go back: qwen-self undo"
+def back(keep):
+    man = json.load(open(keep + "/what.json"))
+    for rel, x in man["files"].items():
+        if x["kept"] is not None: put(x["path"], open(f"{keep}/{x['kept']}", "rb").read())
+        elif os.path.exists(x["path"]): os.remove(x["path"])
+    restart(list(man["files"])); return man
+def undo():
+    """Goes back to the version before the last change, live and in the repository."""
+    d = BASE + "/versions"; l = sorted(x for x in (os.listdir(d) if os.path.isdir(d) else []) if not x.endswith(("-failed", "-undone")))
+    if not l: raise RuntimeError("There is no earlier version.")
+    man = back(f"{d}/{l[-1]}"); os.rename(f"{d}/{l[-1]}", f"{d}/{l[-1]}-undone"); bad = healthy()
+    for rel, x in man["files"].items():
+        if os.path.exists(x["path"]): data = open(x["path"], "rb").read(); open(f"{SRC}/{rel}", "wb").write(data.replace(HOME.encode(), b"__HOME__") if b"__HOME__" in open(f"{SRC}/{rel}", "rb").read() else data)
+        elif os.path.exists(f"{SRC}/{rel}"): os.remove(f"{SRC}/{rel}")
+    git("add", "-A"); git("commit", "-q", "-m", "Undo: " + man["why"])
+    return f"Undone: {man['why']}." + (f" Not answering: {', '.join(bad)}." if bad else " Everything works.")
+def history(n=12): return git("log", f"-{n}", "--format=%cd  %s", "--date=format:%-d %b %H:%M")[1]
+def problem(what):
+    """Notes that something failed. Only the kind of failure: never what the user wrote."""
+    try:
+        os.makedirs(BASE, exist_ok=True); p = BASE + "/problems.jsonl"
+        if os.path.exists(p) and os.path.getsize(p) > 400_000: l = open(p, encoding="utf8").readlines()[-1500:]; open(p, "w", encoding="utf8").writelines(l)
+        with open(p, "a", encoding="utf8") as f: f.write(json.dumps({"t": int(time.time()), "what": re.sub(r"\s+", " ", what)[:200]}, ensure_ascii=False) + "\n")
+    except OSError: pass
+
+# ---------- tool server ----------
+S = {"type": "string"}
+TOOLS = [("about", "Everything about this AI setup itself: how it is built, which models and services there are, what is loaded or failing now, how to use, change or repair it. Use it for any question about yourself, this assistant, its models, speed, phone app, pictures, mail or settings. Do not answer such questions from memory.", {"question": S}, ["question"], lambda a: ask(a["question"])),
+         ("note", "Save one lesson about this setup, such as what fixed a problem or what to avoid. Only what was found out for certain. Never anything personal.", {"text": S}, ["text"], lambda a: note(a["text"])),
+         ("problems", "What failed in this setup in the last days, as kinds and counts. The starting point for improving it.", {}, [], lambda a: problems())]
+def mcp():
+    for line in sys.stdin:
+        try: q = json.loads(line)
+        except ValueError: continue
+        if "id" not in q or "method" not in q: continue
+        k, p, res, err = q["method"], q.get("params") or {}, None, None
+        if k == "initialize": res = {"protocolVersion": p.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "qwen-self", "version": "1"}}
+        elif k == "ping": res = {}
+        elif k == "tools/list": res = {"tools": [{"name": n, "description": d, "inputSchema": {"type": "object", "properties": pr, "required": rq}} for n, d, pr, rq, _ in TOOLS]}
+        elif k == "tools/call" and (f := next((t[4] for t in TOOLS if t[0] == p.get("name")), None)):
+            try: res = {"content": [{"type": "text", "text": f(p.get("arguments") or {})}]}
+            except Exception as e: res = {"isError": True, "content": [{"type": "text", "text": f"Failed: {e}"}]}
+        else: err = {"code": -32601, "message": "Unknown method"}
+        print(json.dumps({"jsonrpc": "2.0", "id": q["id"], **({"error": err} if err else {"result": res})}, ensure_ascii=False), flush=True)
+if __name__ == "__main__":
+    c, a = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
+    try:
+        if c == "mcp": mcp()
+        elif c == "ask": print(ask(" ".join(a)))
+        elif c == "facts": print(facts())
+        elif c == "problems": print(problems())
+        elif c == "note": print(note(" ".join(a)))
+        elif c == "diff": print(diff())
+        elif c == "test": b = test(); g = guarded(); print("Files that differ: " + (", ".join(r for r, *_ in changed()) or "none")); print("Found:\n- " + "\n- ".join(b) if b else "The checks pass."); g and print("Needs the user in person, because it touches:\n- " + "\n- ".join(g[:12])); sys.exit(bool(b))
+        elif c == "apply":
+            person = "--safety" in a; a = [x for x in a if x != "--safety"]
+            if person:
+                if not (sys.stdin.isatty() and sys.stdout.isatty()): sys.exit("--safety only works for a person at a terminal.")
+                print("This change touches lines that keep you in control:\n- " + "\n- ".join(guarded())); print("\nLook at the whole change first with: qwen-self diff")
+                if input("Type YES to apply it: ") != "YES": sys.exit("Not applied.")
+            print(apply(" ".join(a), person))
+        elif c == "undo": print(undo())
+        elif c == "log": print(history())
+        else: print(__doc__.split("\n\n", 2)[2] if c in ("", "help", "-h", "--help") else f"Unknown: {c}")
+    except RuntimeError as e: sys.exit(str(e))

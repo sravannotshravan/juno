@@ -1,0 +1,177 @@
+#!/usr/bin/python3
+"""Makes and edits pictures with ComfyUI on this laptop. Used by Qwen Chat's phone link, and by OpenCode as a tool server (qwen-picture mcp).
+The lock on the graphics card (strata-ondemand) sees to it that the language model is unloaded first."""
+import fcntl, io, json, os, re, secrets, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+HOME = os.path.expanduser("~")
+COMFY, COMFY_DIR = int(os.environ.get("QWEN_COMFY_PORT", "8188")), os.environ.get("QWEN_COMFY_DIR") or HOME + "/ComfyUI"
+class Stopped(Exception): pass
+
+def comfy(path, body=None, raw=False):
+    q = urllib.request.Request(f"http://127.0.0.1:{COMFY}{path}", None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(q, timeout=30) as f: b = f.read()
+    return b if raw else json.loads(b) if b else None
+def recipe(kind, text, w, h):
+    """The steps ComfyUI runs, the same as in the user's own two workflows."""
+    n = lambda t, **i: {"class_type": t, "inputs": i}; seed = secrets.randbelow(2 ** 48)
+    if kind == "flux":
+        return {"1": n("UNETLoader", unet_name="flux-2-klein-4b.safetensors", weight_dtype="default"), "2": n("CLIPLoader", clip_name="qwen_3_4b_fp4_flux2.safetensors", type="flux2", device="default"), "3": n("VAELoader", vae_name="flux2-vae.safetensors"), "4": n("CLIPTextEncode", clip=["2", 0], text=text), "5": n("ConditioningZeroOut", conditioning=["4", 0]), "6": n("EmptyFlux2LatentImage", width=w, height=h, batch_size=1), "7": n("CFGGuider", model=["1", 0], positive=["4", 0], negative=["5", 0], cfg=1), "8": n("KSamplerSelect", sampler_name="euler"), "9": n("Flux2Scheduler", steps=4, width=w, height=h), "10": n("RandomNoise", noise_seed=seed), "11": n("SamplerCustomAdvanced", noise=["10", 0], guider=["7", 0], sampler=["8", 0], sigmas=["9", 0], latent_image=["6", 0]), "12": n("VAEDecode", samples=["11", 0], vae=["3", 0]), "13": n("SaveImage", images=["12", 0], filename_prefix="qwen-chat")}
+    return {"1": n("UNETLoader", unet_name="z_image_turbo_int8_convrot.safetensors", weight_dtype="default"), "2": n("CLIPLoader", clip_name="qwen_3_4b_fp8_mixed.safetensors", type="lumina2", device="default"), "3": n("VAELoader", vae_name="ae.safetensors"), "4": n("CLIPTextEncode", clip=["2", 0], text=text), "5": n("ConditioningZeroOut", conditioning=["4", 0]), "6": n("EmptySD3LatentImage", width=w, height=h, batch_size=1), "7": n("ModelSamplingAuraFlow", model=["1", 0], shift=3), "8": n("KSampler", model=["7", 0], positive=["4", 0], negative=["5", 0], latent_image=["6", 0], seed=seed, steps=8, cfg=1, sampler_name="res_multistep", scheduler="simple", denoise=1), "9": n("VAEDecode", samples=["8", 0], vae=["3", 0]), "10": n("SaveImage", images=["9", 0], filename_prefix="qwen-chat")}
+def edit_recipe(text, image, w, h):
+    """The user's workflow "Edit a picture"."""
+    n = lambda t, **i: {"class_type": t, "inputs": i}
+    return {"1": n("UNETLoader", unet_name="flux-2-klein-4b.safetensors", weight_dtype="default"), "2": n("CLIPLoader", clip_name="qwen_3_4b_fp4_flux2.safetensors", type="flux2", device="default"), "3": n("VAELoader", vae_name="flux2-vae.safetensors"), "4": n("CLIPTextEncode", clip=["2", 0], text=text), "5": n("ConditioningZeroOut", conditioning=["4", 0]), "6": n("LoadImage", image=image), "7": n("VAEEncode", pixels=["6", 0], vae=["3", 0]), "8": n("ReferenceLatent", conditioning=["4", 0], latent=["7", 0]), "9": n("ReferenceLatent", conditioning=["5", 0], latent=["7", 0]), "10": n("EmptyFlux2LatentImage", width=w, height=h, batch_size=1), "11": n("CFGGuider", model=["1", 0], positive=["8", 0], negative=["9", 0], cfg=1), "12": n("KSamplerSelect", sampler_name="euler"), "13": n("Flux2Scheduler", steps=4, width=w, height=h), "14": n("RandomNoise", noise_seed=secrets.randbelow(2 ** 48)), "15": n("SamplerCustomAdvanced", noise=["14", 0], guider=["11", 0], sampler=["12", 0], sigmas=["13", 0], latent_image=["10", 0]), "16": n("VAEDecode", samples=["15", 0], vae=["3", 0]), "17": n("SaveImage", images=["16", 0], filename_prefix="qwen-edit")}
+def video_recipe(text, image, w, h, length):
+    """The user's workflows "Video from text" and "Video from a picture" (Wan 2.2)."""
+    n = lambda t, **i: {"class_type": t, "inputs": i}
+    return {"1": n("UNETLoader", unet_name="wan2.2_ti2v_5B_fp16.safetensors", weight_dtype="default"), "2": n("CLIPLoader", clip_name="umt5_xxl_fp8_e4m3fn_scaled.safetensors", type="wan", device="default"), "3": n("VAELoader", vae_name="wan2.2_vae.safetensors"), "4": n("CLIPTextEncode", clip=["2", 0], text=text),
+            "5": n("CLIPTextEncode", clip=["2", 0], text="色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"),
+            "6": n("Wan22ImageToVideoLatent", vae=["3", 0], width=w, height=h, length=length, batch_size=1, **({"start_image": ["7", 0]} if image else {})), **({"7": n("LoadImage", image=image)} if image else {}), "8": n("ModelSamplingSD3", model=["1", 0], shift=8),
+            "9": n("KSampler", model=["8", 0], positive=["4", 0], negative=["5", 0], latent_image=["6", 0], seed=secrets.randbelow(2 ** 48), steps=20, cfg=5, sampler_name="uni_pc", scheduler="simple", denoise=1), "10": n("VAEDecodeTiled", samples=["9", 0], vae=["3", 0], tile_size=512, overlap=64, temporal_size=64, temporal_overlap=8), "11": n("CreateVideo", images=["10", 0], fps=24), "12": n("SaveVideo", video=["11", 0], filename_prefix="qwen-video", format="auto", codec="auto")}
+def comfy_window():
+    """Whether the user has ComfyUI's own window open."""
+    try:
+        with open(HOME + "/.local/share/comfyui-window/open", "a") as f: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except FileNotFoundError: return False
+    except BlockingIOError: return True
+def source(photo, area=1048576, step=16):
+    """A working copy of the photo, in the size the model works in (about one megapixel for pictures). The photo itself is not touched."""
+    from PIL import Image, ImageOps
+    try: im = ImageOps.exif_transpose(Image.open(io.BytesIO(photo) if isinstance(photo, bytes) else os.path.expanduser(photo))).convert("RGB")
+    except FileNotFoundError: raise RuntimeError(f"There is no file {photo}.")
+    except Exception: raise RuntimeError("That file is not a picture this can open.")
+    k = (area / (im.width * im.height)) ** .5; w, h = (max(64, round(x * k / step) * step) for x in im.size)
+    name = f"qwen-edit-{secrets.token_hex(6)}.png"; im.resize((w, h), Image.LANCZOS).save(f"{COMFY_DIR}/input/{name}"); return name, w, h
+
+UNDERSTAND = 'You turn a user\'s chat messages into instructions for an image model that sees nothing but your text. You get the earlier requests, the description of the current picture, and the new message.\n\nWork out what the user wants now. Short messages such as "brighter?" or "at night" are changes to the current picture: everything that was not mentioned stays. "as well" or "also" adds something and keeps the rest. A question mark is still a request. Only when the message is clearly about a different subject is it a new picture.\nAnother nationality, age, name, job, colour, outfit, pose, action, place or style for what is already there is a change, even if the message is one word. Keep the same person or thing, place and framing, and swap only that one detail everywhere it appears.\n\nExamples, with a man reading in a library as the current picture:\n"Japanese?" -> change: make the man Japanese, keep his pose, the book and the library.\n"standing up" -> change. "outside" -> change. "older" -> change. "add a dog" -> change.\n"a woman instead" -> change: replace the man by a woman, keep the library and the pose. Leave out every word about the man.\n"a bowl of fruit" -> new. "now draw a rocket instead" -> new.\n\nAnswer with JSON only:\n{"do": "change" or "new", "change": "<for a change: one direct instruction in English for an editing model: what to change, described in detail, then what must stay the same. Empty for a new picture>", "picture": "<full description of the finished picture in English, 40 to 90 words: every subject with its details, what they do and where they are relative to each other, setting, style, light, framing. Keep every wish from earlier requests that still holds. Quote words that must appear in the picture. Never invent extra people, animals or text. If the look changes, for example to realistic, rewrite every word about the style and leave out all words of the old one, such as cartoon or whimsical. If no style was asked for, describe a natural photograph; for logos, icons and drawings describe that kind of artwork.>"}'
+UNDERSTAND_VIDEO = 'You turn a user\'s chat messages into instructions for a video model that sees nothing but your text. You get the earlier requests, the description of the current picture or video, and the new message.\n\nWork out what the user wants now. Short messages such as "slower" or "at night" are changes: everything that was not mentioned stays. "as well" or "also" adds something and keeps the rest. A question mark is still a request. Only when the message is clearly about something else is it new.\n\nAnswer with JSON only:\n{"do": "change" or "new", "from_picture": true if the user wants the current picture itself to move or come to life, else false, "look": "<only if the new message changes how a still frame looks, such as time of day, weather, colours, clothes, or things added or removed: one instruction in English for a photo editor, and that everything else stays. Empty if it is only about movement, speed or the camera>", "picture": "<full description of the finished video in English, 40 to 90 words: every subject with its details, what moves and how, what the camera does, setting, style, light. One continuous shot of a few seconds. Keep every wish from earlier requests that still holds. Never invent extra people, animals or text. If the look changes, leave out all words of the old look. If no style was asked for, describe natural footage.>"}'
+UNDERSTAND_PHOTO = 'You turn a user\'s chat message into one instruction for a photo editing model. The user attached a photo that you cannot see. Never guess what is on it; say "the photo", "the main subject" or use the user\'s own words.\n\nAnswer with JSON only:\n{"do": "change", "change": "<one or two direct sentences in English: what to change, described in detail, then that everything else stays the same>", "picture": "<the user\'s photo, and in a few words how it was changed so far>"}'
+def understand(text, before=(), current="", kind="make", photo=False, stopped=lambda: False, say=lambda t: None):
+    """What the user means, given what came before. The small Qwen that Z-Image uses anyway works it out, so nothing has to be swapped.
+    Returns {"do": change or new, "change": ..., "picture": ...}, or None if that did not work."""
+    ask = ("Earlier requests:\n" + "\n".join(f"- {b}" for b in before[-8:]) + "\n\n" if before else "") + (f"The current picture or video: {current}\n\n" if current else "There is nothing yet.\n\n" if not photo else "The current picture is a photo from the user that you cannot see. Never guess what is on it: use only the user's own words, and describe the movement.\n\n" if kind == "video" else "") + f"New message: {text}"
+    system = UNDERSTAND_VIDEO if kind == "video" else UNDERSTAND_PHOTO if photo else UNDERSTAND
+    n = lambda t, **i: {"class_type": t, "inputs": i}
+    steps = {"1": n("CLIPLoader", clip_name="qwen_3_4b_fp8_mixed.safetensors", type="lumina2", device="default"), "2": n("PrimitiveStringMultiline", value=system), "3": n("TextGenerateV2", clip=["1", 0], prompt=ask, max_length=500, sampling_mode="off", thinking=False, use_default_template=True, mtp="auto", system_prompt=["2", 0]), "4": n("PreviewAny", source=["3", 0])}
+    try:
+        out = run(steps, "Working out what you mean…", stopped, say)["4"]["text"][0]; j = json.loads(re.search(r"\{.*\}", out, re.S)[0])
+        return j if isinstance(j.get("picture"), str) and len(j["picture"]) > 10 and j.get("do") in ("change", "new") else None
+    except Stopped: raise
+    except Exception as e: print("understand:", type(e).__name__, e, file=sys.stderr, flush=True); return None
+
+HELD, LATER, STAY = [], [], 180  # who uses ComfyUI now; the planned stop; how many seconds it stays on for the next request
+def close_down(*_):
+    """Stops ComfyUI, unless somebody uses it."""
+    if LATER: LATER.pop().cancel()
+    if HELD or comfy_window(): return
+    try: busy = comfy("/laptop/card")["queue"]
+    except (OSError, ValueError): busy = False
+    if not busy: subprocess.run(["systemctl", "--user", "--no-block", "stop", "comfyui.service"], capture_output=True, timeout=30)
+class session:
+    """Starts ComfyUI if needed, and stops it at the end if it was started here and nobody uses it."""
+    def __init__(self, stopped=lambda: False, say=lambda t: None): self.stopped, self.say, self.mine = stopped, say, False
+    def on(self):
+        try: comfy("/laptop/card"); return True
+        except urllib.error.HTTPError: raise RuntimeError("An older ComfyUI is still open in a terminal window on the laptop. That window has to be closed first.")
+        except OSError: return False
+    def __enter__(self):
+        HELD.append(self)
+        if LATER: LATER.pop().cancel(); self.mine = True
+        try:
+            for _ in range(60):  # one that is just closing can't take a new job
+                if subprocess.run(["systemctl", "--user", "is-active", "comfyui.service"], capture_output=True, text=True).stdout.strip() != "deactivating": break
+                time.sleep(.5)
+            if not self.on():
+                self.say("Starting the image generator…"); self.mine = True; subprocess.run(["systemctl", "--user", "start", "comfyui.service"], capture_output=True, timeout=30); end = time.time() + 120
+                while not self.on():
+                    if self.stopped(): raise Stopped
+                    if time.time() > end: raise RuntimeError("The image generator did not start.")
+                    time.sleep(.5)
+        except BaseException: self.__exit__(); raise
+        return self
+    def __exit__(self, *_):
+        HELD.remove(self)
+        if self.mine and HELD: HELD[0].mine = True
+        elif self.mine: t = threading.Timer(STAY, close_down); t.daemon = True; LATER.append(t); t.start()
+
+def run(steps, doing, stopped, say):
+    """Runs one job in ComfyUI and returns its outputs."""
+    job = None
+    try:
+        job = comfy("/prompt", {"prompt": steps})["prompt_id"]; begun = time.time(); end = begun + 5400
+        while True:
+            if stopped(): raise Stopped
+            if time.time() > end: raise RuntimeError("It took too long.")
+            done = comfy("/history/" + job).get(job)
+            if done: break
+            used = comfy("/laptop/card")["turn"] == "used"
+            if used or time.time() - begun > 1.5: say(doing if used else "Waiting for the graphics card. Qwen unloads first…")
+            time.sleep(.3)
+        job = None
+        if done["status"]["status_str"] != "success": raise RuntimeError(next((m[1].get("exception_message") for m in done["status"]["messages"] if m[0] == "execution_error"), None) or "It could not be made.")
+        return done["outputs"]
+    finally:
+        if job:
+            try:
+                comfy("/queue", {"delete": [job]}); comfy("/interrupt", {"prompt_id": job})
+                for _ in range(40):
+                    if not comfy("/laptop/card")["queue"]: break
+                    time.sleep(.25)
+            except OSError: pass
+
+def make(prompt, shape="", model="", photo=None, video="", stopped=lambda: False, say=lambda t: None):
+    """Returns the finished picture's bytes and where it is saved. With a photo (a path or bytes), changes that one.
+    video: quick (2 seconds, small) or full (5 seconds), which starts from the photo if there is one."""
+    text = str(prompt or "").strip(); name = None
+    if not text: raise RuntimeError("Describe the picture.")
+    try:
+        if video:
+            W, H, n = (1280, 704, 121) if video == "full" else (832, 480, 49)
+            if photo: name, W, H = source(photo, W * H, 32)
+            elif shape == "tall": W, H = H, W
+            steps = video_recipe(text, name, W, H, n)
+        elif photo: name, w, h = source(photo); steps = edit_recipe(text, name, w, h)
+        else: steps = recipe(model, text, *{"wide": (1280, 720), "tall": (720, 1280)}.get(shape, (1024, 1024)))
+        with session(stopped, say):
+            o = run(steps, "Making your video. About 16 minutes…" if video == "full" else "Making your video. About 2 minutes…" if video else "Changing your picture…" if photo else "Making your picture…", stopped, say)
+            f = next(i for x in o.values() for i in x.get("images") or x.get("video") or x.get("videos") or [])
+            return comfy("/view?" + urllib.parse.urlencode({k: f[k] for k in ("filename", "subfolder", "type")}), raw=True), os.path.join(COMFY_DIR, "output", f["subfolder"], f["filename"])
+    finally:
+        if name:
+            try: os.remove(f"{COMFY_DIR}/input/{name}")
+            except OSError: pass
+
+# ---------- as a tool server for OpenCode ----------
+S = {"type": "string"}
+HOW = "prompt: a full description in English of what is on it, the style, the light and the framing; put words that must appear in it in quotation marks."
+TOOLS = [{"name": "make", "description": "Make a new picture with the image model on this laptop. Use it when the user asks for a picture, icon, logo, illustration or similar, also as part of a project. It is saved as a PNG; copy it to where the project needs it. " + HOW, "inputSchema": {"type": "object", "properties": {"prompt": S, "shape": {"type": "string", "enum": ["square", "wide", "tall"]}}, "required": ["prompt"]}},
+         {"name": "edit", "description": "Change an existing picture or photo with the image model on this laptop, such as another style, colour or background. The result is a new PNG of about one megapixel; the original stays as it is. prompt: what to change, in English. photo: the full path of the picture.", "inputSchema": {"type": "object", "properties": {"prompt": S, "photo": S}, "required": ["prompt", "photo"]}},
+         {"name": "video", "description": "Make a short video with the video model on this laptop. Use it when the user asks for a video, clip or animation made by AI. It is saved as an MP4. prompt: what is seen and how it moves, in English. photo: the full path of a picture to start from, if the user wants one brought to life. quality: quick takes about 2 minutes and gives 2 seconds; full takes about 16 minutes and gives 5 seconds, only if the user asks for it.", "inputSchema": {"type": "object", "properties": {"prompt": S, "photo": S, "shape": {"type": "string", "enum": ["wide", "tall"]}, "quality": {"type": "string", "enum": ["quick", "full"]}}, "required": ["prompt"]}}]
+def mcp():
+    out, stops = threading.Lock(), {}
+    def send(i, **x):
+        with out: print(json.dumps({"jsonrpc": "2.0", "id": i, **x}), flush=True)
+    def work(i, n, a):
+        try:
+            if n == "edit" and not a.get("photo"): raise RuntimeError("Say which picture, with its full path.")
+            _, f = make(a.get("prompt"), a.get("shape"), photo=a.get("photo") if n in ("edit", "video") else None, video=(a.get("quality") or "quick") if n == "video" else "", stopped=stops[i].is_set); send(i, result={"content": [{"type": "text", "text": f"Done. The user already sees it. Saved as: {f}"}]})
+        except Stopped: pass
+        except Exception as e: send(i, result={"isError": True, "content": [{"type": "text", "text": f"Failed: {e}"}]})
+        finally: stops.pop(i, None)
+    for line in sys.stdin:
+        try: q = json.loads(line)
+        except ValueError: continue
+        k, p, i = q.get("method"), q.get("params") or {}, q.get("id")
+        if k == "notifications/cancelled" and (e := stops.get(p.get("requestId"))): e.set()
+        if i is None or not k: continue
+        if k == "initialize": send(i, result={"protocolVersion": p.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "qwen-picture", "version": "1"}})
+        elif k == "ping": send(i, result={})
+        elif k == "tools/list": send(i, result={"tools": TOOLS})
+        elif k == "tools/call" and p.get("name") in ("make", "edit", "video"): stops[i] = threading.Event(); threading.Thread(target=work, args=(i, p["name"], p.get("arguments") or {}), daemon=True).start()
+        else: send(i, error={"code": -32601, "message": "Unknown method"})
+    for e in list(stops.values()): e.set()
+    time.sleep(1.5 if stops else 0)
+    if LATER: close_down()
+if __name__ == "__main__":
+    if sys.argv[1:] == ["mcp"]: mcp()
+    else: print("Usage: qwen-picture mcp")

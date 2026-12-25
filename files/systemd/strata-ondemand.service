@@ -1,0 +1,10 @@
+[Unit]
+Description=Load Strata models on demand (127.0.0.1:8090)
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/share/strata-ondemand/ondemand.py
+Restart=on-failure
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

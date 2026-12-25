@@ -1,0 +1,844 @@
+#!/usr/bin/python3 -I
+"""Searchable how-to guide for a local model that controls this desktop.
+
+Four sources go into one SQLite FTS5 index: the hand-written guides next to
+the index, this machine's real shortcuts and settings (gsettings and the
+shortcut windows built into the installed GNOME apps), the installed help, and
+the .desktop files. The index rebuilds itself when any of them changes.
+
+  qwen-chat-guide build
+  qwen-chat-guide tips APP
+  qwen-chat-guide ask [--app APP] QUESTION
+"""
+import configparser
+import glob
+import html
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import xml.etree.ElementTree as ET
+
+VERSION = "7"
+HOME = os.path.expanduser("~")
+BASE = os.path.join(HOME, ".local/share/qwen-chat-guide")
+GUIDES = os.path.join(BASE, "guides")
+HELP = "/usr/share/help/C"
+OFFICE = "/usr/share/libreoffice/help/en-US/text"
+DESKTOP_DIRS = ("/usr/share/applications",
+                os.path.join(HOME, ".local/share/applications"),
+                "/var/lib/snapd/desktop/applications")
+CHECK_EVERY = 20        # seconds between looks for changed sources
+DAY = 86400             # shortcuts can change without any file date to see
+
+_lock = threading.Lock()
+_checked = {}           # index path -> (time of last check, ok)
+
+
+def _index_path():
+    return os.path.join(os.environ.get("QWEN_GUIDE_DIR") or BASE, "index.db")
+
+
+# ---------------------------------------------------------------- reading ---
+
+def _run(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=8,
+                              errors="replace").stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _squash(text):
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def _split(text, size):
+    """Cut long text at line ends (or sentence ends) into parts of about size."""
+    parts, now = [], ""
+    for line in text.split("\n"):
+        while len(line) > size:
+            cut = max(line.rfind(". ", 0, size), line.rfind("; ", 0, size))
+            cut = cut + 1 if cut > size // 3 else size
+            parts.append((now + "\n" + line[:cut]).strip()
+                         if len(now) + cut <= size else line[:cut].strip())
+            if len(now) + cut > size and now.strip():
+                parts.insert(-1, now.strip())
+            now, line = "", line[cut:].strip()
+        if now and len(now) + len(line) > size:
+            parts.append(now.strip())
+            now = ""
+        now += line + "\n"
+    if now.strip():
+        parts.append(now.strip())
+    return parts
+
+
+def _read_guides():
+    """guides/*.md: 'app:', 'name:', 'names:' lines start an app; '## ' a section;
+    a '~' line below it holds extra search words that are never shown."""
+    entries, apps = [], {}
+    for path in sorted(glob.glob(os.path.join(GUIDES, "*.md"))):
+        with open(path, encoding="utf-8") as f:
+            text = re.sub(r"<!--.*?-->", "", f.read(), flags=re.S)
+        app, title, words, body = None, None, "", []
+
+        def finish():
+            if app and title and "\n".join(body).strip():
+                entries.append(dict(kind="guide", app=app, title=title, words=words,
+                                    body="\n".join(body).strip(), source="guide"))
+        for line in text.split("\n"):
+            m = re.match(r"(app|name|names):\s*(.+)", line)
+            if m and (title is None or m[1] == "app"):
+                if m[1] == "app":
+                    finish()
+                    app, title, words, body = m[2].strip(), None, "", []
+                    apps.setdefault(app, dict(name=app, names=[]))
+                elif m[1] == "name":
+                    apps[app]["name"] = m[2].strip()
+                else:
+                    apps[app]["names"] = [n.strip() for n in m[2].split(",")]
+            elif line.startswith("## "):
+                finish()
+                title, words, body = line[3:].strip(), "", []
+            elif line.startswith("~") and not body:
+                words = line[1:].strip()
+            else:
+                body.append(line.rstrip())
+        finish()
+    return entries, apps
+
+
+KEYS = {"control": "ctrl", "primary": "ctrl", "ctrl": "ctrl", "alt": "alt", "shift": "shift",
+        "super": "super", "meta": "super", "above_tab": "` (key above Tab)",
+        "return": "enter", "escape": "esc", "comma": "comma", "period": "period",
+        "question": "?", "equal": "=", "print": "print", "backspace": "backspace",
+        "bracketleft": "[", "bracketright": "]", "asterisk": "*", "apostrophe": "'",
+        "asciitilde": "~", "space": "space"}
+
+
+def _keys(accel):
+    """'<Super><Shift>Left' -> 'super+shift+left'; '' for keys Qwen can't press."""
+    mods = [KEYS.get(m.lower(), m.lower()) for m in re.findall(r"<([^>]+)>", accel)]
+    key = re.sub(r"<[^>]+>", "", accel).strip()
+    if not key or key.startswith("XF86"):
+        return ""
+    low = key.lower()
+    if low.startswith("kp_"):
+        name = {"prior": "page_up", "next": "page_down"}.get(low[3:], low[3:])
+        low = "number pad " + name
+    order = ["ctrl", "super", "shift", "alt"]
+    mods = sorted(set(mods), key=lambda m: order.index(m) if m in order else 9)
+    return "+".join(mods + [KEYS.get(low, low)])
+
+
+WORDS = {
+    "switch-applications": "Switch between apps", "switch-windows": "Switch between windows",
+    "switch-group": "Switch between windows of the same app",
+    "cycle-windows": "Step through windows directly",
+    "cycle-group": "Step through windows of the same app directly",
+    "switch-panels": "Move the keyboard to the top bar or dock",
+    "cycle-panels": "Move the keyboard to the top bar or dock directly",
+    "close": "Close the window", "minimize": "Minimise the window",
+    "toggle-maximized": "Maximise the window or restore it",
+    "begin-move": "Move the window with the arrow keys",
+    "begin-resize": "Resize the window with the arrow keys",
+    "activate-window-menu": "Open the window menu", "panel-run-dialog": "Run a command",
+    "show-desktop": "Show the desktop (hide all windows)",
+    "switch-input-source": "Next keyboard layout",
+    "toggle-overview": "Open the overview", "toggle-application-view": "Show all apps",
+    "toggle-message-tray": "Open notifications and calendar",
+    "toggle-quick-settings": "Open quick settings (system menu)",
+    "focus-active-notification": "Go to the notification on screen",
+    "show-screenshot-ui": "Open the screenshot tool (area, screen or window)",
+    "screenshot": "Screenshot of the whole screen at once",
+    "screenshot-window": "Screenshot of the current window at once",
+    "show-screen-recording-ui": "Record the screen",
+    "shift-overview-up": "Overview, then all apps", "shift-overview-down": "Back from all apps",
+    "logout": "Log out", "screensaver": "Lock the screen", "terminal": "Open a terminal",
+    "help": "Open help", "screenreader": "Screen reader on or off",
+    "magnifier": "Screen magnifier on or off", "magnifier-zoom-in": "Magnifier: zoom in",
+    "magnifier-zoom-out": "Magnifier: zoom out", "home": "Open the home folder",
+    "www": "Open the web browser", "email": "Open email", "calculator": "Open the calculator",
+    "control-center": "Open Settings", "search": "Search",
+    "rotate-video-lock-static": "Lock screen rotation",
+    "switch-monitor": "Choose how the monitors are used (mirror, extend, one)",
+    "cancel-input-capture": "Give the keyboard back from input capture",
+    "restore-shortcuts": "Give the desktop its shortcuts back (remote desktop windows)",
+    "restore-window": "Restore the window to its normal size",
+    "tile-maximize": "Maximise the window", "shortcut": "Show the dock with app numbers",
+    "tile-left-half": "Window to the left half", "tile-right-half": "Window to the right half",
+    "tile-top-half": "Window to the top half", "tile-bottom-half": "Window to the bottom half",
+    "tile-topleft-quarter": "Window to the top left quarter",
+    "tile-topright-quarter": "Window to the top right quarter",
+    "tile-bottomleft-quarter": "Window to the bottom left quarter",
+    "tile-bottomright-quarter": "Window to the bottom right quarter",
+}
+
+# schema, title, search words, only these keys (regex), app
+SCHEMAS = (
+    ("org.gnome.desktop.wm.keybindings", "windows and workspaces",
+     "window switch move monitor workspace close minimise maximise", "", "gnome"),
+    ("org.gnome.shell.keybindings", "desktop, overview, screenshot, notifications",
+     "overview screenshot notifications quick settings apps", "", "gnome"),
+    ("org.gnome.settings-daemon.plugins.media-keys", "system",
+     "lock log out terminal help volume", "", "gnome"),
+    ("org.gnome.mutter.keybindings", "monitors", "monitor display switch", "", "gnome"),
+    ("org.gnome.mutter.wayland.keybindings", "keyboard grab", "", "restore-shortcuts", "gnome"),
+    ("org.gnome.shell.extensions.tiling-assistant", "tiling windows (halves and quarters)",
+     "tile snap split half quarter side by side", r"tile-|restore-window", "gnome"),
+    ("org.gnome.shell.extensions.dash-to-dock", "dock", "dock launcher app number",
+     r"^shortcut$", "gnome"),
+    ("org.gnome.Ptyxis.Shortcuts", "Terminal", "tab copy paste", "", "terminal"),
+)
+
+# Settings worth telling, written as sentences.
+STATE = (
+    ("org.gnome.shell.extensions.dash-to-dock", "dock-position", "The dock is at this screen edge: {}."),
+    ("org.gnome.shell.extensions.dash-to-dock", "dock-fixed", "The dock is always visible: {}."),
+    ("org.gnome.shell.extensions.dash-to-dock", "multi-monitor", "The dock is on every monitor: {}."),
+    ("org.gnome.shell.extensions.dash-to-dock", "click-action", "Clicking the dock icon of a running app does: {}."),
+    ("org.gnome.desktop.interface", "enable-hot-corners", "Pushing the pointer into the top left corner opens the overview: {}."),
+    ("org.gnome.desktop.interface", "color-scheme", "Colour scheme: {}."),
+    ("org.gnome.desktop.interface", "text-scaling-factor", "Text scale: {}."),
+    ("org.gnome.mutter", "workspaces-only-on-primary", "Workspaces switch on the main monitor only: {}."),
+    ("org.gnome.mutter", "dynamic-workspaces", "Workspaces are made as needed: {}."),
+    ("org.gnome.desktop.wm.preferences", "button-layout", "Window buttons (before : left side, after : right side): {}."),
+    ("org.gnome.shell.window-switcher", "current-workspace-only", "alt+tab shows only windows of this workspace: {}."),
+    ("org.gnome.nautilus.preferences", "click-policy", "Files opens items with this kind of click: {}."),
+    ("org.gnome.nautilus.preferences", "show-hidden-files", "Files shows hidden files: {}."),
+)
+
+
+def _settings(schema):
+    found = {}
+    for line in _run("/usr/bin/gsettings", "list-recursively", schema).splitlines():
+        parts = line.split(" ", 2)
+        if len(parts) == 3 and parts[0] == schema:
+            found[parts[1]] = parts[2]
+    return found
+
+
+def _read_shortcuts():
+    entries = []
+    for schema, title, words, only, app in SCHEMAS:
+        lines = []
+        for key, value in sorted(_settings(schema).items()):
+            if only and not re.search(only, key):
+                continue
+            if re.search(r"(application|hotkey|session|tab|workspace)-\d+$", key) \
+                    and not re.search(r"(-1|tab-\d+)$", key):
+                continue
+            accels = [k for k in map(_keys, re.findall(r"'([^']*)'", value)) if k]
+            if not accels:
+                continue
+            base, back = re.sub(r"-backward$", "", key), key.endswith("-backward")
+            say = WORDS.get(key) or WORDS.get(base)
+            if say and back:
+                say += ", backwards"
+            if not say:
+                m = re.match(r"(move|switch)-to-(monitor|workspace)-(\w+)", key)
+                if m:
+                    say = ("Move window " if m[1] == "move" else "Go ") + (
+                        "one monitor " + m[3] if m[2] == "monitor" else
+                        "to the first workspace" if m[3] == "1" else
+                        "to the last workspace" if m[3] == "last" else "one workspace " + m[3])
+                elif key.endswith("application-1"):
+                    say = ("New window of" if "new" in key else "Open or go to") + \
+                        " the 1st app in the dock (2 to 9 for the others)"
+                else:
+                    say = key.replace("-static", "").replace("-", " ").capitalize()
+            lines.append(f"{say}: {' or '.join(accels)}")
+        for n, part in enumerate(_split("\n".join(lines), 1100)):
+            entries.append(dict(kind="shortcuts", app=app, words=words + " keyboard shortcuts keys hotkey",
+                                title=f"This laptop's shortcuts: {title}" + (f" ({n + 1})" if n else ""),
+                                body=part, source="live settings"))
+    cache, lines = {}, []
+    for schema, key, say in STATE:
+        value = cache.setdefault(schema, _settings(schema)).get(key)
+        if value is not None:
+            value = {"true": "yes", "false": "no"}.get(value, value.strip("'"))
+            lines.append(say.format(value))
+    if lines:
+        entries.append(dict(kind="shortcuts", app="gnome", title="How this laptop's desktop is set up",
+                            words="configuration dock position hot corner", body="\n".join(lines),
+                            source="live settings"))
+    return entries
+
+
+# Shortcut windows built into the installed apps: (app, file, resource)
+DIALOGS = (
+    ("files", "/usr/bin/nautilus", "/org/gnome/nautilus/shortcuts-dialog.ui"),
+    ("text-editor", "/usr/bin/gnome-text-editor", "/org/gnome/TextEditor/shortcuts-dialog.ui"),
+    ("calculator", "/usr/bin/gnome-calculator", "/org/gnome/calculator/shortcuts-dialog.ui"),
+    ("calendar", "/usr/bin/gnome-calendar", "/org/gnome/calendar/shortcuts-dialog.ui"),
+    ("disks", "/usr/bin/gnome-disks", "/org/gnome/Disks/ui/shortcuts.ui"),
+)
+
+
+def _read_dialogs(apps):
+    entries = []
+    for app, path, resource in DIALOGS:
+        try:
+            root = ET.fromstring(_run("/usr/bin/gresource", "extract", path, resource))
+        except ET.ParseError:
+            continue
+        lines, seen = [], set()
+        for item in root.iter("object"):
+            if not item.get("class", "").endswith(("ShortcutsItem", "ShortcutsShortcut")):
+                continue
+            prop = {p.get("name"): p.text or "" for p in item.findall("property")}
+            keys = [k for k in map(_keys, prop.get("accelerator", "").split()) if k]
+            title = _squash(prop.get("title"))
+            # Right-to-left variants repeat a title with the other arrow.
+            if keys and title and title not in seen:
+                seen.add(title)
+                lines.append(f"{title}: {' or '.join(keys)}")
+        name = apps.get(app, {}).get("name", app)
+        for n, part in enumerate(_split("\n".join(lines), 1000)):
+            entries.append(dict(kind="shortcuts", app=app, title=f"All shortcuts in {name}" + (f" ({n + 1})" if n else ""),
+                                words="keyboard shortcuts keys hotkey list", body=part,
+                                source="the app's shortcuts window"))
+    return entries
+
+
+HELP_APPS = {"gnome-help": "gnome", "gnome-text-editor": "text-editor", "papers": "papers",
+             "loupe": "loupe", "gnome-calculator": "calculator", "gnome-clocks": "clocks",
+             "shotwell": "shotwell", "baobab": "baobab", "rhythmbox": "rhythmbox",
+             "deja-dup": "deja-dup", "file-roller": "file-roller", "gnome-logs": "gnome-logs",
+             "seahorse": "seahorse", "simple-scan": "simple-scan", "update-manager": "software-updater"}
+SKIP_PAGE = re.compile(r"legal|license|^index$|translate|bug-?filing|^develop|^more-help|"
+                       r"^get-involved|documentation|duplex-|singlesided|convertSVG|"
+                       r"^about-this-guide|^help-|privacy-policy|introduction", re.I)
+BLOCKS = {"p", "title", "item", "td", "th", "tr", "note", "section", "synopsis", "code",
+          "screen", "list", "steps", "terms", "table", "example", "listing"}
+
+
+def _strip_ns(tag):
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def _mallard(node, out, steps=None):
+    tag = _strip_ns(node.tag)
+    if tag in ("info", "media", "figure", "comment", "links") or not tag:
+        if node.tail and out is not None:
+            out.append(node.tail)
+        return
+    if tag == "keyseq":
+        out.append("+".join(_squash("".join(k.itertext())).lower() for k in node
+                            if _strip_ns(k.tag)) or _squash("".join(node.itertext())))
+    else:
+        if tag in BLOCKS:
+            out.append("\n")
+        if tag == "item" and steps:
+            steps[0] += 1
+            out.append(f"{steps[0]}. ")
+        elif tag == "item":
+            out.append("- ")
+        mine = [0] if tag == "steps" else (None if tag in ("list", "terms") else steps)
+        inner = None if tag == "item" else mine
+        if node.text:
+            out.append(re.sub(r"\s+", " ", node.text))
+        for n, child in enumerate(node):
+            if tag == "guiseq" and n:
+                out.append(" > ")
+            _mallard(child, out, inner)
+        if tag == "link" and not "".join(node.itertext()).strip():
+            out.append(node.get("xref", "").replace("-", " "))
+        if tag in BLOCKS:
+            out.append("\n")
+    if node.tail:
+        out.append(re.sub(r"\s+", " ", node.tail))
+
+
+def _tidy(text):
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"(?m)^\s*(\d+\.|-)\s*\n+\s*", r"\1 ", text)
+    text = re.sub(r"\s*\n\s*", "\n", text)
+    return re.sub(r" ([.,;:)])", r"\1", text).strip()
+
+
+def _page_entries(path, app, source):
+    try:
+        root = ET.parse(path).getroot()
+    except (ET.ParseError, OSError):
+        return
+    found, desc, words = [], "", []
+    for el in root.iter():
+        if _strip_ns(el.tag) == "desc" and not desc:
+            desc = _squash("".join(el.itertext()))
+        elif _strip_ns(el.tag) == "keywords":
+            words.append(_squash("".join(el.itertext())))
+
+    def walk(node, above):
+        title, rest = "", []
+        for child in node:
+            tag = _strip_ns(child.tag)
+            if tag == "title" and not title:
+                title = _squash("".join(child.itertext()))
+            elif tag == "section":
+                walk(child, title if not above else above)
+            elif tag and tag != "info":
+                _mallard(child, rest)
+        body = _tidy("".join(rest))
+        if len(body) > 60:
+            full = f"{above}: {title}" if above and title else title or above
+            found.append((full, body))
+    walk(root, "")
+    for full, body in found:
+        for n, part in enumerate(_split(body, 1300)):
+            yield dict(kind="help", app=app, title=full + (f" ({n + 1})" if n else ""),
+                       words=" ".join(words) + " " + desc, body=part, source=source)
+
+
+def _read_help():
+    entries = []
+    for book, app in HELP_APPS.items():
+        for path in sorted(glob.glob(f"{HELP}/{book}/*.page")):
+            page = os.path.basename(path)[:-5]
+            if not SKIP_PAGE.search(page):
+                entries += _page_entries(path, app, f"{book} help")
+        book_file = f"{HELP}/{book}/index.docbook"
+        if os.path.exists(book_file):
+            entries += _docbook(book_file, app, f"{book} help")
+    for where, app in (("swriter/guide", "writer"), ("scalc/guide", "calc"), ("simpress/guide", "impress"),
+                       ("shared/guide", "office"), ("swriter/04", "writer"), ("scalc/04", "calc"),
+                       ("simpress/04", "impress"), ("shared/04", "office")):
+        for path in sorted(glob.glob(f"{OFFICE}/{where}/*.html")):
+            entries += _office(path, app, len(where) < 11)
+    return entries
+
+
+def _docbook(path, app, source):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = re.sub(r"<!DOCTYPE.*?\]>", "", f.read(), flags=re.S)
+    except OSError:
+        return
+    text = re.sub(r"&(?!amp;|lt;|gt;|quot;|apos;|#)(\w+);",
+                  lambda m: "Rhythmbox" if m[1].startswith("app") else "", text)
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError:
+        return
+    for sect in root.iter():
+        if not re.match(r"sect\d|section|chapter", _strip_ns(sect.tag)):
+            continue
+        title, out = "", []
+        for child in sect:
+            tag = _strip_ns(child.tag)
+            if tag == "title":
+                title = _squash("".join(child.itertext()))
+            elif tag and not re.match(r"sect\d|section", tag):
+                in_rows = {id(d) for r in child.iter() if _strip_ns(r.tag) == "row"
+                           for d in r.iter() if d is not r}
+                for el in child.iter():
+                    if id(el) in in_rows:
+                        continue
+                    if _strip_ns(el.tag) in ("para", "row", "listitem", "term"):
+                        if el.text:
+                            out.append("\n")
+                        if _strip_ns(el.tag) == "row":
+                            cells = [[t.strip() for t in cell.itertext() if t.strip()] for cell in el]
+                            out.append(" | ".join(("+" if not n else " ").join(c)
+                                                  for n, c in enumerate(cells)) + "\n")
+                        elif _strip_ns(el.tag) == "para":
+                            out.append(_squash("".join(el.itertext())))
+        lines = list(dict.fromkeys(_tidy("".join(out)).split("\n")))
+        body = "\n".join(lines)
+        if title and len(body) > 60 and not re.search("licen|copyright|author|bug", title, re.I):
+            for n, part in enumerate(_split(body, 1300)):
+                yield dict(kind="help", app=app, title=title + (f" ({n + 1})" if n else ""),
+                           words="", body=part, source=source)
+
+
+def _office(path, app, keys):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return
+    title = re.search(r"<title>(.*?)</title>", text, re.S)
+    words = " ".join(re.findall(r'<meta itemprop="keywords" content="([^"]*)"', text))
+    text = text.partition('id="DisplayArea"')[2].partition(">")[2]
+    text = re.sub(r"<noscript>.*?</noscript>|<script.*?</script>|<footer.*", "", text, flags=re.S)
+    text = re.sub(r'<div class="(?:relatedtopics|howtoget)".*', "", text, flags=re.S)
+    # The Mac variant of each shortcut stands beside the normal one.
+    text = re.sub(r'<span [^>]*class="MAC"[^>]*>(?:<span[^>]*>[^<]*</span>|[^<])*</span>', "", text)
+    text = re.sub(r"</?(p|li|tr|h\d|div|br)\b[^>]*>", "\n", text)
+    body = _tidy(html.unescape(re.sub(r"<[^>]+>", "", text)))
+    if not title or len(body) < 80:
+        return
+    title = _squash(html.unescape(title[1]))
+    if body.startswith(title):
+        body = body[len(title):].strip()
+    for n, part in enumerate(_split(body, 1300)):
+        yield dict(kind="help", app=app, title=title + (f" ({n + 1})" if n else ""),
+                   words=html.unescape(words), body=part, source="LibreOffice help")
+
+
+def _desktop_files():
+    seen = {}
+    for folder in DESKTOP_DIRS:
+        for path in sorted(glob.glob(os.path.join(folder, "*.desktop"))):
+            seen[os.path.basename(path)] = path     # the user's own file wins
+    return seen
+
+
+def _read_apps(apps):
+    """One entry per visible app, one per Settings panel, plus the full list."""
+    entries, names, listed = [], {}, set()
+    for file, path in sorted(_desktop_files().items()):
+        ini = configparser.RawConfigParser(strict=False, delimiters=("=",), comment_prefixes=("#",))
+        ini.optionxform = str
+        try:
+            ini.read(path, encoding="utf-8")
+            entry = ini["Desktop Entry"]
+        except (configparser.Error, KeyError, UnicodeDecodeError):
+            continue
+        ident, name = file[:-8], entry.get("Name", "")
+        command = re.sub(r"\s*%[a-zA-Z]|\s*@@\w*", "", entry.get("Exec", "")).strip()
+        true = lambda k: entry.get(k, "").lower() == "true"
+        words = entry.get("Keywords", "").replace(";", " ")
+        if re.match(r"gnome-.*-panel$", ident) and command.startswith("gnome-control-center "):
+            entries.append(dict(kind="settings", app="settings", title=f"Settings panel: {name}",
+                                words=f"open {name} settings {words}", source="installed app",
+                                body=f"Open it directly: run_command {command}\nCovers: {words.strip().replace(' ', ', ') or name}"))
+            continue
+        if not name or true("NoDisplay") or true("Hidden") or entry.get("Type") != "Application" \
+                or "GNOME" in entry.get("NotShowIn", "").split(";") \
+                or (entry.get("OnlyShowIn") and "GNOME" not in entry["OnlyShowIn"].split(";")):
+            continue
+        app = _guide_app(ident, apps) or _guide_app(name, apps) or ident.lower()
+        names.setdefault(app, set()).update({ident.lower(), name.lower(), entry.get("StartupWMClass", "").lower()} - {""})
+        about = [f"{name}: {entry.get('Comment') or entry.get('GenericName') or 'installed app'}"
+                 + ("" if entry.get("Comment", "x")[-1:] in ".!" else ".")]
+        about.append(f'Open it with open_app "{name}" (id {ident}). Command: {command}')
+        if true("Terminal"):
+            about.append("It runs in a terminal window.")
+        for action in entry.get("Actions", "").split(";"):
+            part = f"Desktop Action {action}"
+            if action and ini.has_section(part) and ini[part].get("Name"):
+                run = re.sub(r"\s*%[a-zA-Z]", "", ini[part].get("Exec", "")).strip()
+                about.append(f"- {ini[part]['Name']}: {run}")
+        listed.add(name)
+        entries.append(dict(kind="app", app=app, title=f"App: {name}", source="installed app",
+                            words=f"open start launch installed what is {entry.get('GenericName', '')} {words}",
+                            body="\n".join(about)))
+    for n, part in enumerate(_split(", ".join(sorted(listed, key=str.lower)), 1500)):
+        entries.append(dict(kind="app", app="gnome", title="All installed apps", source="installed app",
+                            words="list of installed apps programs software which what applications available", body=part))
+    return entries, names
+
+
+def _guide_app(name, apps):
+    name = name.lower()
+    for app, info in apps.items():
+        if name == app or name == info["name"].lower() or name in (n.lower() for n in info["names"][:4]):
+            return app
+    return None
+
+
+# --------------------------------------------------------------- building ---
+
+def _stamp():
+    """Changes when any source changes; cheap enough to look at often."""
+    newest = [VERSION]
+    for path in [__file__, GUIDES, *sorted(glob.glob(GUIDES + "/*.md")), *DESKTOP_DIRS, OFFICE,
+                 *(f"{HELP}/{b}" for b in HELP_APPS), *(d[1] for d in DIALOGS),
+                 os.path.join(HOME, ".local/share/applications/mimeinfo.cache")]:
+        try:
+            st = os.stat(path)
+            newest.append(f"{path}:{st.st_mtime_ns}:{st.st_size}")
+        except OSError:
+            newest.append(f"{path}:-")
+    return "\n".join(newest)
+
+
+def _state(path):
+    """(stamp, time built) of an index, or None when it can't be used."""
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            meta = dict(db.execute("SELECT key, value FROM meta"))
+        finally:
+            db.close()
+        return meta["stamp"], float(meta["built"])
+    except (sqlite3.Error, KeyError, ValueError):
+        return None
+
+
+def build(force=False):
+    """Make or refresh the index. Returns its path."""
+    path = _index_path()
+    stamp = _stamp()
+    if not force:
+        state = _state(path)
+        if state and state[0] == stamp and time.time() - state[1] < DAY:
+            return path
+    guides, apps = _read_guides()
+    installed, names = _read_apps(apps)
+    entries = guides + _read_shortcuts() + _read_dialogs(apps) + _read_help() + installed
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    handle, temp = tempfile.mkstemp(prefix="index-", suffix=".tmp", dir=os.path.dirname(path))
+    os.close(handle)
+    try:
+        db = sqlite3.connect(temp)
+        db.executescript("""
+            PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
+            CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE names(name TEXT, app TEXT);
+            CREATE TABLE label(app TEXT PRIMARY KEY, name TEXT);
+            CREATE TABLE tips(app TEXT PRIMARY KEY, text TEXT);
+            CREATE VIRTUAL TABLE entry USING fts5(title, words, body, app UNINDEXED,
+                kind UNINDEXED, source UNINDEXED, tokenize='porter unicode61');""")
+        db.executemany("INSERT INTO entry(title, words, body, app, kind, source) VALUES(?,?,?,?,?,?)",
+                       [(e["title"], e["words"], e["body"], e["app"], e["kind"], e["source"]) for e in entries])
+        pairs = {(n.lower(), app) for app, info in apps.items() for n in [app, info["name"], *info["names"]]}
+        pairs |= {(n, app) for app, group in names.items() for n in group}
+        db.executemany("INSERT INTO names VALUES(?,?)", sorted(pairs))
+        labels = {e["app"]: e["title"][5:] for e in installed if e["title"].startswith("App: ")}
+        labels.update({app: info["name"] for app, info in apps.items()}, office="LibreOffice")
+        db.executemany("INSERT INTO label VALUES(?,?)", sorted(labels.items()))
+        db.executemany("INSERT INTO tips VALUES(?,?)",
+                       [(e["app"], e["body"]) for e in guides if e["title"] == "Essentials"])
+        db.executemany("INSERT INTO meta VALUES(?,?)", [("stamp", stamp), ("built", str(time.time()))])
+        db.commit()
+        db.close()
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+    return path
+
+
+def _open():
+    """The index, refreshed when due. An old index is better than none."""
+    path = _index_path()
+    with _lock:
+        if time.monotonic() - _checked.get(path, -1e9) > CHECK_EVERY or not os.path.exists(path):
+            try:
+                build()
+            except Exception:
+                if _state(path) is None:
+                    raise
+            _checked[path] = time.monotonic()
+    return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+
+
+# -------------------------------------------------------------- searching ---
+
+STOP = set("""a an the to of in on at by for from with into onto and or not no is are was be been do does did how
+what where when which who why i my me you your it its this that these those there here can could should would will
+want need please tell show help get got have has if so as up out about using use way make some any all one just now
+then than also go going us we they them he she let try trying current currently app application
+turn put whats hows wheres thing things something""".split())
+
+SAME = [set(g.split()) for g in (
+    "wifi wireless wlan", "sound volume audio", "mute silence unmute", "picture image photo", "folder directory",
+    "delete remove erase trash", "close quit exit", "open launch start", "switch change", "monitor display screen",
+    "internet network", "settings preferences options", "maximize maximise fullscreen", "minimize minimise",
+    "browser web", "favorite favourite bookmark", "color colour", "login signin", "popup dialog banner modal",
+    "group organize organise", "vertical side sidebar column", "picker calendar date", "previous back",
+    "song track music", "spreadsheet excel calc", "presentation powerpoint slides impress", "restart reboot",
+    "shutdown poweroff", "clipboard copy paste", "dark night", "screenshot capture", "expand unfold widen",
+    "hidden collapsed", "tile snap split half", "find search", "shortcut hotkey shortcuts",
+    "username user", "headphones headset speaker", "attach upload", "scroll below", "accept consent cookie cookies")]
+PHRASES = (("wi-fi", "wifi"), ("wi fi", "wifi"), ("log in", "login"), ("sign in", "signin"), ("log-in", "login"),
+           ("sign-in", "signin"), ("pop-up", "popup"), ("pop up", "popup"), ("shut down", "shutdown"),
+           ("power off", "shutdown"), ("full screen", "fullscreen"), ("screen shot", "screenshot"),
+           ("print screen", "screenshot"), ("side by side", "tile side"), ("turn off", "off"), ("turn on", "on"),
+           ("e-mail", "email"), ("drop-down", "dropdown"), ("task manager", "resources processes"),
+           ("other tab", "switch tab"), ("next tab", "switch next tab"), ("another tab", "switch tab"),
+           ("go to tab", "switch tab"), ("date picker", "date picker calendar"))
+BROWSERS = {"edge", "chrome", "firefox"}
+OFFICE_APPS = {"writer", "calc", "impress", "draw"}
+
+
+def _terms(question):
+    """The question as groups of words that mean the same."""
+    text = " " + re.sub(r"[’']", "", question.lower()) + " "
+    for old, new in PHRASES:
+        text = text.replace(f" {old} ", f" {new} ")
+    words = list(dict.fromkeys(re.findall(r"[^\W_]+", text)))
+    good = [w for w in words if w not in STOP and (len(w) > 1 or w.isdigit())]
+    if re.search(r"shortcut|hotkey", " ".join(good)):       # every section has keys
+        good = [w for w in good if w not in ("keyboard", "shortcut", "shortcuts", "hotkey", "hotkeys", "key")] or good
+    groups = []
+    for word in good[:14]:
+        same = {word}
+        for g in SAME:
+            if word in g or word.rstrip("s") in g:
+                same |= g
+        groups.append([word, *sorted(same - {word})])
+    return groups
+
+
+def _find_app(db, app):
+    """Turn 'msedge', 'microsoft-edge.desktop' or 'Files' into a guide's app."""
+    want = re.sub(r"\.desktop$", "", (app or "").strip().lower())
+    if not want:
+        return ""
+    # An app with a guide of its own wins over one that is only installed.
+    row = db.execute("SELECT app FROM names WHERE name = ? ORDER BY app NOT IN (SELECT app FROM tips)",
+                     (want,)).fetchone()
+    if row:
+        return row[0]
+    plain = lambda s: re.sub(r"[^a-z0-9]+", " ", s).strip()
+    want, best = plain(want), None
+    if len(want) < 3:
+        return ""
+    for name, found in db.execute("SELECT name, app FROM names"):
+        name = plain(name)
+        if name == want:
+            return found
+        # whole words only: "the edge browser" has "edge", "calculate" lacks "calc"
+        if len(name) > 2 and (f" {name} " in f" {want} " or f" {want} " in f" {name} "):
+            score = -abs(len(name) - len(want))
+            if best is None or score > best[0]:
+                best = (score, found)
+    return best[1] if best else ""
+
+
+def _search(db, groups, app):
+    """Rows as (score, title, body, source, app, kind); higher is better."""
+    words = [w for g in groups for w in g]
+    query = " OR ".join(f'"{w}"' for w in dict.fromkeys(words))
+    near = {app} | ({"web"} if app in BROWSERS else set()) | ({"office"} if app in OFFICE_APPS else set())
+    rows = db.execute("""SELECT rowid, bm25(entry, 6.0, 3.0, 1.0), title, words, body, source, app, kind
+                         FROM entry WHERE entry MATCH ? ORDER BY 2 LIMIT 150""", (query,)).fetchall()
+    if app:
+        marks = ",".join("?" * len(near))
+        rows += db.execute(f"""SELECT rowid, bm25(entry, 6.0, 3.0, 1.0), title, words, body, source, app, kind
+                               FROM entry WHERE entry MATCH ? AND app IN ({marks}) ORDER BY 2 LIMIT 60""",
+                           (query, *near)).fetchall()
+    stem = lambda w: re.sub(r"(ing|ed|es|s|e)$", "", w) if len(w) > 4 else w.rstrip("s") if len(w) > 3 else w
+    found, seen = [], set()
+    for rowid, rank, title, extra, body, source, its, kind in rows:
+        if rowid in seen:
+            continue
+        seen.add(rowid)
+        head = {stem(w) for w in re.findall(r"[^\W_]+", title.lower())}
+        more = {stem(w) for w in re.findall(r"[^\W_]+", extra.lower())}
+        text = {stem(w) for w in re.findall(r"[^\W_]+", body.lower())}
+        share = in_head = 0.0
+        for word, *same in groups:
+            others = {stem(w) for w in same}
+            word = stem(word)
+            if word in head:
+                share, in_head = share + 1, in_head + 1
+            elif others & head:
+                share, in_head = share + .9, in_head + .8
+            elif word in more:
+                share, in_head = share + .9, in_head + .5
+            elif word in text:
+                share += .7
+            elif others & (more | text):
+                share += .5
+        share /= len(groups)
+        in_head /= len(groups)
+        score = -rank * (.25 + share) * (.5 + in_head)
+        score *= {"guide": 2.2, "shortcuts": 1.1, "settings": 1.5, "app": .8}.get(kind, 1.0)
+        if app:
+            score *= 3.0 if its == app else 1.6 if its in near else 1.0 if its == "gnome" else .15
+        else:
+            # Edge is this user's browser
+            score *= {"gnome": 1.3, "web": 1.1, "settings": 1.1, "edge": 1.0}.get(its, .7)
+        if len(groups) == 1 and not in_head and its != app:
+            continue        # one word, mentioned in passing
+        found.append((score, share, title, body, source, its, kind))
+    found.sort(key=lambda r: -r[0])
+    return found
+
+
+def look_up(app: str, question: str, most: int = 2500) -> str:
+    """The best few sections for a question, at most `most` characters."""
+    nothing = "Nothing in the guide about that."
+    db = _open()
+    try:
+        its = _find_app(db, app)
+        groups = _terms(question or "")
+        if not its and groups:
+            # "how do I close a tab in edge" names the app in the question
+            for word, *_ in groups:
+                row = db.execute("SELECT app FROM names WHERE name = ?", (word,)).fetchone()
+                if row and row[0] not in ("gnome", "web"):
+                    its = row[0]
+                    break
+        if its:
+            label = db.execute("SELECT name FROM label WHERE app = ?", (its,)).fetchone()
+            if its not in ("gnome", "web"):     # the app's own name says nothing more
+                named = {its, *re.findall(r"\w+", label[0].lower() if label else "")}
+                groups = [g for g in groups if g[0] not in named]
+        if not groups:
+            text = tips(its) if its else ""
+            return (text or nothing)[:most]
+        found = _search(db, groups, its)
+        labels = dict(db.execute("SELECT app, name FROM label"))
+    finally:
+        db.close()
+    # Relevant means: a fair share of the words, and not far behind the best.
+    found = [r for r in found if r[1] >= (.34 if len(groups) > 2 else .45)]
+    if not found:
+        return nothing[:most]
+    top = found[0][0]
+    parts, left, seen = [], most, set()
+    for score, share, title, body, source, a, kind in found[:12]:
+        if parts and (score < top * .3 or len(parts) >= 4):
+            break
+        if (title, a) in seen:
+            continue
+        seen.add((title, a))
+        head = f"## {title} [{labels.get(a, a)}; {source}]\n"
+        room = left - len(head) - (2 if parts else 0)
+        if room < 40:
+            break
+        if len(body) > room:
+            if parts and room < 350:
+                continue
+            cut = body[:max(room - 4, 0)]
+            cut = cut[:max(cut.rfind("\n"), cut.rfind(". ") + 1)] or cut
+            body = cut.rstrip() + "\n..."
+        parts.append(head + body)
+        left = most - len("\n\n".join(parts))
+    return "\n\n".join(parts)[:most] or nothing[:most]
+
+
+def tips(app: str) -> str:
+    """Essentials for an app, about 600 characters, or ''."""
+    db = _open()
+    try:
+        its = _find_app(db, app)
+        row = its and db.execute("SELECT text FROM tips WHERE app = ?", (its,)).fetchone()
+        return row[0] if row else ""
+    finally:
+        db.close()
+
+
+def main(args):
+    if args[:1] == ["build"]:
+        start = time.time()
+        path = build(force=True)
+        db = sqlite3.connect(path)
+        print(f"{path}, {time.time() - start:.1f} s")
+        for kind, n in db.execute("SELECT kind, count(*) FROM entry GROUP BY kind ORDER BY 2 DESC"):
+            print(f"{n:6} {kind}")
+    elif args[:1] == ["tips"] and len(args) > 1:
+        print(tips(" ".join(args[1:])) or "No tips for that app.")
+    elif args[:1] == ["ask"] and len(args) > 1:
+        args, app = args[1:], ""
+        if args[0] == "--app" and len(args) > 1:
+            app, args = args[1], args[2:]
+        print(look_up(app, " ".join(args)))
+    else:
+        print(__doc__.strip())
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

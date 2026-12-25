@@ -1,0 +1,8 @@
+#!/bin/bash
+# Starts local Qwen (window shows progress), then opens the OpenCode desktop app.
+if ! curl -fs -m 3 http://127.0.0.1:8080/v1/models >/dev/null; then
+  echo "Starting Qwen (a picture that is being made finishes first)..."
+  R=$(curl -sS -m 1900 -H 'Content-Type: application/json' -d '{"model":"qwen4-35b-a3b-gsq-rco-iq3_xxs"}' http://127.0.0.1:8090/load) && [[ $R == *'"ok"'* ]] || { echo "$R"; read -rp "Qwen did not start. Press Enter to close."; exit 1; }
+fi
+setsid /usr/bin/opencode >/dev/null 2>&1 &
+sleep 2

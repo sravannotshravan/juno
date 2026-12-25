@@ -1,0 +1,50 @@
+#!/usr/bin/python3
+"""Opens ComfyUI in a window of its own. Starts it first if needed, and stops it when the window is closed
+and nothing is being made or downloaded any more, which frees the graphics card and memory."""
+import fcntl, json, os, socket, subprocess, sys, threading, time, urllib.request
+import gi
+gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
+from gi.repository import Adw, Gio, GLib, Gtk
+PORT = int(os.environ.get("COMFY_WINDOW_PORT", "8188")); UNIT = os.environ.get("COMFY_WINDOW_UNIT", "comfyui.service"); URL = f"http://127.0.0.1:{PORT}"
+DATA = os.environ.get("COMFY_WINDOW_DATA") or os.path.expanduser("~/.local/share/comfyui-window"); BROWSERS = ("/usr/bin/microsoft-edge", "/usr/bin/google-chrome", "/usr/bin/chromium")
+
+def up():
+    with socket.socket() as s: s.settimeout(1); return s.connect_ex(("127.0.0.1", PORT)) == 0
+def state():
+    try:
+        with urllib.request.urlopen(URL + "/laptop/card", timeout=5) as r: return json.load(r)
+    except (OSError, ValueError): return None
+def ctl(*a): return subprocess.run(["systemctl", "--user", *a], capture_output=True, text=True)
+def browser(): return next(b for b in BROWSERS if os.path.exists(b))
+def window(): return [browser(), f"--app={URL}/", f"--user-data-dir={DATA}/browser", "--no-first-run", "--no-default-browser-check", "--disable-background-mode", "--disable-sync", "--password-store=basic", "--disable-features=msEdgeStartupBoost", "--window-size=1500,950"]
+
+class Splash(Adw.Application):
+    """A small window while ComfyUI starts."""
+    def __init__(self): GLib.set_prgname("msedge-127.0.0.1__-Default"); super().__init__(flags=Gio.ApplicationFlags.NON_UNIQUE)  # the name of the browser window, so both get the same icon; self.ok = False
+    def do_activate(self):
+        self.w = Adw.ApplicationWindow(application=self, title="ComfyUI", default_width=360, default_height=220, resizable=False)
+        self.page = Adw.StatusPage(title="Starting ComfyUI…", child=Adw.Spinner()); b = Adw.ToolbarView(content=self.page); b.add_top_bar(Adw.HeaderBar()); self.w.set_content(b); self.w.present()
+        threading.Thread(target=self.wait, daemon=True).start()
+    def wait(self):
+        end = time.time() + 180; time.sleep(1)
+        while time.time() < end:
+            if state(): self.ok = True; GLib.idle_add(self.w.destroy); GLib.timeout_add(300, self.quit); return
+            if ctl("is-failed", UNIT).returncode == 0: break
+            time.sleep(.3)
+        why = subprocess.run(["journalctl", "--user", "-u", UNIT, "-n", "4", "-o", "cat", "--no-pager"], capture_output=True, text=True).stdout.strip()[-400:]
+        def bad(): self.page.set_title("ComfyUI did not start"); self.page.set_child(None); self.page.set_description(GLib.markup_escape_text(why))
+        GLib.idle_add(bad)
+
+def main():
+    os.makedirs(DATA, mode=0o700, exist_ok=True); lock = open(DATA + "/open", "w")
+    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError: subprocess.Popen(window(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); return  # already open: another window of the same one
+    if up() and not state():
+        subprocess.run(["notify-send", "-a", "ComfyUI", "-i", "comfyui", "Close the old ComfyUI first", "It still runs in a terminal window. Close that window, then open ComfyUI again."]); return
+    if not up():
+        ctl("reset-failed", UNIT); ctl("start", UNIT); s = Splash(); s.run([])
+        if not s.ok: ctl("stop", UNIT); return
+    subprocess.run(window(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    while (s := state()) and (s["queue"] or s["downloads"]): time.sleep(2)  # finish what was asked for
+    ctl("stop", UNIT)
+main()

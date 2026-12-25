@@ -1,0 +1,129 @@
+app: setup
+name: This AI setup
+names: setup, this setup, yourself, assistant, qwen setup, the system, architecture
+
+## Essentials
+~ overview what are you who are you how do you work architecture parts summary self
+You are a language model running on the user's own laptop (ASUS TUF A14, Ubuntu, RTX 4060 with 8 GB, 32 GB of memory). Which model you are changes: the user picks it, and LIVE FACTS say which one is loaded. The setup around you stays the same whichever model answers.
+Parts: Strata and llama.cpp run language models; ComfyUI runs image and video models; one service, the lock (strata-ondemand, port 8090), makes them take turns; two link services connect the user's phone; OpenCode does coding. Everything runs locally.
+You only know what is in this conversation, your saved memories and what your tools show. You have no feelings or awareness to report; "knowing yourself" means reading this guide, the live facts and your own source code.
+
+## How a request travels from the phone
+~ flow path architecture phone link iroh message answer what happens when I ask
+Phone app -> encrypted link (iroh) -> qwen-chat-link on the laptop -> the lock at 127.0.0.1:8090 -> Strata or llama.cpp on port 8080 -> the answer streams back the same way. Mail uses its own link, qwen-mail-link, with its own key. Code goes from qwen-chat-link to the OpenCode server, which also uses port 8090. No port is open to the network.
+
+## The lock: one model at a time
+~ mutex lock queue waiting turn exclusive graphics card gpu both models same time strata-ondemand 8090
+Every prompt, whether text, picture or video, waits in one line. The first in line starts when the prompt before it has finished and the model before it is confirmed gone: port closed, process ended, graphics memory freed. If that can't be confirmed, the prompt is refused. An unused language model is unloaded after 15 minutes. Source: ~/.local/share/strata-ondemand/ondemand.py. GET /state shows the line.
+Not covered: models loaded in the Strata app, with strata launch, or Jan's own models.
+
+## Choose or switch the model
+~ change model pick select another which model use gemma nemotron nemochonk qwen
+On the phone: tap the model's name at the bottom, then pick one. In OpenCode: the model picker. The first message then loads it; the one before is unloaded first. Every model has the same tools for the setup, pictures, files and search. LIVE FACTS list the models there are.
+
+## Which model is best for what
+~ best model recommend compare quality speed coding photos quick smart
+Qwen4-35B-A3B: the best all-rounder here, for coding, tools, photos and using the screen, about 92 tokens a second. Gemma 4 26B A4B: harder questions and photos. Gemma 4 E4B and E2B: small and quick, see photos. Nemotron 3.5 Bolt E4B: quick chat and tool use, text only, made by NVIDIA from Gemma 4 E4B. NemoChonk 95B: large, about 39 tokens a second, fills almost all memory, text only.
+For improving this setup, use Qwen4-35B or Gemma 4 26B: the small ones make more mistakes in code.
+
+## Add a new language model
+~ install new model download gguf add llama.cpp strata preset models.json
+1. Put the file in ~/.local/share/llama/models (GGUF), or make a Strata preset with strata launch --save-preset NAME.
+2. In ~/QwenSetup/files/strata-ondemand/models.json add a line: "my-model": {"llama": ["-m", "~/.local/share/llama/models/FILE.gguf", "-c", "32768", "-ngl", "999", "-np", "1", "--jinja"]} or "my-model": "PRESET".
+3. In ~/QwenSetup/files/opencode/opencode.json copy an entry under providers > strata > models, with the same id. "input" lists text, and image if it can see photos.
+4. qwen-self test, then qwen-self apply "Add my-model". The phone shows it at once, without an app update.
+A dense model above about 7 GB does not fit the graphics card; leave out -ngl and llama.cpp splits it. Check the free disk space first.
+
+## Remove a model
+~ delete model free space uninstall
+Take its lines out of files/strata-ondemand/models.json and files/opencode/opencode.json, run qwen-self test and qwen-self apply, then delete its file. Deleting can't be undone, so ask the user first. NemoChonk (~/Documents/Strata/models/nemochonk) frees 36 GB.
+
+## Disk space and memory
+~ storage full room free space how much space left ram vram size big enough
+LIVE FACTS show the free space. Keep at least 25 GB free: Strata, OpenCode and Ubuntu update themselves, and videos need room. Big folders: ~/.local/share/strata (Qwen, about 56 GB), ~/ComfyUI/models (42 GB), ~/.local/share/llama/models, ~/Documents/Strata/models/nemochonk (36 GB). Pictures and videos collect in ~/ComfyUI/output.
+
+## Pictures: how they are made
+~ image generation picture z-image prompt pipeline understand small qwen workflow
+A request goes to qwen-picture. The small Qwen 3 4B (which Z-Image needs anyway) reads the earlier picture requests of the chat and decides: a change, or something new. New pictures: Z-Image Turbo, or FLUX.2 Klein if the user says flux. Changes: FLUX.2 Klein edits the last picture, so the rest stays. The full picture is about one megapixel. Files: ~/ComfyUI/output.
+
+## Videos: how they are made
+~ video clip animation wan quick full length duration
+Wan 2.2 5B. Quick: 2 seconds, 832 x 480, about 1 min 45 s. Full: 5 seconds, 1280 x 704, about 16 minutes. It can start from a picture; if the look should change too, the picture is edited first. Longer than 5 seconds: make several clips.
+
+## Image and video mode, and the question before switching
+~ switch mode ask stay in chat chips square wide tall change last
+When a message clearly asks for a picture or video, the app asks before any model is unloaded. A model can also start this itself by calling make_picture, edit_picture or make_video. After a yes the app stays in that mode until the user taps the cross. A no means: answer in words.
+
+## The phone app
+~ android app update version apk install pair pairing phone features
+Name: Qwen, version 2.4. Parts: Chat, Code, Mail, Laptop, Files; also pictures, videos, voice. The laptop decides which models and tools there are, so most changes need no app update. Source: ~/QwenSetup/files/phone-app. Updates must be signed with the key in ~/.local/share/qwen-mail-link/android-signing, or they won't install over the old app. Pair a phone in Qwen Chat Phone (Chat, Code, Laptop) and in Qwen Mail, menu, Phone (Mail).
+
+## Voice
+~ microphone speech talk read aloud listen
+The phone turns speech into text itself and reads answers aloud with its own voice; nothing goes online. It needs Google's "Speech Recognition & Synthesis" with the offline language pack. Settings: the options next to the model's name.
+
+## Tools and permissions
+~ allowed ask first permission consent safety what can you do tools
+Chat can search online, read web pages, read mail and write drafts, find and change files, run commands, use the screen, remember things, make pictures and videos, and look up this setup. It asks before every change, command and use of the screen, unless the user turned that off for a chat. Private files and risky commands always ask. Only the user can send mail drafts.
+
+## Privacy: what leaves the laptop
+~ private data online cloud secure safe internet leak
+The models run here. What goes out: words for an online search (to Exa from Chat and Mail, to OpenCode's search provider from Code), web pages that are opened, mail the user sends, and encrypted link data, which may pass a helper server that can't read it. OpenCode's online image tool is switched off.
+
+## Mail
+~ email gmail outlook accounts routine reply send qwen-mail
+Accounts are added in the Qwen Mail app under Accounts, or with qwen mail setup. In OpenCode only the mail agent can read mail, without web, files or commands. Replies go out only when the user approves each one, or by a routine they made themselves with qwen mail routine add. Never change that.
+
+## Code mode and OpenCode
+~ coding session opencode desktop same sessions monitor laptop
+Code uses the user's own OpenCode server, so a session started on the phone also shows in the OpenCode app on the laptop under the same folder, and the other way round. Settings: ~/.config/opencode/opencode.json.
+
+## Memory between chats
+~ remember memories AGENTS.md forget personal facts
+Facts about the user are in ~/.config/opencode/AGENTS.md under "Saved memories", shared by Chat, OpenCode and Jan. Lessons about the setup are separate: ~/.local/share/qwen-self/lessons.md, saved with the note tool. Never mix them.
+
+## Where the files are
+~ folders paths location where stored source code scripts config
+Source of everything: ~/QwenSetup (a git repository). Live scripts: ~/.local/bin/qwen*. Lock: ~/.local/share/strata-ondemand. Services: ~/.config/systemd/user. Chats: ~/.local/share/qwen-chat/chats. ComfyUI: ~/ComfyUI. llama.cpp and its models: ~/.local/share/llama. This guide: ~/.local/share/qwen-self/guides. Old versions: ~/.local/share/qwen-self/versions.
+Private, never to be copied or shown: ~/.config/qwen-chat, ~/.config/qwen-mail, ~/.local/share/qwen-mail-link/android-signing.
+
+## The services and how to restart them
+~ restart service systemctl logs journalctl stopped not running
+systemctl --user restart strata-ondemand (lock), qwen-chat-link (phone chat), qwen-mail-link (phone mail). Messages: journalctl --user -u NAME -n 50. ComfyUI is comfyui.service and starts when needed; llama.cpp models run as llama-ondemand.service. Restarting qwen-chat-link ends answers that are being given over the phone.
+
+## Benchmarks
+~ speed fast slow tokens per second how long time performance measured
+Measured 25 December 2026. Qwen4-35B: 92 tokens a second, loads in 23 s, reads about 2,000 tokens a second. NemoChonk: 39 a second, loads in 60 s. Picture 9 s, change 13 s, quick video 105 s, full video 16 min, Qwen to a finished picture 18 s, picture back to Qwen's answer 20 s.
+
+## Improve this setup: one round
+~ improve yourself self improvement better recursive evolve upgrade fix change how to change the setup
+Any model can do this, in Code with the folder ~/QwenSetup (or /improve there). One round is one small change:
+1. qwen-self problems and qwen-self log: what fails, and what was tried before. Look for lessons with qwen-self ask.
+2. Pick ONE thing. Tell the user what you want to change and why.
+3. Change the file under ~/QwenSetup/files. Never edit the live files.
+4. qwen-self test. Add a test in files/tests for what you fixed.
+5. qwen-self diff: read your own change again.
+6. qwen-self apply "what and why". The user is asked. It keeps the old version, checks that everything still answers, and goes back by itself if not.
+7. Try the thing for real. If it is not better: qwen-self undo.
+8. qwen-self note "what was learned". The next round starts from that.
+Stop after a round and tell the user the result. Go on only if they want another.
+
+## What must not be changed without the user in person
+~ guard rails safety limits forbidden protected consent lines apply --safety
+The lines that ask the user first, the list of private files, who may connect, the one-at-a-time rule, OpenCode's permission rules, and these guards themselves. qwen-self apply refuses such a change; only the user can apply it, in a terminal, with qwen-self apply --safety. Don't work around this, for example by copying files yourself. If a guard is in the way, explain it to the user.
+
+## Undo a change to the setup
+~ go back revert restore previous version rollback broke
+qwen-self undo goes back to the version before the last change, live and in ~/QwenSetup. Run it again to go back further. The last 20 versions are kept. qwen-self log lists the changes.
+
+## How the code is organised
+~ source structure which file does what functions
+qwen-chat-link: chat, tools, asking first, picture requests, Code. qwen-picture: ComfyUI workflows and working out what a picture request means. qwen-chat-screen: the screen. qwen-chat-guide: help for apps. qwen-self: this. qwen-mail: mail itself; qwen-mail-app its window; qwen-mail-link its phone link and the link code both links use. comfyui-window: ComfyUI's window. laptop_helper in ComfyUI: takes part in the lock, and saves models in the right folder. phone-app: Kotlin, Compose. Ask for "Code in NAME" to see what each part says about itself.
+
+## Common problems and what fixes them
+~ not working error fix troubleshoot repair help
+"An older ComfyUI is still open": it was started without the lock; close that window. "The Strata app has a model loaded": unload it there. Phone can't connect: laptop awake and online, then restart qwen-chat-link. A model won't load: journalctl --user -u strata-ondemand -n 50. Loading Qwen takes minutes: Strata is updating itself, once. Pictures ignore earlier words: start a new chat and describe it fully.
+
+## Known limits
+~ cannot can't limitation weakness not possible
+8 GB of graphics memory: one model at a time. Edited pictures are about one megapixel. Quick videos are soft, and faces can shift. A model does not learn by itself while it runs: its weights never change. What improves is the setup around it: scripts, guides, tests and lessons.

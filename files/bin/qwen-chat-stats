@@ -1,0 +1,163 @@
+#!/usr/bin/python3 -I
+"""Live readings of this laptop for the Laptop tab of the phone app. Run it by itself to see them here.
+
+Takes the same readings from the same places as the user's Game Stat Monitor on Linux: NVIDIA's own library for its card, the
+kernel's sensors for temperatures, and MangoHud's log for frames of games started with its --run. Same rules too: a reading that
+is missing is left out or shown as --, never guessed, and nothing is read while nobody is looking.
+"""
+import ctypes, glob, json, os, re, sys, time
+import psutil
+GB = 1 << 30
+def read(p):
+    try:
+        with open(p) as f: return f.read().strip()
+    except (OSError, UnicodeDecodeError): return None
+def num(p, by=1):
+    try: return float(read(p)) / by
+    except (TypeError, ValueError): return None
+def show(v, unit="", n=0): return "--" if v is None else f"{v:,.{n}f}{unit}"
+def size(b): return "--" if b is None else next(f"{b / k:,.{n}f} {u}" for k, u, n in ((1e12, "TB", 2), (1e9, "GB", 1), (1e6, "MB", 1), (1e3, "kB", 0), (1, "B", 0)) if b >= k or k == 1)
+def span(s): d, h, m = int(s // 86400), int(s % 86400 // 3600), int(s % 3600 // 60); return f"{d} d {h} h" if d else f"{h} h {m} min" if h else f"{m} min"
+
+class Memory(ctypes.Structure): _fields_ = [("total", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong), ("used", ctypes.c_ulonglong)]
+class Rates(ctypes.Structure): _fields_ = [("gpu", ctypes.c_uint), ("memory", ctypes.c_uint)]
+class Nvidia:
+    """NVIDIA's library. Loaded only while someone looks, because holding it open keeps the card awake."""
+    def __init__(self):
+        self.lib, self.cards = None, []
+        self.dirs = [d for d in glob.glob("/sys/bus/pci/devices/*") if read(d + "/vendor") == "0x10de" and (read(d + "/class") or "").startswith("0x03")]
+    def asleep(self): return bool(self.dirs) and all(read(d + "/power/runtime_status") == "suspended" for d in self.dirs)
+    def open(self):
+        try: l = ctypes.CDLL("libnvidia-ml.so.1")
+        except OSError: return
+        if l.nvmlInit_v2(): return
+        self.lib = l; n = ctypes.c_uint(); l.nvmlDeviceGetCount_v2(ctypes.byref(n))
+        for i in range(n.value):
+            h, name = ctypes.c_void_p(), ctypes.create_string_buffer(96)
+            if not l.nvmlDeviceGetHandleByIndex_v2(i, ctypes.byref(h)): l.nvmlDeviceGetName(h, name, 96); self.cards.append((name.value.decode(errors="replace"), h))
+    def close(self):
+        if self.lib: self.lib.nvmlShutdown(); self.lib, self.cards = None, []
+    def ask(self, name, h, *a, kind=ctypes.c_uint):
+        v = kind()
+        try: return None if getattr(self.lib, name)(h, *a, ctypes.byref(v)) else v if kind in (Memory, Rates) else v.value
+        except AttributeError: return None
+    def read(self):
+        if not self.dirs or self.asleep(): return []
+        if not self.lib: self.open()
+        out = []
+        for name, h in self.cards:
+            u, m = self.ask("nvmlDeviceGetUtilizationRates", h, kind=Rates), self.ask("nvmlDeviceGetMemoryInfo", h, kind=Memory); p, cap = self.ask("nvmlDeviceGetPowerUsage", h), self.ask("nvmlDeviceGetEnforcedPowerLimit", h)
+            why = self.ask("nvmlDeviceGetCurrentClocksThrottleReasons", h, kind=ctypes.c_ulonglong)
+            limits = [n for b, n in ((2, "App clocks"), (4, "Power cap"), (8, "HW slowdown"), (0x20, "SW thermal"), (0x40, "HW thermal"), (0x80, "Power brake"), (0x100, "Display clocks")) if (why or 0) & b]
+            out.append({"name": re.sub(r"^NVIDIA (GeForce )?| (Laptop )?GPU$", "", name), "load": u and u.gpu, "temp": self.ask("nvmlDeviceGetTemperature", h, 0), "used": m and m.used, "total": m and m.total, "clock": self.ask("nvmlDeviceGetClockInfo", h, 0),
+                        "mclock": self.ask("nvmlDeviceGetClockInfo", h, 2), "power": p and p / 1000, "cap": cap and cap / 1000, "state": self.ask("nvmlDeviceGetPerformanceState", h), "limits": "--" if why is None else ", ".join(limits) or ("Nothing, it's idle" if why & 1 else "Nothing"), "hot": bool((why or 0) & 0x60)})
+        return out
+
+def hwmon():
+    """Every kernel sensor: {chip: (folder, [(label, °C)])}"""
+    out = {}
+    for d in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+        chip = read(d + "/name")
+        if not chip: continue
+        t = []
+        for f in sorted(glob.glob(d + "/temp*_input")):
+            c = num(f, 1000)
+            if c is not None and 1 < c < 130: t.append((read(f[:-5] + "label") or f"Sensor {re.search(r'temp(\d+)', f)[1]}", c))
+        out.setdefault(chip, (d, t))
+    return out
+def cpu_temp(s):
+    rank = lambda l: next((i for i, n in enumerate(("Tdie", "Tctl", "Package id 0")) if n == l), 9)
+    a = [t for c in ("k10temp", "zenpower", "coretemp", "cpu_thermal") if c in s for t in s[c][1]]
+    return min(a, key=lambda t: (rank(t[0]), -t[1]))[1] if a else None
+
+def frames():
+    """The last second of the game Game Stat Monitor started, from MangoHud's log: (name, FPS, slowest frame in ms)"""
+    logs = [f for a in ("game-stat-monitor", "game-stat-monitor-canary") for c in ("~/.cache", "~/snap/steam/common/.cache") for f in glob.glob(os.path.expanduser(f"{c}/{a}/frames/*/*.csv")) if not f.lower().endswith("_summary.csv")]
+    try: logs = [f for f in logs if time.time() - os.path.getmtime(f) < 3]; f = max(logs, key=os.path.getmtime) if logs else None
+    except OSError: return None
+    if not f: return None
+    try:
+        with open(f, "rb") as o:
+            head = next(([c.strip() for c in l.split(",")] for l in o.read(4096).decode("utf-8", "replace").splitlines() if "frametime" in l and "elapsed" in l), None)
+            if not head: return None
+            o.seek(0, 2); o.seek(max(0, o.tell() - 200_000)); lines = o.read().decode("utf-8", "replace").split("\n")[1:-1]
+        a, b, c = head.index("fps"), head.index("frametime"), head.index("elapsed"); got = []
+        for l in lines:
+            v = l.split(",")
+            try: r, t, at = float(v[a]), float(v[b]), int(v[c])
+            except (ValueError, IndexError): continue
+            if r > 0 and t > 0: got.append((t / 1000 if r * t > 30000 else t, at))  # older versions write microseconds
+        got = [t for t, at in got if got[-1][1] - at < 1e9]
+        return (os.path.basename(f).rsplit("_", 1)[0], 1000 * len(got) / sum(got), max(got)) if got else None
+    except (OSError, ValueError): return None
+
+class Look:
+    """One phone looking. Rates are measured between two calls."""
+    def __init__(self): self.nv, self.at, self.old, self.procs, self.top, self.topped = Nvidia(), None, None, {}, [], 0; psutil.cpu_percent(percpu=True); self.read()
+    def close(self): self.nv.close()
+    def busiest(self, now):
+        """Programs by processor use, refreshed every 3 s. Processes of one name are counted together."""
+        if self.topped and now - self.topped < 3: return self.top
+        new, sums, gap, cores = {}, {}, now - self.topped, os.cpu_count(); page, tick = os.sysconf("SC_PAGE_SIZE"), os.sysconf("SC_CLK_TCK")
+        for p in filter(str.isdigit, os.listdir("/proc")):
+            s = read(f"/proc/{p}/stat")
+            if not s: continue
+            name, f = s[s.index("(") + 1:s.rindex(")")], s[s.rindex(")") + 2:].split(); t = int(f[11]) + int(f[12]); new[p, f[19]] = t
+            shared = read(f"/proc/{p}/statm"); shared = int(shared.split()[2]) if shared else 0
+            x = sums.setdefault(name, [0, 0]); x[0] += t - self.procs.get((p, f[19]), t); x[1] += max(0, int(f[21]) - shared) * page
+        first, self.procs, self.topped = not self.procs, new, now
+        self.top = [] if first else [(n, c / tick / gap / cores * 100, m) for n, (c, m) in sums.items()]
+        if first: self.topped = now - 2.4  # the next look already has something to compare with
+        return self.top
+    def read(self):
+        now = time.monotonic(); s = hwmon(); cards = []
+        def card(id, title, value, line=None, top=100, rows=(), warn="", sub="", lines=None, bars=None, unit=""): cards.append({"id": id, "title": title, "sub": sub, "value": value, "lines": lines if lines is not None else [] if line is None else [{"name": "", "v": round(line, 1), "text": ""}], "max": top, "rows": [list(r) for r in rows if r], "warn": warn, "bars": bars or []})
+        g = frames()
+        if g: card("fps", "Game", f"{g[1]:.0f} FPS", g[1], 0, [("Slowest frame in the last second", f"{g[2]:.1f} ms")], sub=g[0])
+        # processor
+        cores = psutil.cpu_percent(percpu=True); load = sum(cores) / len(cores); t = cpu_temp(s); mhz = [v for v in (num(f, 1000) for f in glob.glob("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq")) if v]
+        amd = s.get("amdgpu"); watts = amd and num(amd[0] + "/power1_input", 1e6)
+        name = next((l.split(":", 1)[1].strip() for l in (read("/proc/cpuinfo") or "").splitlines() if l.startswith("model name")), "")
+        card("cpu", "Processor", f"{load:.0f}%", load, rows=[("Temperature", show(t, " °C")), ("Fastest core", show(max(mhz) / 1000 if mhz else None, " GHz", 2)), ("Chip power, with Radeon", show(watts, " W", 1)) if amd else None, ("Load, 1 / 5 / 15 min", " / ".join(f"{x:.1f}" for x in os.getloadavg()))],
+             warn="Very hot" if t and t >= 95 else "", sub=re.sub(r" w/.*$| \d+-Core Processor$", "", name), bars=[round(c) for c in cores])
+        # graphics
+        for i, c in enumerate(self.nv.read()):
+            full = c["used"] / c["total"] if c["total"] else 0
+            card(f"nv{i}", c["name"], show(c["load"], "%"), c["load"], rows=[("Temperature", show(c["temp"], " °C")), ("Memory", f"{c['used'] / GB:.1f} of {c['total'] / GB:.1f} GB" if c["total"] else "--", round(full, 3)), ("Power", show(c["power"], " W", 1) + (f" of {c['cap']:.0f} W" if c["cap"] else "")), ("Clock", show(c["clock"], " MHz")), ("Memory clock", show(c["mclock"], " MHz")),
+                 ("State", f"P{c['state']}" if c["state"] is not None else "--"), ("Held back by", c["limits"])], warn="Slowed down by heat" if c["hot"] else "", sub="NVIDIA graphics")
+        if self.nv.asleep(): card("nv0", "NVIDIA graphics", "Asleep", rows=[("", "It turned itself off to save power. Reading it would wake it.")])
+        for d in sorted(glob.glob("/sys/class/drm/card[0-9]/device")):
+            if read(d + "/vendor") != "0x1002": continue
+            busy, used, all_ = num(d + "/gpu_busy_percent"), num(d + "/mem_info_gtt_used"), num(d + "/mem_info_gtt_total"); v, vt = num(d + "/mem_info_vram_used"), num(d + "/mem_info_vram_total"); clock = amd and num(amd[0] + "/freq1_input", 1e6)
+            m = re.search(r"Radeon \w+", name); card("amd", m[0] if m else "Radeon graphics", show(busy, "%"), busy, rows=[("Temperature", show(amd[1][0][1] if amd and amd[1] else None, " °C")), ("Own memory", f"{v / GB:.1f} of {vt / GB:.1f} GB", round(v / vt, 3)) if v is not None and vt else None, ("Borrowed from RAM", f"{used / GB:.1f} GB") if used is not None else None, ("Clock", show(clock, " MHz"))], sub="Built-in graphics")
+        # memory
+        m, w = psutil.virtual_memory(), psutil.swap_memory(); used = m.total - m.available
+        card("ram", "Memory", f"{used / m.total * 100:.0f}%", used / m.total * 100, rows=[("In use", f"{used / GB:.1f} of {m.total / GB:.1f} GB"), ("Free for programs", f"{m.available / GB:.1f} GB"), ("Swap on disk", f"{w.used / GB:.1f} of {w.total / GB:.1f} GB", round(w.used / w.total, 3)) if w.total else None], warn="Almost full" if m.percent >= 92 else "")
+        # network and disk
+        nets = {n: c for n, c in psutil.net_io_counters(pernic=True).items() if os.path.exists(f"/sys/class/net/{n}/device")}; disks = {n: c for n, c in psutil.disk_io_counters(perdisk=True).items() if os.path.exists(f"/sys/block/{n}/device")}
+        new = {"down": sum(c.bytes_recv for c in nets.values()), "up": sum(c.bytes_sent for c in nets.values()), "read": sum(c.read_bytes for c in disks.values()), "write": sum(c.write_bytes for c in disks.values())}
+        gap = now - self.at if self.at else 0; rate = {k: max(0, new[k] - self.old[k]) / gap if gap else 0 for k in new}; self.at, self.old = now, new
+        two = lambda a, b: [{"name": n, "v": round(rate[k]), "text": size(rate[k]) + "/s"} for n, k in (a, b)]
+        links = [n for n in nets if read(f"/sys/class/net/{n}/operstate") == "up"]; wifi = next((l.split() for l in (read("/proc/net/wireless") or "").splitlines()[2:] if l.split(":")[0].strip() in links), None); dbm = wifi and float(wifi[3])
+        card("net", "Network", "", lines=two(("Down", "down"), ("Up", "up")), top=0, rows=[("Since the laptop started", f"{size(new['down'])} down, {size(new['up'])} up"), ("Wi-Fi signal", f"{dbm:.0f} dBm, " + ("strong" if dbm >= -60 else "okay" if dbm >= -72 else "weak")) if dbm else None], sub=" + ".join("Wi-Fi" if os.path.exists(f"/sys/class/net/{n}/wireless") else "Cable" for n in links) or "Not connected")
+        d = os.statvfs("/"); total, free = d.f_blocks * d.f_frsize, d.f_bavail * d.f_frsize; used = total - d.f_bfree * d.f_frsize; nvme = s.get("nvme"); full = used / (used + free)
+        card("disk", "Disk", "", lines=two(("Read", "read"), ("Write", "write")), top=0, rows=[("Ubuntu's space", f"{size(used)} of {size(total)} used", round(full, 3)), ("Free", size(free)), ("Temperature", show(nvme[1][0][1], " °C")) if nvme and nvme[1] else None], warn="Almost full" if full >= .92 else "")
+        # fans and battery
+        fan = s.get("asus"); fans = [(re.sub("_fan$", "", read(f[:-5] + "label") or "fan").upper(), num(f)) for f in sorted(glob.glob(fan[0] + "/fan*_input"))] if fan else []
+        profile = read("/sys/firmware/acpi/platform_profile")
+        if fans or profile: card("fans", "Fans", "", rows=[(n + " fan", show(v, " rpm") if v else "Stopped" if v == 0 else "--") for n, v in fans] + [("Performance profile", profile.replace("-", " ").capitalize()) if profile else None])
+        for b in glob.glob("/sys/class/power_supply/BAT*"):
+            pct, st = num(b + "/capacity"), read(b + "/status"); mw, e, f, was = (num(b + "/" + k, 1e6) for k in ("power_now", "energy_now", "energy_full", "energy_full_design")); down = st == "Discharging"; left = None if not mw or e is None else e / mw if down else (f - e) / mw if st == "Charging" and f else None
+            card("bat", "Battery", show(pct, "%"), rows=[("Now", {"Not charging": "Plugged in, not charging", "Full": "Full"}.get(st, st or "--")), (("Using" if down else "Charging with"), show(mw, " W", 1)) if mw else None, ("Empty in" if down else "Full in", "about " + span(left * 3600)) if left else None, ("Health", f"{f:.0f} of {was:.0f} Wh when new", round(min(1, f / was), 3)) if f and was else None], warn="Low" if down and pct is not None and pct <= 15 else "")
+        # everything else that is warm; the processor and graphics have cards of their own
+        names = {"acpitz": "Mainboard", "nvme": "SSD"}; rest = [(("Wi-Fi card" if re.match(r"mt79|iwl|ath|rtw", c) else names.get(c, c)) + ("" if len(t) == 1 else f", {l.lower() if l == 'Composite' else l}"), f"{v:.0f} °C") for c, (_, t) in s.items() if c not in ("k10temp", "zenpower", "amdgpu", "coretemp") for l, v in t]
+        if rest: card("temps", "Other temperatures", "", rows=rest)
+        top = self.busiest(now)
+        if top: card("procs", "Busiest programs", "", rows=[(n, f"{c:.1f}%") for n, c, _ in sorted(top, key=lambda x: -x[1])[:5]], sub="Share of the whole processor"); card("mems", "Biggest programs", "", rows=[(n, size(m)) for n, _, m in sorted(top, key=lambda x: -x[2])[:5]], sub="Memory they use for themselves")
+        return cards
+
+if __name__ == "__main__":
+    l = Look(); time.sleep(1); t = time.process_time(); c = l.read(); t = time.process_time() - t; l.close()
+    if "--json" in sys.argv: print(json.dumps(c, ensure_ascii=False)); sys.exit()
+    for x in c: print(f"\n{x['title']}  {x['value']}  {x['sub']}  {x['warn']}", *[f"  {i['name']} {i['text']}" for i in x["lines"] if i["name"]], *[f"  {r[0]}: {r[1]}" for r in x["rows"]], sep="\n")
+    print(f"\n({t * 1000:.0f} ms of processor time)")

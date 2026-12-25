@@ -1,0 +1,12 @@
+[Unit]
+Description=Qwen Mail phone access
+
+[Service]
+ExecStart=%h/.local/bin/qwen-mail-link
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

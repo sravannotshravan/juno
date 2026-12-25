@@ -1,0 +1,26 @@
+#!/bin/bash
+# Local Qwen4 (Strata) + OpenCode.
+#   qwen            open the coding agent in this folder
+#   qwen "do X"     run one task and print the result
+#   qwen stop       stop the model and free the graphics card
+#   qwen status     show what is running
+#   qwen mail       read and answer email (qwen mail app | setup | accounts | routine | log | forget)
+S="$HOME/.local/bin/strata"
+up() { curl -fs -m 3 http://127.0.0.1:8080/v1/models >/dev/null; }
+case "$1" in
+  stop) exec "$S" launch --stop ;;
+  status) exec "$S" launch --status ;;
+  mail) case "$2" in
+      app) exec "$HOME/.local/bin/qwen-mail-app" ;;
+      setup|accounts|routine|log|forget) shift; exec "$HOME/.local/bin/qwen-mail" "$@" ;;
+    esac
+    "$HOME/.local/bin/qwen-mail" ready || exit 1
+    MAIL=1; shift; cd "$HOME/QwenMail" || exit 1 ;;
+esac
+if ! up; then
+  echo "Starting Qwen (a picture that is being made finishes first)..."
+  R=$(curl -sS -m 1900 -H 'Content-Type: application/json' -d '{"model":"qwen4-35b-a3b-gsq-rco-iq3_xxs"}' http://127.0.0.1:8090/load) && [[ $R == *'"ok"'* ]] || { echo "Qwen did not start. $R"; exit 1; }
+fi
+RUN=(powerprofilesctl launch --profile performance --)
+if [ $# -gt 0 ]; then exec "${RUN[@]}" "$HOME/.local/bin/opencode" run ${MAIL:+--agent mail} "$*" < /dev/null; fi
+exec "${RUN[@]}" "$HOME/.local/bin/opencode"

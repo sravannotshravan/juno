@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Qwen Chat Phone
+Comment=Let your phone use your local AI and OpenCode
+Exec=__HOME__/.local/bin/qwen-chat-phone
+Icon=phone
+Terminal=false
+Categories=Utility;

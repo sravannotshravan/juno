@@ -1,0 +1,13 @@
+[Unit]
+Description=Qwen Chat phone access
+
+[Service]
+ExecStart=%h/.local/bin/qwen-chat-link
+Restart=on-failure
+KillMode=process
+RestartSec=10
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
