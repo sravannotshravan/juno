@@ -305,6 +305,8 @@ class Talk:
                 try: m = qm.chat(self.context() + nudge0 + nudge, see("text"), see("think"), model=self.d["model"], max_completion_tokens=4096 if self.d["room"] < 40000 else 16384, **({"tools": tools} if tools else {}), **extra)
                 except Steered: nudge = []; continue
                 calls = m.get("tool_calls") or []; text = (m.get("content") or "").strip()
+                if not calls and not text and not nudge and not r["steer"]:  # it happens to small models after a tool: ask once more
+                    SELF.problem(f"{self.d['model']} gave an empty answer and was asked again"); nudge = [{"role": "user", "content": "(Automatic note, not from the user: your last answer was empty. Answer the user's last message now, using what the tools found.)"}]; r.update(text="", think=""); changed(); continue
                 if not calls and not nudge and "screen" in self.kinds() and self.pretended(text):  # it talks about the screen without having looked
                     nudge = [{"role": "assistant", "content": text}, {"role": "user", "content": "(Automatic check, not from the user: you have not looked at the screen for this, so anything you said about what is on it is made up. If the request is about the laptop's screen, call screen_look now. Otherwise answer it again.)"}]; r.update(text="", think=""); changed(); continue
                 self.add(r, {"role": "assistant", "content": text or ("" if calls else "(no answer)"), "_think": r["think"].strip(), **({"tool_calls": calls} if calls else {})})
