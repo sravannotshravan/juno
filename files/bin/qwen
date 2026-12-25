@@ -8,7 +8,7 @@
 S="$HOME/.local/bin/strata"
 up() { curl -fs -m 3 http://127.0.0.1:8080/v1/models >/dev/null; }
 case "$1" in
-  stop) exec "$S" launch --stop ;;
+  stop) systemctl --user stop llama-ondemand 2>/dev/null; exec "$S" launch --stop ;;
   status) exec "$S" launch --status ;;
   mail) case "$2" in
       app) exec "$HOME/.local/bin/qwen-mail-app" ;;

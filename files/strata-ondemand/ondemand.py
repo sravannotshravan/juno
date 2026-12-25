@@ -6,7 +6,8 @@ It also holds the lock on the graphics card. Every prompt, for a language model 
 waits in one line. Its turn starts when what runs before it has ended and the other side's model
 is verified to be gone. If that can't be verified, the prompt is refused, never run next to it.
 
-models.json maps model IDs to Strata presets. Add a line for each new model.
+models.json maps model IDs to Strata presets, or to {"llama": [options]} for a model that llama.cpp runs.
+Both kinds use port 8080, so only one of them can ever be there.
 """
 import http.client, json, os, re, select, socket, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,6 +17,7 @@ COMFY = int(os.environ.get("ONDEMAND_COMFY_PORT", "8188"))
 PATIENCE = 1800  # seconds a prompt waits for its turn
 IDLE = float(os.environ.get("ONDEMAND_IDLE_MINUTES", "15")) * 60
 STRATA = os.path.expanduser("~/.local/bin/strata")
+LLAMA, UNIT = os.path.expanduser("~/.local/share/llama/current/llama-server"), "llama-ondemand.service"
 MODELS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models.json")
 SKIP = {"connection", "keep-alive", "transfer-encoding", "content-length", "host", "te", "trailer", "upgrade", "proxy-authorization", "accept-encoding"}
 cv = threading.Condition()
@@ -43,6 +45,38 @@ def strata(*a, timeout):
     try: r = subprocess.run([STRATA, "launch", *a], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired: return False, "timed out"
     return r.returncode == 0, (r.stdout + r.stderr).strip()[-600:]
+
+def start(model):
+    """Starts a model with the program it belongs to. Returns whether it worked, and what the program said."""
+    p = presets()[model]
+    if isinstance(p, str): return strata("--preset", p, "--yes", "--no-tui", timeout=900)  # Strata may update itself first
+    subprocess.run(["systemctl", "--user", "reset-failed", UNIT], capture_output=True)
+    r = subprocess.run(["systemd-run", "--user", "-q", "--collect", "--unit", UNIT, LLAMA, "--alias", model, "--host", UPSTREAM[0], "--port", str(UPSTREAM[1]), *(os.path.expanduser(a) for a in p["llama"])], capture_output=True, text=True)
+    end = time.monotonic() + 180
+    while r.returncode == 0 and time.monotonic() < end:
+        if model in get_ids(UPSTREAM[1]) and healthy(): return True, ""
+        if subprocess.run(["systemctl", "--user", "is-active", "-q", UNIT]).returncode: break
+        time.sleep(.3)
+    subprocess.run(["systemctl", "--user", "stop", UNIT], capture_output=True)
+    return False, r.stderr or subprocess.run(["journalctl", "--user", "-u", UNIT, "-n", "5", "-o", "cat", "--no-pager"], capture_output=True, text=True).stdout
+
+def stop(model):
+    p = presets()[model]
+    if isinstance(p, str): strata("--stop", "--preset", p, timeout=90)
+    else: subprocess.run(["systemctl", "--user", "stop", UNIT], capture_output=True, timeout=90)
+
+def healthy():
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{UPSTREAM[1]}/health", timeout=3) as r: return r.status == 200
+    except OSError: return False
+
+def fitted(model, body):
+    """llama.cpp switches thinking on and off in its own way."""
+    if isinstance(presets().get(model), str): return body
+    d = json.loads(body); e = d.pop("reasoning_effort", None); k = d.setdefault("chat_template_kwargs", {}); k.setdefault("enable_thinking", e != "none")
+    if "max_completion_tokens" in d: d.setdefault("max_tokens", d.pop("max_completion_tokens"))
+    if "reasoning_budget_tokens" in d: d["thinking_budget_tokens"] = d.pop("reasoning_budget_tokens")
+    return json.dumps(d).encode()
 
 def holder(port):
     """The process that listens on a port."""
@@ -84,11 +118,12 @@ def unload():
     if get_ids(47831): raise Refused(503, "The Strata app has a model loaded. Unload it there, then try again.")
     now = get_ids(UPSTREAM[1])
     if not now:
+        if listening(UPSTREAM[1]): subprocess.run(["systemctl", "--user", "stop", UNIT], capture_output=True, timeout=90)  # a llama.cpp model that was still loading
         if listening(UPSTREAM[1]): raise Refused(503, "Port 8080 is used by something else.")
         owned = None; return
     old = presets().get(now[0]); pid = holder(UPSTREAM[1])
     if not old: raise Refused(503, f"{now[0]} is already running and isn't managed here. Stop it, then try again.")
-    log("unloading", now[0]); strata("--stop", "--preset", old, timeout=90); owned = None; end = time.monotonic() + 60
+    log("unloading", now[0]); stop(now[0]); owned = None; end = time.monotonic() + 60
     while listening(UPSTREAM[1]) or pid and (os.path.exists(f"/proc/{pid}") or on_card(pid)):
         if time.monotonic() > end: raise Refused(503, f"{now[0]} did not let go of the graphics card, so nothing else was loaded.")
         time.sleep(.2)
@@ -99,9 +134,9 @@ def load(model):
     empty_comfy()
     if model in get_ids(UPSTREAM[1]): return
     unload(); t = time.monotonic(); log("loading", model)
-    ok, out = strata("--preset", presets()[model], "--yes", "--no-tui", timeout=900)  # Strata may update itself first
+    ok, out = start(model)
     if not ok or model not in get_ids(UPSTREAM[1]):
-        log("failed:", out); raise Refused(503, f"Strata could not load {model}: {out[-300:]}")
+        log("failed:", out); raise Refused(503, f"{model} could not be loaded: {out[-300:]}")
     owned = model; log(f"ready {model} in {time.monotonic() - t:.0f}s")
 
 def client_gone(sock):
@@ -173,6 +208,7 @@ class H(BaseHTTPRequestHandler):
         if self.path.rstrip("/") in ("/v1/models", "/models"):
             up = get_ids(UPSTREAM[1])
             return self.send(200, {"object": "list", "data": [{"id": m, "object": "model", "owned_by": "strata", "status": {"value": "loaded" if m in up else "unloaded"}} for m in presets()]})
+        if self.path == "/state": return self.send(200, {"answers": active, "pictures": images, "waiting": len(line), "loaded": get_ids(UPSTREAM[1])})
         self.send(404, {"error": {"message": "Not found."}})
 
     def picture(self):
@@ -206,7 +242,7 @@ class H(BaseHTTPRequestHandler):
         up = None
         try:
             up = http.client.HTTPConnection(*UPSTREAM, timeout=1800)
-            up.request("POST", self.path, body, {k: v for k, v in self.headers.items() if k.lower() not in SKIP})
+            up.request("POST", self.path, fitted(model, body), {k: v for k, v in self.headers.items() if k.lower() not in SKIP})
             r = up.getresponse(); self.send_response(r.status)
             for k, v in r.getheaders():
                 if k.lower() not in SKIP | {"date", "server"}: self.send_header(k, v)

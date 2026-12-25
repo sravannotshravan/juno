@@ -163,6 +163,41 @@
       "action": "generate_image",
       "resource": "*",
       "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*qwen-self apply*",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "*qwen-self undo*",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "*install.sh*",
+      "effect": "ask"
+    },
+    {
+      "action": "edit",
+      "resource": "~/.local/bin/**",
+      "effect": "ask"
+    },
+    {
+      "action": "edit",
+      "resource": "~/.local/share/strata-ondemand/**",
+      "effect": "ask"
+    },
+    {
+      "action": "edit",
+      "resource": "~/.local/share/qwen-self/**",
+      "effect": "ask"
+    },
+    {
+      "action": "edit",
+      "resource": "~/ComfyUI/custom_nodes/**",
+      "effect": "ask"
     }
   ],
   "agents": {
@@ -261,6 +296,19 @@
         "timeout": {
           "startup": 15000,
           "execution": 5400000
+        }
+      },
+      "setup": {
+        "type": "local",
+        "command": [
+          "__HOME__/.local/bin/qwen-self",
+          "mcp"
+        ],
+        "codemode": false,
+        "protocol": "legacy",
+        "timeout": {
+          "startup": 15000,
+          "execution": 60000
         }
       }
     }

@@ -461,7 +461,7 @@ def awake():
 
 def chat(messages, on_text=None, on_think=None, **extra):
     """One answer from Qwen. on_text and on_think get the whole answer / thinking so far each time more arrives."""
-    ids = json.load(urllib.request.urlopen(API + "/models", timeout=5))["data"][0]["id"]
+    l = json.load(urllib.request.urlopen(API + "/models", timeout=5))["data"]; ids = next((m["id"] for m in l if (m.get("status") or {}).get("value") == "loaded"), l[0]["id"])  # whichever model is loaded
     d = {"model": ids, "max_completion_tokens": 8192, "messages": messages, "stream": True, **extra}
     text, think, calls, end = "", "", {}, None
     with urllib.request.urlopen(urllib.request.Request(API + "/chat/completions", json.dumps(d).encode(), {"Content-Type": "application/json"}), timeout=1900) as r:  # it may wait for its turn on the graphics card

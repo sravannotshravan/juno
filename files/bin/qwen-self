@@ -22,6 +22,7 @@ sys.dont_write_bytecode = True
 HOME = os.path.expanduser("~"); REPO = os.environ.get("QWEN_SELF_REPO") or HOME + "/QwenSetup"; BASE = os.environ.get("QWEN_SELF_DIR") or HOME + "/.local/share/qwen-self"
 BIN, SRC = HOME + "/.local/bin", REPO + "/files"
 SERVICES = ("strata-ondemand", "qwen-chat-link", "qwen-mail-link")
+TOKEN = b"__" + b"HOME__"  # stands for the home folder in the repository
 short = lambda p: "~" + p[len(HOME):] if p.startswith(HOME) else p
 def sh(*a, timeout=30, cwd=None):
     try: r = subprocess.run(a, capture_output=True, text=True, timeout=timeout, errors="replace", cwd=cwd); return r.returncode, (r.stdout + r.stderr).strip()
@@ -134,7 +135,7 @@ def changed():
         for n in sorted(fs):
             p = f"{d}/{n}"; rel = p[len(SRC) + 1:]; t = target(rel)
             if not t or "__pycache__" in rel: continue
-            new = open(p, "rb").read().replace(b"__HOME__", HOME.encode())
+            new = open(p, "rb").read().replace(TOKEN, HOME.encode())
             if not os.path.exists(t) or open(t, "rb").read() != new: out.append((rel, t, new))
     return out
 def diff():
@@ -242,7 +243,7 @@ def undo():
     if not l: raise RuntimeError("There is no earlier version.")
     man = back(f"{d}/{l[-1]}"); os.rename(f"{d}/{l[-1]}", f"{d}/{l[-1]}-undone"); bad = healthy()
     for rel, x in man["files"].items():
-        if os.path.exists(x["path"]): data = open(x["path"], "rb").read(); open(f"{SRC}/{rel}", "wb").write(data.replace(HOME.encode(), b"__HOME__") if b"__HOME__" in open(f"{SRC}/{rel}", "rb").read() else data)
+        if os.path.exists(x["path"]): data = open(x["path"], "rb").read(); open(f"{SRC}/{rel}", "wb").write(data.replace(HOME.encode(), TOKEN) if TOKEN in open(f"{SRC}/{rel}", "rb").read() else data)
         elif os.path.exists(f"{SRC}/{rel}"): os.remove(f"{SRC}/{rel}")
     git("add", "-A"); git("commit", "-q", "-m", "Undo: " + man["why"])
     return f"Undone: {man['why']}." + (f" Not answering: {', '.join(bad)}." if bad else " Everything works.")
