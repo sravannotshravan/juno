@@ -3,6 +3,7 @@
 #   ./install.sh files      scripts, settings, app icons, service files
 #   ./install.sh comfyui    ComfyUI v0.49.0 with PyTorch, the helper and the workflows
 #   ./install.sh models     image and video models, 42 GB, checked after download
+#   ./install.sh language   Nemotron Bolt, Gemma 4 E2B, E4B and 26B, and llama.cpp, 34 GB, checked after download
 #   ./install.sh services   switch the services on
 #   ./install.sh check      say what is there and what is missing
 set -euo pipefail
@@ -19,6 +20,8 @@ files() {
   for x in "$F"/strata-ondemand/*; do put "$x" "$HOME/.local/share/strata-ondemand/$(basename "$x")" 644; done
   put "$F/ai-memory/clean-run.sh" "$HOME/.local/share/ai-memory/clean-run.sh" 755; put "$F/ai-memory/memory_mcp.py" "$HOME/.local/share/ai-memory/memory_mcp.py" 644
   for x in "$F"/qwen-chat-guide/guides/*; do put "$x" "$HOME/.local/share/qwen-chat-guide/guides/$(basename "$x")" 644; done
+  for x in "$F"/qwen-self/guides/*; do put "$x" "$HOME/.local/share/qwen-self/guides/$(basename "$x")" 644; done
+  for x in "$F"/opencode/commands/*; do put "$x" "$HOME/.config/opencode/commands/$(basename "$x")" 644; done
   put "$F/opencode/opencode.json" "$HOME/.config/opencode/opencode.json" 600; put "$F/opencode/cli.json" "$HOME/.config/opencode/cli.json" 644
   put "$F/opencode/plugins/memory.ts" "$HOME/.config/opencode/plugins/memory.ts" 644; put "$F/opencode/mail-folder/opencode.json" "$HOME/QwenMail/opencode.json" 644
   [ -e "$HOME/.config/opencode/AGENTS.md" ] || put "$F/opencode/AGENTS.md" "$HOME/.config/opencode/AGENTS.md" 600   # holds your saved memories: never replaced
@@ -42,7 +45,10 @@ check() {
   for p in qwen nemochonk; do say "Strata preset $p" "test -f ~/.local/state/strata/launch/$p.choices.json"; done
   say "ComfyUI" "test -x ~/ComfyUI/.venv/bin/python"; say "ComfyUI helper" "test -f ~/ComfyUI/custom_nodes/laptop_helper/__init__.py"
   for m in diffusion_models/z_image_turbo_int8_convrot diffusion_models/flux-2-klein-4b diffusion_models/wan2.2_ti2v_5B_fp16 text_encoders/qwen_3_4b_fp8_mixed text_encoders/qwen_3_4b_fp4_flux2 text_encoders/umt5_xxl_fp8_e4m3fn_scaled vae/ae vae/flux2-vae vae/wan2.2_vae; do say "model $m" "test -f ~/ComfyUI/models/$m.safetensors"; done
+  say "llama.cpp" "test -x ~/.local/share/llama/current/llama-server"
+  for m in Nemotron-3.5-Bolt-E4B-Q4_K_M gemma-4-E2B_q4_0-it gemma-4-E4B_q4_0-it gemma-4-26B_q4_0-it; do say "model $m" "test -f ~/.local/share/llama/models/$m.gguf"; done
+  say "self-knowledge" "~/.local/bin/qwen-self ask setup | grep -q ."
   say "phone link library" "test -d ~/.local/share/qwen-mail-link/lib/iroh"
   for s in strata-ondemand qwen-mail-link qwen-chat-link; do say "service $s" "systemctl --user is-active $s"; done
   say "model service answers" "curl -sf -m 5 http://127.0.0.1:8090/v1/models"; }
-case "${1:-}" in files|comfyui|services|check) "$1" ;; models) python3 "$F/get-models.py" ;; *) sed -n '2,8p' "$0" | cut -c3- ;; esac
+case "${1:-}" in files|comfyui|services|check) "$1" ;; models) python3 "$F/get-models.py" ;; language) "$F/get-all-models.sh" ;; *) sed -n '2,9p' "$0" | cut -c3- ;; esac

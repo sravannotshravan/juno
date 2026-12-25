@@ -126,6 +126,7 @@ def target(rel):
     """Where a file of the repository lives, or None if it is not one that gets installed."""
     a, _, b = rel.partition("/"); T = {"bin": BIN, "systemd": HOME + "/.config/systemd/user", "applications": HOME + "/.local/share/applications", "strata-ondemand": HOME + "/.local/share/strata-ondemand", "ai-memory": HOME + "/.local/share/ai-memory", "qwen-chat-guide": HOME + "/.local/share/qwen-chat-guide", "qwen-self": HOME + "/.local/share/qwen-self"}
     if a in T and b: return T[a] + "/" + b
+    if rel.startswith("opencode/commands/"): return HOME + "/.config/" + rel
     if rel.startswith("comfyui/laptop_helper/"): return HOME + "/ComfyUI/custom_nodes/" + rel[8:]
     return {"opencode/opencode.json": HOME + "/.config/opencode/opencode.json", "opencode/cli.json": HOME + "/.config/opencode/cli.json", "opencode/plugins/memory.ts": HOME + "/.config/opencode/plugins/memory.ts", "opencode/mail-folder/opencode.json": HOME + "/QwenMail/opencode.json"}.get(rel)
 def changed():

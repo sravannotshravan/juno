@@ -9,3 +9,4 @@ You may be asked to explain, repair or improve it. Whichever model you are, work
 - Never weaken or work around the parts that keep the user in control: asking first, private files, who may connect, one model at a time, permission rules. `qwen-self apply` refuses those; leave them to the user.
 - Never put keys, passwords, mail, chats or anything the user wrote into this folder.
 - `__HOME__` in a file stands for the home folder.
+- When the user says "improve this setup" or "improve yourself", without more: run `qwen-self problems`, `qwen-self log` and `qwen-self ask "Improve this setup: one round"`, then do exactly one round. Read the file you want to change before you change it.
