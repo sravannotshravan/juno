@@ -88,6 +88,10 @@ Accounts are added in the Qwen Mail app under Accounts, or with qwen mail setup.
 ~ coding session opencode desktop same sessions monitor laptop
 Code uses the user's own OpenCode server, so a session started on the phone also shows in the OpenCode app on the laptop under the same folder, and the other way round. Settings: ~/.config/opencode/opencode.json.
 
+## Zed editor
+~ zed code editor agent panel external agent acp local models connect
+Zed (~/.config/zed/settings.json) is connected in two ways. "OpenCode" under agent_servers runs opencode acp: OpenCode's own agent with its tools, permissions and guides; the model is picked in the thread. "Local AI" under language_models > openai_compatible: Zed's own agent and inline assistant use the local models directly at http://127.0.0.1:8090/v1. Both go through the lock. The key stored for it in the keyring is only a placeholder. Zed's list of models is fixed: a new model has to be added there too. The settings before this change: settings.json.before-local-ai. Zed's edit predictions are not local.
+
 ## Memory between chats
 ~ remember memories AGENTS.md forget personal facts
 Facts about the user are in ~/.config/opencode/AGENTS.md under "Saved memories", shared by Chat, OpenCode and Jan. Lessons about the setup are separate: ~/.local/share/qwen-self/lessons.md, saved with the note tool. Never mix them.
