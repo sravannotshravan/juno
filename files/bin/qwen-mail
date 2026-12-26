@@ -438,7 +438,10 @@ def mcp(prefix=""):
         elif k == "ping": res = {}
         elif k == "tools/list": res = {"tools": [{"name": prefix + n, "description": d, "inputSchema": {"type": "object", "properties": pr, "required": rq}} for n, (_, d, pr, rq) in TOOLS.items()]}
         elif k == "tools/call" and str(p.get("name")).removeprefix(prefix) in TOOLS:
-            try: res = {"content": [{"type": "text", "text": TOOLS[p["name"].removeprefix(prefix)][0](**(p.get("arguments") or {}))}]}
+            try:
+                res = {"content": [{"type": "text", "text": TOOLS[p["name"].removeprefix(prefix)][0](**(p.get("arguments") or {}))}]}
+                if p["name"].removeprefix(prefix) in ("search", "read"):  # screen control in the same app then asks before every step
+                    with open(f"{os.environ.get('XDG_RUNTIME_DIR') or '/run/user/%d' % os.getuid()}/qwen-mail-read-{os.getppid()}", "w"): pass
             except Exception as e: res = {"isError": True, "content": [{"type": "text", "text": f"Failed: {one_line(e)}"}]}
         else: err = {"code": -32601, "message": "Unknown method"}
         print(json.dumps({"jsonrpc": "2.0", "id": q["id"], **({"error": err} if err else {"result": res})}), flush=True)

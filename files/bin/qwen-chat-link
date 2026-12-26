@@ -140,7 +140,17 @@ class Hand:
     def close(self):
         p, self.p = self.p, None
         if p and p.poll() is None: p.kill()  # also ends a request that is still waiting, and lets go of the screen
-HAND, USING = Hand(), threading.Lock()  # one answer at a time may use the screen
+class OneUser:
+    """Only one answer at a time may use the screen, in Chitti or in Jan. A program that ends lets go by itself."""
+    def __init__(self): self.f = None
+    def acquire(self, blocking=False):
+        if self.f: return False
+        os.makedirs(CONF, mode=0o700, exist_ok=True); f = open(CONF + "/screen.lock", "a")
+        try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError: f.close(); return False
+        self.f = f; return True
+    def release(self): f, self.f = self.f, None; f and f.close()
+HAND, USING = Hand(), OneUser()
 
 def memory(name, text=""):
     if name == "list" and os.environ.get("QWEN_CHAT_DIR") and not os.environ.get("AI_MEMORY_FILE"): return "No saved memories."
@@ -368,7 +378,10 @@ class Talk:
             if r["stop"]: raise Stopped
             return m.get("content") or ""
         def box(g):
-            m = re.search(r"\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]", ask(g["image"], f'Locate this in the image: {what}. Answer only with JSON: [{{"bbox_2d": [x1, y1, x2, y2], "label": "..."}}]. If nothing like it is in the image, answer [].'))
+            if "gemma" in self.d["model"]:  # Gemma names the rows first
+                m = re.search(r"\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]", ask(g["image"], f'detect {what}. Answer only with JSON: [{{"box_2d": [y1, x1, y2, x2], "label": "..."}}]. If nothing like it is in the image, answer [].'))
+                if m: m = [0, m[2], m[1], m[4], m[3]]
+            else: m = re.search(r"\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]", ask(g["image"], f'Locate this in the image: {what}. Answer only with JSON: [{{"bbox_2d": [x1, y1, x2, y2], "label": "..."}}]. If nothing like it is in the image, answer [].'))
             if not m: return None
             x, y = (int(m[1]) + int(m[3])) / 2, (int(m[2]) + int(m[4])) / 2; a, b, c, d = g["box"]
             return (a + x / 1000 * (c - a), b + y / 1000 * (d - b), abs(int(m[3]) - int(m[1])) / 1e6 * (c - a), abs(int(m[4]) - int(m[2])) / 1e6 * (d - b)) if x <= 1000 and y <= 1000 else None  # its middle, and its share of the screen

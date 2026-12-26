@@ -92,6 +92,11 @@ Code uses the user's own OpenCode server, so a session started on the phone also
 ~ zed code editor agent panel external agent acp local models connect
 Zed (~/.config/zed/settings.json) is connected in two ways. "OpenCode" under agent_servers runs opencode acp: OpenCode's own agent with its tools, permissions and guides; the model is picked in the thread. "Local AI" under language_models > openai_compatible: Zed's own agent and inline assistant use the local models directly at http://127.0.0.1:8090/v1. Both go through the lock. The key stored for it in the keyring is only a placeholder. Zed's list of models is fixed: a new model has to be added there too. The settings before this change: settings.json.before-local-ai. Zed's edit predictions are not local.
 
+## Use the computer screen: in Chitti and in Jan
+~ screen control computer use click type desktop mouse spotify play music jan chitti cannot access my computer
+Chitti: turn on the screen tool in the chat's options. Jan: the tool server "screen" (qwen-screen mcp). OpenCode and Zed don't have it. A model that can see pictures is needed; Qwen4-35B is the best at it. In a test with 8 buttons Qwen hit 8 (3 s each), Gemma 26B 8 (10 s each), Gemma E4B and E2B 7 each (2 s each). In Jan a window on the laptop asks first; the OK ends when the screen was not used for 2 minutes, and if mail was read in Jan, every step is asked. Only one app can use the screen at a time. The desktop's own permission is given once, in Chitti Phone, Screen control, Set up.
+Gemma sees pictures in full detail (--image-max-tokens 1120): without it, it clicks in the wrong place.
+
 ## Memory between chats
 ~ remember memories AGENTS.md forget personal facts
 Facts about the user are in ~/.config/opencode/AGENTS.md under "Saved memories", shared by Chat, OpenCode and Jan. Lessons about the setup are separate: ~/.local/share/qwen-self/lessons.md, saved with the note tool. Never mix them.

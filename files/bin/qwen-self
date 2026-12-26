@@ -146,7 +146,7 @@ def diff():
     return "\n".join(out) or "Nothing differs: the live setup is the same as ~/QwenSetup."
 # Lines that keep the user in control. A change that removes or alters one needs the user in person, at a terminal.
 GUARDS = {"bin/qwen-chat-link": ("def consent(", "def switch(", "private = ", "PRIVATE = (", "ASK = (", "def allowed", "risky"), "bin/qwen-mail": ("def confirm", "sent.log"), "bin/qwen-mail-link": ("def allowed(", "def waiting(", "hmac.compare_digest"), "bin/qwen-self": ("GUARDS = {", "def guarded(", "def apply(", "isatty"),
-          "strata-ondemand/ondemand.py": ("def allowed(", "wait_until(lambda: line[0] is me and not images and not active)", "did not let go"), "opencode/opencode.json": ('"effect"', '"action"', '"resource"')}
+          "bin/qwen-screen": ("def consent(", "--default-cancel", "returncode == 0", "def mail_was_read(", "GRANT ="), "strata-ondemand/ondemand.py": ("def allowed(", "wait_until(lambda: line[0] is me and not images and not active)", "did not let go"), "opencode/opencode.json": ('"effect"', '"action"', '"resource"')}
 def guarded():
     """The safety lines that the waiting change would touch."""
     out = []
