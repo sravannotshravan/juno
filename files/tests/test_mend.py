@@ -32,6 +32,8 @@ assert aimed([{"action": "type", "text": "a"}, bare], (5, 6)) == [{"action": "ty
 m.presets = lambda: {"s": {"llama": [], "small": True}, "big": {"llama": []}}
 req = {"model": "s", "messages": [{"role": "system", "content": "long"}, {"role": "user", "content": [{"type": "image_url", "image_url": {"url": pic}}]}, {"role": "assistant", "content": None, "tool_calls": [{"id": "1", "function": {"name": "desktop", "arguments": '{"steps": []}'}}]}, {"role": "tool", "tool_call_id": "1", "content": "Executed"}, {"role": "user", "content": [{"type": "image_url", "image_url": {"url": pic}}]}],
        "tools": [{"function": {"name": "desktop", "parameters": {"properties": {"steps": {"type": "array", "items": {"properties": {"effect": {"type": "string", "enum": ["none", "send"]}}}}}}}}]}
+ways = lambda r: [list(x["properties"]) for x in json.loads(m.steady(json.dumps(r).encode()))["response_format"]["json_schema"]["schema"]["anyOf"]]
+for k, w in ((True, [["steps"]]), (False, [["answer"]]), (None, [["answer"], ["steps"]])): m.wants_action = lambda d: k; assert ways({**req, "messages": req["messages"][:2]}) == w and ways(req) == [["answer"], ["steps"]]
 f = json.loads(m.steady(json.dumps(req).encode())); assert "tools" not in f and "response_format" in f and [x["role"] for x in f["messages"]] == ["system", "user", "assistant", "user"]
 assert "tools" in json.loads(m.steady(json.dumps({**req, "model": "big"}).encode()))
 def filled(content, found): m.place = lambda *a: found; return json.loads(m.unform("s", json.dumps(req).encode(), json.dumps({"choices": [{"message": {"content": content}}]}).encode()))["choices"][0]["message"]
