@@ -2,6 +2,10 @@
 
 A local assistant that chats, writes code, reads mail, uses the laptop's screen by voice or text, and makes pictures and videos. The models run on one Ubuntu laptop with an 8 GB graphics card. Juno, an app for the laptop and for Android, uses all of it, from your phone over an encrypted link, with no open ports.
 
+[![Watch the demo: Juno opens Chrome and plays a song, steered by voice from the phone](docs/juno-demo.jpg)](docs/juno-demo.mp4)
+
+*Demo, 2:13. Prompts play at normal speed, and Juno's work is sped up. The song was replaced for copyright.*
+
 ```
  Phone (Juno)            Laptop: OpenSky, OpenCode, Jan, Zed
        │ encrypted link            │
