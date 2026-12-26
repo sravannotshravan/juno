@@ -7,7 +7,7 @@ Icon=opensky
 Terminal=false
 StartupWMClass=Opensky
 Categories=Utility;
-Actions=stop;screen;
+Actions=stop;screen;calibrate;
 
 [Desktop Action stop]
 Name=Stop now
@@ -16,3 +16,7 @@ Exec=__HOME__/.local/opt/opensky/opensky --ozone-platform=x11 --stop
 [Desktop Action screen]
 Name=Choose the screen again
 Exec=sh -c "__HOME__/.local/opt/opensky/opensky --ozone-platform=x11 --stop; sleep 2; rm -f __HOME__/.config/Opensky/gnome-session"
+
+[Desktop Action calibrate]
+Name=Check the clicks on every screen
+Exec=__HOME__/.local/bin/opensky-calibrate

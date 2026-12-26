@@ -64,9 +64,9 @@ class Talk:
         with self.new:
             if not self.new.wait_for(lambda: self.got, wait): return None
             return self.got.pop(0)
-    def ask(self, **q):
-        self.p.stdin.write(json.dumps(q) + "\n"); self.p.stdin.flush(); r = self.next(130)
-        if not r or not r["ok"]: raise SystemExit("Stopped: " + (r or {}).get("error", "the screen program ended."))
+    def ask(self, wait=130, **q):
+        self.p.stdin.write(json.dumps(q) + "\n"); self.p.stdin.flush(); r = self.next(wait)
+        if not r or not r["ok"]: raise SystemExit("Stopped: " + (r or {}).get("error", "nobody clicked Share, or it took too long." if self.p.poll() is None else "the screen program ended."))
         return r
     def end(self):
         try: self.p.stdin.close(); self.p.wait(5)
@@ -173,4 +173,5 @@ def main():
         if hand: hand.end()
         win.end()
 if "--window" in sys.argv: window()
+elif "--import" in sys.argv: pass  # opensky-calibrate uses the parts
 else: main()

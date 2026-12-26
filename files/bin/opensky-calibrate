@@ -1,0 +1,63 @@
+#!/usr/bin/python3 -I
+"""Checks OpenSky's clicks on every screen, with OpenSky's own code: clicks targets in a full-screen window, then has the loaded model find and click labelled buttons.
+The first time, GNOME asks once for each screen, because OpenSky can only use the one picked there. The choices are kept for the next calibration; OpenSky's own remembered choice stays as it is.
+  --dots   without the model    --known  only the screens GNOME remembers    --new  only the others"""
+import fcntl, importlib.machinery, importlib.util, json, os, sys, time, urllib.request
+HERE = os.path.dirname(os.path.abspath(__file__)); H = os.path.expanduser("~"); O = H + "/.local/opt/opensky"; sys.dont_write_bytecode = True
+l = importlib.machinery.SourceFileLoader("cal", HERE + "/qwen-chat-calibrate"); K = importlib.util.module_from_spec(importlib.util.spec_from_loader("cal", l)); keep, sys.argv = sys.argv, ["cal", "--import"]; l.exec_module(K); sys.argv = keep
+def model():
+    with urllib.request.urlopen("http://127.0.0.1:8090/v1/models", timeout=5) as r: return next((m["id"] for m in json.load(r)["data"] if m["status"]["value"] == "loaded"), None)
+def show(*a):
+    w = K.Talk(sys.executable, "-I", HERE + "/qwen-chat-calibrate", "--window", *a); return w, w.next(15)["screens"]
+TOKENS = K.CONF + "/opensky-screens.json"
+def tokens(new=None):
+    try: t = json.load(open(TOKENS))
+    except (OSError, ValueError): t = {}
+    if new:
+        t.update(new)
+        with os.fdopen(os.open(TOKENS, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: json.dump(t, f)
+    return t
+def one(left):
+    """One screen: the remembered one, or the one that is picked in GNOME's window. Returns its name."""
+    hand = K.Talk(O + "/opensky", O + "/drive.js", O + "/resources/app.asar", env={"ELECTRON_RUN_AS_NODE": "1"}); win = None
+    try:
+        old = tokens().get(left[0])
+        if not old: print(f"Look for GNOME's Share window: pick {' or '.join(left)}, turn on Allow Remote Interaction, click Share.", flush=True)
+        b = hand.ask(op="open", token=old, wait=540); win, screens = show(); i = next(k for k, s in enumerate(screens) if (s["x"], s["y"]) == (b["x"], b["y"])); s = screens[i]; tokens({s["name"]: b["token"]} if b.get("token") else None); off = []; lost = 0; slow = time.time(); time.sleep(.5)
+        for x, y in K.SPOTS:
+            win.got.clear()
+            try: hand.ask(op="click", x=x, y=y)
+            except SystemExit as e: lost += 1; print("  ", x, y, e); continue
+            g = win.next(1.5)
+            if not g or g.get("click") != i: lost += 1; continue
+            off.append(((g["x"] - x / 1000 * g["w"]) ** 2 + (g["y"] - y / 1000 * g["h"]) ** 2) ** .5)
+        print(f"  {s['name']} ({s['w']}x{s['h']} shown, {b['pixels'][0]}x{b['pixels'][1]} pixels, scale {s['scale']:.2f}): {len(off)} of {len(K.SPOTS)} clicks arrived, off by {sum(off) / max(1, len(off)):.1f} points on average, {max(off or [0]):.1f} at most, {(time.time() - slow) / len(K.SPOTS):.2f} s each", flush=True)
+        win.end(); m = None if "--dots" in sys.argv else model()
+        if m:
+            win, _ = show("--aim"); time.sleep(1.5); rules = json.load(open(H + "/.config/Opensky/preferences.json")).get("preferences", ""); ok, bad, t = 0, [], time.time(); names = K.layout(i)
+            for n in names:
+                win.got.clear(); r = hand.ask(op="ask", text=f"Click {n}", model=m, rules=rules); g = win.next(1.5) or {}
+                while "miss" in g and (h := win.next(.3)): g = h
+                if g.get("button") == n and g["screen"] == i: ok += 1
+                else: bad.append(f"{n} ({g.get('button') or r.get('said') or 'beside it: ' + str(r.get('clicked')) + ', it is at ' + str(names[n])})"[:140])
+            print(f"  {m}: {ok} of {len(names)} buttons right, {(time.time() - t) / len(names):.1f} s each" + (". Wrong: " + "; ".join(bad) if bad else ""), flush=True)
+        return s["name"]
+    finally:
+        if win: win.end()
+        hand.end()
+def main():
+    lock = open(K.CONF + "/screen.lock", "a")
+    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: raise SystemExit("The screen is being used by Chitti or Jan right now. Try again in a moment.")
+    w, screens = show(); w.end(); left = [x["name"] for x in screens]
+    if "--known" in sys.argv: left = [x for x in left if x in tokens()]  # only screens that GNOME needn't ask about
+    if "--new" in sys.argv: left = [x for x in left if x not in tokens()]
+    if not left: return print("No screens to check.")
+    for _ in range(4 * len(left)):
+        try: n = one(left)
+        except SystemExit as e:
+            if "Allow Remote" not in str(e): raise
+            print("The switch Allow Remote Interaction was off. Asking again.", flush=True); continue
+        if n in left: left.remove(n)
+        if not left: print("All screens are done."); return
+main()
