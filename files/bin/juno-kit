@@ -134,7 +134,7 @@ def players(env):
     play = lambda n: "Playing" in sh("/usr/bin/gdbus", "call", "--session", "--dest", n, "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.freedesktop.DBus.Properties.Get", "org.mpris.MediaPlayer2.Player", "PlaybackStatus", env=env)[1]; return sorted(l, key=lambda n: not play(n))
 def volume(env): return sh("/usr/bin/wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@", env=env)[1]
 def laptop(what, env=None):
-    """volume 40, volume up, volume down, mute, unmute, brightness 60, play, pause, next, previous, dark, light, quiet, notifications, lock."""
+    """volume 40, volume up, volume down, mute, unmute, brightness 60, playing (what plays now and where), play, pause, next, previous, dark, light, quiet, notifications, lock."""
     w = re.sub(r"[\s_%]+", " ", str(what or "").lower()).strip(); S = "@DEFAULT_AUDIO_SINK@"
     if m := re.fullmatch(r"volume (?:to )?(\d{1,3}|up|down)", w):
         if m[1].isdigit(): sh("/usr/bin/wpctl", "set-mute", S, "0", env=env)
@@ -146,6 +146,12 @@ def laptop(what, env=None):
         if not d: raise RuntimeError("Only the built-in screen's brightness can be set, and it was not found.")
         top = int(open(f"/sys/class/backlight/{d[0]}/max_brightness").read()); v = round(top * max(3, min(100, int(m[1]))) / 100); c, o = sh("/usr/bin/busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", d[0], str(v), env=env)
         return f"The laptop's own screen is at {round(v / top * 100)}%." if not c else o
+    if w in ("playing", "what is playing", "now playing", "status"):
+        l = []
+        for n in players(env):
+            c, o = sh("/usr/bin/gdbus", "call", "--session", "--dest", n, "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.freedesktop.DBus.Properties.GetAll", "org.mpris.MediaPlayer2.Player", env=env); v = lambda k: next((x for m in re.findall(rf"'{k}': <\[?(?:'((?:[^'\\\\]|\\\\.)*)'|\"([^\"]*)\")", o)[:1] for x in m if x), ""); st, ti, ar = (v(k) for k in ("PlaybackStatus", "xesam:title", "xesam:artist"))
+            l.append(f"{n.split('.')[3]}: {(st or 'unknown').lower()}" + (f", “{ti}”" if ti else "") + (f" by {ar}" if ar else ""))
+        return "\n".join(l) or "Nothing is playing in an app that says so."
     if w in ("play", "pause", "next", "previous", "stop music"):
         l = players(env)
         if not l: return "No music or video app is open."
