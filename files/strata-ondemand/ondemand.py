@@ -89,7 +89,7 @@ def steady(body):
     try:
         d = json.loads(body); f = desktop(d)
         if not f: return body
-        d.setdefault("temperature", 0.1); step = f["parameters"]["properties"]["steps"]["items"]
+        d.setdefault("temperature", 0.1); d.setdefault("reasoning_budget_tokens", 400); d.setdefault("max_completion_tokens", 2000); step = f["parameters"]["properties"]["steps"]["items"]
         step["properties"]["target"] = {"type": "string", "description": "For every click or move: what is at x,y, with its label and where it is, such as: Like button in the row Night Drive"}
         return json.dumps(d).encode()
     except (ValueError, KeyError, TypeError, AttributeError): return body
