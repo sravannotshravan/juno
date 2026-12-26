@@ -53,4 +53,4 @@ check() {
   for s in strata-ondemand qwen-mail-link qwen-chat-link; do say "service $s" "systemctl --user is-active $s"; done
   say "speech to text for OpenSky" "test -x ~/.local/share/whisper/whisper-server && systemctl --user is-active opensky-voice.socket"
   say "model service answers" "curl -sf -m 5 http://127.0.0.1:8090/v1/models"; }
-case "${1:-}" in files|comfyui|services|check) "$1" ;; models) python3 "$F/get-models.py" ;; language) "$F/get-all-models.sh" ;; voice) "$F/get-whisper.sh"; systemctl --user daemon-reload; systemctl --user enable --now opensky-voice.socket ;; *) sed -n '2,10p' "$0" | cut -c3- ;; esac
+case "${1:-}" in files|comfyui|services|check) "$1" ;; models) python3 "$F/get-models.py" ;; language) "$F/get-all-models.sh" ;; voice) "$F/get-whisper.sh"; systemctl --user daemon-reload; systemctl --user enable --now opensky-voice.socket ;; *) sed -n '2,9p' "$0" | cut -c3- ;; esac
