@@ -1,0 +1,176 @@
+#!/usr/bin/python3 -I
+"""Calibrates screen control: shows targets on every screen, has Chitti's screen program click them, and records where the clicks land.
+All clicks go to its own full-screen window. The result is kept in calibration.json, and qwen-chat-screen corrects its pointer with it.
+  qwen-chat-calibrate          calibrate every screen, then check it
+  qwen-chat-calibrate --test   only measure
+  qwen-chat-calibrate --aim    has the loaded model find and click labelled buttons on every screen, as in a chat"""
+import base64, io, json, os, random, subprocess, sys, threading, time
+CONF = os.environ.get("QWEN_CHAT_DIR") or os.path.expanduser("~/.config/qwen-chat"); FILE = CONF + "/calibration.json"; HERE = os.path.dirname(os.path.abspath(__file__))
+SPOTS = [(x, y) for y in (80, 290, 500, 710, 920) for x in (60, 280, 500, 720, 940)]  # of 1000, on each screen
+
+NAMES = ["Save", "Archive", "Reply", "Print", "Rename", "Refresh", "Export", "Mute", "Bookmark", "Translate", "Zoom in", "History"]
+def layout(i):
+    """Where the buttons of the aim drill are on screen i: a new arrangement every hour, away from each other."""
+    r = random.Random(f"{i} {int(time.time() // 3600)}"); cells = [(x, y) for y in (260, 480, 700, 900) for x in (90, 290, 490, 690, 880)]; r.shuffle(cells); n = NAMES[:]; r.shuffle(n)
+    return {k: (x + r.randint(-35, 35), y + r.randint(-40, 40)) for k, (x, y) in zip(n[:8], cells)}
+def window():
+    """The part that shows the targets. Speaks JSON lines: says what each screen measures and where clicks land."""
+    import gi
+    gi.require_version("Gtk", "4.0"); from gi.repository import Gtk, Gdk, GLib
+    say = lambda **k: print(json.dumps(k), flush=True)
+    gi.require_version("Graphene", "1.0"); from gi.repository import Graphene
+    def rgb(*c): x = Gdk.RGBA(); x.red, x.green, x.blue = c; x.alpha = 1; return x
+    class Area(Gtk.Widget):
+        """The targets, drawn at fractions of the screen, whatever its size and scaling."""
+        def __init__(self): super().__init__(hexpand=True, vexpand=True); self.hit = []
+        def do_snapshot(self, s):
+            W, H = self.get_width(), self.get_height()
+            def box(x, y, r, c): s.append_color(rgb(*c), Graphene.Rect().init(x - r, y - r, 2 * r, 2 * r))
+            s.append_color(rgb(.08, .09, .12), Graphene.Rect().init(0, 0, W, H))
+            for x, y in () if "--aim" in sys.argv else SPOTS: box(x / 1000 * W, y / 1000 * H, 9, (1, 0, 1))
+            for x, y in self.hit: box(x, y, 2, (0, 1, .4))
+    def start(app):
+        d = Gdk.Display.get_default(); ms = d.get_monitors(); areas = []
+        for i in range(ms.get_n_items()):
+            m = ms.get_item(i); w = Gtk.ApplicationWindow(application=app, title="Calibrating screen control"); a = Area(); o = Gtk.Overlay(child=a)
+            l = Gtk.Label(label="Calibrating screen control. Please don't touch the mouse. Esc stops.", halign=3, valign=1, margin_top=130, can_target=False); o.add_overlay(l); w.set_child(o)
+            if "--aim" in sys.argv:
+                f = Gtk.Fixed(); o.add_overlay(f); a.set_visible(True)
+                def put(f=f, a=a, i=i):
+                    for n, (x, y) in layout(i).items():
+                        b = Gtk.Button(label=n); b.connect("clicked", lambda b, n=n, i=i: say(button=n, screen=i)); f.put(b, 0, 0); q = b.measure(0, -1)[1], b.measure(1, -1)[1]; f.move(b, x / 1000 * a.get_width() - q[0] / 2, y / 1000 * a.get_height() - q[1] / 2)
+                    return False
+                GLib.timeout_add(1000, put)
+            k = Gtk.GestureClick(button=0)
+            def click(_, n, x, y, i=i, a=a):
+                if "--aim" in sys.argv: return say(miss=i, x=x / a.get_width() * 1000, y=y / a.get_height() * 1000)
+                a.hit.append((x, y)); a.queue_draw(); say(click=i, x=x, y=y, w=a.get_width(), h=a.get_height())
+            k.connect("pressed", click); a.add_controller(k); e = Gtk.EventControllerKey(); e.connect("key-pressed", lambda c, v, *_: v == Gdk.KEY_Escape and app.quit()); w.add_controller(e)
+            w.fullscreen_on_monitor(m); w.present(); areas.append((a, m, m.get_geometry()))
+        GLib.timeout_add(1500, lambda: say(screens=[{"name": m.get_connector(), "x": g.x, "y": g.y, "w": a.get_width(), "h": a.get_height(), "scale": m.get_scale()} for a, m, g in areas]) and False)
+    app = Gtk.Application(application_id="local.qwen.Calibrate"); app.connect("activate", start)
+    threading.Thread(target=lambda: (sys.stdin.read(), GLib.idle_add(app.quit)), daemon=True).start()
+    app.run()
+
+class Talk:
+    def __init__(self, *cmd, env=None):
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, **(env or {})}); self.got = []; self.new = threading.Condition()
+        def read():
+            for l in self.p.stdout:
+                with self.new: self.got.append(json.loads(l)); self.new.notify_all()
+            with self.new: self.got.append(None); self.new.notify_all()
+        threading.Thread(target=read, daemon=True).start()
+    def next(self, wait):
+        with self.new:
+            if not self.new.wait_for(lambda: self.got, wait): return None
+            return self.got.pop(0)
+    def ask(self, **q):
+        self.p.stdin.write(json.dumps(q) + "\n"); self.p.stdin.flush(); r = self.next(130)
+        if not r or not r["ok"]: raise SystemExit("Stopped: " + (r or {}).get("error", "the screen program ended."))
+        return r
+    def end(self):
+        try: self.p.stdin.close(); self.p.wait(5)
+        except (OSError, subprocess.TimeoutExpired): self.p.kill()
+
+def seen(b64):
+    """Where the targets are on a picture, 0 to 1000: the middle of each magenta dot nearest to where it should be."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB"); W, H = im.size; px = im.load(); out = []
+    for x, y in SPOTS:
+        cx, cy = x / 1000 * W, y / 1000 * H; p = [(i, j) for i in range(max(0, int(cx - 45)), min(W, int(cx + 45))) for j in range(max(0, int(cy - 45)), min(H, int(cy + 45))) if px[i, j][0] > 170 and px[i, j][1] < 110 and px[i, j][2] > 170]
+        out.append((sum(i for i, _ in p) / len(p) / W * 1000 + .4, sum(j for _, j in p) / len(p) / H * 1000 + .4) if len(p) > 15 else None)
+    return out
+def line(pairs):
+    """The straight line through (wanted, got) that fits best: got = a * wanted + b."""
+    n = len(pairs); mx = sum(p[0] for p in pairs) / n; my = sum(p[1] for p in pairs) / n; a = sum((p[0] - mx) * (p[1] - my) for p in pairs) / sum((p[0] - mx) ** 2 for p in pairs); return a, my - a * mx
+
+def measure(win, hand, screens, raw):
+    """Clicks every target once on every screen. {name: [(wanted x, y, got x, y)]}, and how far the picture is off."""
+    res = {}; names = {}; n = hand.ask(op="look")["screens"]
+    for v in range(1, n + 1):
+        shot = hand.ask(op="look", screen=v); dots = seen(shot["image"]); names[v] = shot["name"]; print(f"  screen {v}: {sum(d is not None for d in dots)} of {len(dots)} targets seen in the picture", flush=True)
+        for (x, y), dot in zip(SPOTS, dots):
+            win.got.clear(); aim = dot or (x, y); hand.ask(op="click", x=aim[0], y=aim[1], wait=0, quick=True); g = win.next(1.5)
+            if g is None or "click" not in g: res.setdefault("?", []).append((v, x, y)); continue
+            s = screens[g["click"]]; s["view"] = names[v]; res.setdefault(s["name"], []).append((aim[0], aim[1], g["x"] / g["w"] * 1000, g["y"] / g["h"] * 1000, x, y))
+    return res
+def report(res, screens):
+    for s in screens:
+        r = res.get(s["name"], []); 
+        if not r: print(f"  {s['name']}: no click arrived"); continue
+        off = [(((g - x) / 1000 * s["w"]) ** 2 + ((h - y) / 1000 * s["h"]) ** 2) ** .5 for _, _, g, h, x, y in r]
+        print(f"  {s['name']} ({s['w']}x{s['h']}, scale {s['scale']:.2f}): {len(r)} clicks, off by {sum(off) / len(off):.1f} points on average, {max(off):.1f} at most", flush=True)
+    if res.get("?"): print("  clicks that arrived nowhere:", res["?"][:6], len(res["?"]))
+
+def drill(win, screens):
+    """The model looks for each button, as in a chat, and clicks it."""
+    import importlib.machinery, importlib.util
+    l = importlib.machinery.SourceFileLoader("desk", HERE + "/qwen-screen"); m = importlib.util.module_from_spec(importlib.util.spec_from_loader("desk", l)); sys.dont_write_bytecode = True; l.exec_module(m); C = m.C
+    desk = m.Desk(); desk.d["model"] = m.loaded(); print("Model:", desk.d["model"], flush=True); total = [0, 0]; time.sleep(1)
+    try:
+        for v in range(1, C.HAND(op="look")["screens"] + 1):
+            shot = C.HAND(op="look", screen=v); ok, off, slow, bad, mine = 0, [], [], [], None
+            for i, s in enumerate(screens):  # which of the windows is on this screen: the one with the same size
+                if shot["name"].split(" shown as ")[1].startswith(f"{s['w']}x{s['h']},"): mine = i
+            for n, (x, y) in layout(mine).items():
+                t = time.time(); win.got.clear()
+                try: a = desk.locate(desk.r, f"the button {n}")
+                except RuntimeError: bad.append(n + " (not found)"); continue
+                slow.append(time.time() - t); C.HAND(op="click", x=a[0], y=a[1], wait=0, quick=True); g = win.next(1.5) or {}
+                if g.get("button") is None and "miss" in g: g = win.next(.4) or g
+                if g.get("button") == n and g["screen"] == mine: ok += 1; off.append((a[0] - x, a[1] - y))
+                else: bad.append(f"{n} ({g.get('button') or 'beside it'})")
+            total[0] += ok; total[1] += 8; k = max(1, len(off))
+            print(f"  {screens[mine]['name']}: {ok} of 8 right, {sum(slow) / max(1, len(slow)):.1f} s each; aim off by {sum(p[0] for p in off) / k:+.1f} across and {sum(p[1] for p in off) / k:+.1f} down, of 1000" + (". Wrong: " + ", ".join(bad) if bad else ""), flush=True)
+    finally: C.HAND.close()
+    print(f"{total[0]} of {total[1]} right")
+
+def main():
+    import fcntl
+    os.makedirs(CONF, mode=0o700, exist_ok=True); lock = open(CONF + "/screen.lock", "a")
+    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: raise SystemExit("The screen is being used by Chitti or Jan right now. Try again in a moment.")
+    test = "--test" in sys.argv; win = Talk(sys.executable, "-I", os.path.abspath(__file__), "--window", *[a for a in sys.argv[1:] if a == "--aim"]); hand = None
+    try:
+        s = win.next(15); screens = s["screens"]; print("Screens:", ", ".join(f"{x['name']} {x['w']}x{x['h']} at {x['x']},{x['y']}" for x in screens), flush=True)
+        if "--aim" in sys.argv: return drill(win, screens)
+        hand = Talk(HERE + "/qwen-chat-screen", env={} if test else {"QWEN_CHAT_RAW": "1"}); res = measure(win, hand, screens, not test); report(res, screens)
+        if not test:
+            def lines(res):
+                """Per screen, the line through what was wanted and what was hit."""
+                if res.get("?"): raise SystemExit("Some clicks landed outside the targets' window, so nothing was saved. Was the mouse moved?")
+                out = {}
+                for x in screens:
+                    r = res.get(x["name"], [])
+                    if len(r) < 15: raise SystemExit(f"Too few clicks arrived on {x['name']}, so nothing was saved.")
+                    out[x["name"]] = (*line([(p[0], p[2]) for p in r]), *line([(p[1], p[3]) for p in r]))
+                return out
+            def save(new):
+                try: old = json.load(open(FILE))
+                except (OSError, ValueError): old = {}
+                with open(FILE + ".new", "w") as f: json.dump({**old, **new}, f, indent=1)
+                os.replace(FILE + ".new", FILE)
+            def again():
+                nonlocal hand
+                hand.end(); hand = Talk(HERE + "/qwen-chat-screen"); r = measure(win, hand, screens, False); report(r, screens); return r
+            l = lines(res); new = {x["view"]: {"reach": [round(l[x["name"]][0], 4), round(l[x["name"]][2], 4)], "line": [1, 0, 1, 0], "screen": x["name"], "scale": round(x["scale"], 3), "when": time.strftime("%Y-%m-%d %H:%M")} for x in screens}
+            for x in screens: print(f"  {x['name']}: a jump gets {new[x['view']]['reach'][0]:.0%} of the way")
+            old = open(FILE).read() if os.path.exists(FILE) else None
+            try:
+                save(new); print("Second round, with that corrected:", flush=True); l = lines(again()); fine = False
+                for x in screens:
+                    k = l[x["name"]]
+                    if abs(k[0] - 1) * 1000 + abs(k[1]) > 2 or abs(k[2] - 1) * 1000 + abs(k[3]) > 2: new[x["view"]]["line"] = [round(i, 5) for i in k]; fine = True
+                if fine: save(new); print("Third round, with the rest corrected:", flush=True); lines(again())
+            except BaseException:  # a calibration that did not end well must not stay
+                if old is None: os.path.exists(FILE) and os.remove(FILE)
+                else:
+                    with open(FILE, "w") as f: f.write(old)
+                raise
+            print("Saved.")
+        if "--dump" in sys.argv: print(json.dumps(res))
+    finally:
+        if hand: hand.end()
+        win.end()
+if "--window" in sys.argv: window()
+else: main()

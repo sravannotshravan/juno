@@ -13,7 +13,9 @@ from gi.repository import Gio, GioUnix, GLib, Gst, GstApp
 from PIL import Image
 CONF = os.environ.get("QWEN_CHAT_DIR") or os.path.expanduser("~/.config/qwen-chat"); TOKEN = CONF + "/screen-token"; APP = "local.qwen.ChatPhone"
 DEST, PATH, RD, SC = "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.RemoteDesktop", "org.freedesktop.portal.ScreenCast"
-WIDE = 1280
+WIDE = 1280; PAUSE = .08  # seconds for the desktop to follow the pointer
+try: VERSION = Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("org.gnome.Shell", "/org/gnome/Shell", "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", ("org.gnome.Shell", "ShellVersion")), None, 0, 3000, None).unpack()[0]
+except GLib.Error: VERSION = "?"
 KEYS = {"enter": 0xff0d, "return": 0xff0d, "tab": 0xff09, "escape": 0xff1b, "esc": 0xff1b, "backspace": 0xff08, "delete": 0xffff, "del": 0xffff, "insert": 0xff63, "home": 0xff50, "end": 0xff57, "pageup": 0xff55, "pagedown": 0xff56,
         "left": 0xff51, "up": 0xff52, "right": 0xff53, "down": 0xff54, "space": 0x20, "ctrl": 0xffe3, "control": 0xffe3, "shift": 0xffe1, "alt": 0xffe9, "super": 0xffeb, "win": 0xffeb, "meta": 0xffeb, "menu": 0xff67, "plus": 0x2b, "minus": 0x2d, "comma": 0x2c, "period": 0x2e, "dot": 0x2e, "semicolon": 0x3b, "slash": 0x2f, "backslash": 0x5c, "equal": 0x3d, "question": 0x3f, "grave": 0x60, "print": 0xff61, "printscreen": 0xff61, **{f"numberpad{i}": 0xffb0 + i for i in range(10)}, **{f"f{i}": 0xffbd + i for i in range(1, 13)}}
 
@@ -58,7 +60,7 @@ def shell(value=None):
 def busy():
     """Whether the desktop itself has the focus, not a window: then one of its menus may be open, which keeps all keys to itself."""
     try:
-        from gi.repository import Atspi
+        gi.require_version("Atspi", "2.0"); from gi.repository import Atspi
         d = Atspi.get_desktop(0)
         for a in (d.get_child_at_index(i) for i in range(d.get_child_count())):
             if a and a.get_name() == "gnome-shell": return any(a.get_child_at_index(k).get_state_set().contains(Atspi.StateType.ACTIVE) for k in range(a.get_child_count())) and not shell()
@@ -86,7 +88,7 @@ def apart(name, *cmd):
 
 class Screen:
     def __init__(self):
-        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION); self.session = None; self.views = []; self.on = 0; self.pipe = []
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION); self.session = None; self.views = []; self.on = 0; self.pipe = []; self.tune = None; self.at = None
         threading.Thread(target=GLib.MainLoop().run, daemon=True).start()
         try: self.call("org.freedesktop.host.portal.Registry", "Register", "(sa{sv})", (APP, {}))  # so the desktop can say who is asking
         except GLib.Error: pass
@@ -141,9 +143,10 @@ class Screen:
             if not 1 <= n <= len(self.views): raise RuntimeError(f"There are {len(self.views)} screens. Use a number from 1.")
             if self.on != n - 1: self.on = n - 1; self.move(995, 500)  # the pointer goes along: a screen where nothing moves sends no pictures
         self.on = min(self.on, len(self.views) - 1); v = self.views[self.on]
-        if not v["sample"] and not v["new"].wait(6): raise RuntimeError("The screen did not send a picture.")
-        for d in (1, -1, 1, -1):  # the desktop only sends a picture when something moves, and the newest can lag one behind
-            v["new"].clear(); self.do("NotifyPointerMotion", "dd", float(d), 0.0); v["new"].wait(.25)
+        for k in range(3):  # a still or full-screen window sends nothing until the pointer moves on it
+            if v["sample"] or v["new"].wait(1 if k == 0 else 2): break
+            self.move(995 - k, 500 + k)
+        if not self.fresh(v): self.move(995, 500); self.fresh(v)  # the pointer was on another screen: without this the picture could be an old one
         if not v["sample"]: raise RuntimeError("The screen did not send a picture.")
         im = self.newest(v)
         if n is None and len(self.views) > 1 and bare(im):  # nothing here: show the screen that has something
@@ -153,7 +156,12 @@ class Screen:
         if not v["size"]: v["size"] = (w, h)
         self.full = im
         if w > WIDE: im = im.resize((WIDE, round(h * WIDE / w)), Image.LANCZOS)
-        o = io.BytesIO(); im.save(o, "JPEG", quality=80); return {"image": base64.b64encode(o.getvalue()).decode(), "screen": self.on + 1, "screens": len(self.views), "bare": bare(self.full), "menu": busy(), "overview": shell(), "windows": (w := windows()), "running": [r for r in running() if r not in {x["app"] for x in w}]}
+        o = io.BytesIO(); im.save(o, "JPEG", quality=80); return {"image": base64.b64encode(o.getvalue()).decode(), "screen": self.on + 1, "name": self.name(v), "screens": len(self.views), "bare": bare(self.full), "menu": busy(), "overview": shell(), "windows": (w := windows()), "running": [r for r in running() if r not in {x["app"] for x in w}]}
+    def fresh(self, v):
+        """Has the desktop send the newest picture: it only sends one when something moves, and it can lag one behind. False when none came."""
+        came = False
+        for d in (1, -1, 1, -1): v["new"].clear(); self.do("NotifyPointerMotion", "dd", float(d), 0.0); came = v["new"].wait(.25) or came
+        return came
     def newest(self, v):
         s = v["sample"]; c = s.get_caps().get_structure(0); w, h, fmt = c.get_value("width"), c.get_value("height"), c.get_value("format"); b = s.get_buffer(); ok, m = b.map(Gst.MapFlags.READ)
         try: im = Image.frombuffer("RGB", (w, h), bytes(m.data), "raw", {"BGRx": "BGRX", "BGRA": "BGRX", "RGBx": "RGBX", "RGBA": "RGBX"}[fmt], len(m.data) // h, 1)
@@ -171,10 +179,35 @@ class Screen:
         im = self.full.crop((round(l), round(t), round(l + pw), round(t + ph))); k = min(1.5, WIDE / im.width, WIDE / im.height); im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
         o = io.BytesIO(); im.save(o, "JPEG", quality=85); return {"image": base64.b64encode(o.getvalue()).decode(), "box": [l / w * 1000, t / h * 1000, (l + pw) / w * 1000, (t + ph) / h * 1000]}
     def do(self, method, sig, *a): self.call(RD, method, "(oa{sv}" + sig + ")", (self.session, {}, *a))
-    def move(self, x, y):
-        w, h = self.views[self.on]["size"]; x, y = float(x), float(y)
+    def move(self, x, y, slide=False):
+        v = self.views[self.on]; x, y = float(x), float(y)
         if not (0 <= x <= 1000 and 0 <= y <= 1000): raise RuntimeError("x and y go from 0 to 1000.")
-        self.do("NotifyPointerMotionAbsolute", "udd", self.views[self.on]["node"], min(x / 1000 * w, w - 1), min(y / 1000 * h, h - 1)); time.sleep(.08)
+        (w, h), (a, b, c, d), (rx, ry) = self.shown(v), *self.tuned(v)
+        x, y = min(max((x - b) / a / 1000 * w, 0), w - 1), min(max((y - d) / c / 1000 * h, 0), h - 1)
+        if slide and self.at: self.do("NotifyPointerMotion", "dd", x - self.at[0], y - self.at[1])  # with the button held down it must not jump about
+        else:
+            self.do("NotifyPointerMotionAbsolute", "udd", v["node"], x, y)
+            if (rx, ry) != (1, 1): self.do("NotifyPointerMotion", "dd", x * (1 - rx), y * (1 - ry))
+        self.at = (x, y); time.sleep(PAUSE)
+    def shown(self, v): return v["size"] or self.pixels(v)
+    def pixels(self, v):
+        """The size of the picture as it is right now. On a scaled screen it is larger than the size that the pointer is counted in."""
+        if not v["sample"]: return v["size"]
+        c = v["sample"].get_caps().get_structure(0); return c.get_value("width"), c.get_value("height")
+    def tuned(self, v):
+        """How the pointer moves on this screen: the line got = a * wanted + b, across and down, and how far of the way a jump gets.
+        On a scaled screen GNOME divides a jump by the scaling once too often, so it ends early, and the rest is a slide. qwen-chat-calibrate measures both. Without that, they follow from the two sizes, whatever the resolution and scaling."""
+        if self.tune is None:
+            try: self.tune = json.load(open(CONF + "/calibration.json"))
+            except (OSError, ValueError): self.tune = {}
+        if os.environ.get("QWEN_CHAT_RAW"): return (1, 0, 1, 0), (1, 1)
+        (w, h), (pw, ph) = self.shown(v), self.pixels(v); line, reach = (1, 0, 1, 0), (w / pw, h / ph)
+        try:
+            k = self.tune[self.name(v)]; r = tuple(map(float, k["reach"])); l = tuple(map(float, k["line"]))
+            if all(.2 < i < 5 for i in r) and .8 < l[0] < 1.25 and .8 < l[2] < 1.25 and abs(l[1]) < 100 and abs(l[3]) < 100: line, reach = l, r
+        except (KeyError, TypeError, ValueError): pass
+        return line, reach
+    def name(self, v): return "{}x{} shown as {}x{}, GNOME {}".format(*self.pixels(v), *self.shown(v), VERSION)
     def key(self, k, down): self.do("NotifyKeyboardKeysym", "iu", k, down)
     def press(self, combo):
         ks = []
@@ -211,7 +244,7 @@ class Screen:
             if not b: time.sleep(.8)  # only pointing: give what opens under the pointer time
         elif op == "drag":
             self.move(q["x"], q["y"]); self.do("NotifyPointerButton", "iu", 0x110, 1); time.sleep(.1)
-            for i in range(1, 11): self.move(q["x"] + (q["x2"] - q["x"]) * i / 10, q["y"] + (q["y2"] - q["y"]) * i / 10)
+            for i in range(1, 11): self.move(q["x"] + (q["x2"] - q["x"]) * i / 10, q["y"] + (q["y2"] - q["y"]) * i / 10, slide=True)
             self.do("NotifyPointerButton", "iu", 0x110, 0)
         elif op == "scroll":
             d = q.get("direction", "down"); n = max(1, min(20, int(q.get("amount") or 5)))
@@ -224,7 +257,7 @@ class Screen:
             if q.get("enter"): self.press("enter")
         elif op == "key" and q["keys"].strip().lower() in ("super", "win", "meta") and not shell(): self.overview()
         elif op == "key": self.press(q["keys"])
-        time.sleep(q.get("wait", .9)); return self.shot()
+        time.sleep(q.get("wait", .9)); return {} if q.get("quick") else self.shot()  # quick: for calibrating, which doesn't need a picture after each click
     def overview(self):
         """Presses super, so that the overview with all open windows and the search is there."""
         for _ in range(3):  # an open menu of the desktop would swallow it
