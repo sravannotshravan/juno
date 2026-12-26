@@ -2,7 +2,7 @@ abi <abi/4.0>,
 include <tunables/global>
 
 # Lets OpenSky use its own sandbox. Without this Ubuntu stops it from starting.
-profile opensky /home/sravan/.local/opt/opensky/opensky flags=(unconfined) {
+profile opensky __HOME__/.local/opt/opensky/opensky flags=(unconfined) {
   userns,
 
   include if exists <local/opensky>
