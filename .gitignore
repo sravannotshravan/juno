@@ -1,6 +1,6 @@
 *.apk
 *.pdf
-!Chitti-setup.pdf
+!Juno-setup.pdf
 *.deb
 __pycache__/
 *.new

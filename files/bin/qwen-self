@@ -43,7 +43,7 @@ def engine():
     g._stamp = lambda: hashlib.sha256(json.dumps([g.VERSION, [(p, os.stat(p).st_mtime_ns) for p in sources()]]).encode()).hexdigest()
     return g
 def programs():
-    l = [f"{BIN}/{n}" for n in sorted(os.listdir(BIN)) if n.startswith(("qwen", "comfyui-window"))]
+    l = [f"{BIN}/{n}" for n in sorted(os.listdir(BIN)) if n.startswith(("qwen", "comfyui-window", "juno"))]
     return [p for p in l + [HOME + "/.local/share/strata-ondemand/ondemand.py", HOME + "/ComfyUI/custom_nodes/laptop_helper/__init__.py"] if os.path.isfile(p)]
 def sources():
     d = BASE + "/guides"; return sorted(d + "/" + n for n in os.listdir(d)) + programs() + [p for p in (BASE + "/lessons.md",) if os.path.exists(p)]
@@ -131,7 +131,7 @@ def ask(q, most=3800):
 # ---------- changing the setup ----------
 def target(rel):
     """Where a file of the repository lives, or None if it is not one that gets installed."""
-    a, _, b = rel.partition("/"); T = {"bin": BIN, "icons": HOME + "/.local/share/icons/hicolor/512x512/apps", "systemd": HOME + "/.config/systemd/user", "applications": HOME + "/.local/share/applications", "strata-ondemand": HOME + "/.local/share/strata-ondemand", "ai-memory": HOME + "/.local/share/ai-memory", "qwen-chat-guide": HOME + "/.local/share/qwen-chat-guide", "qwen-self": HOME + "/.local/share/qwen-self"}
+    a, _, b = rel.partition("/"); T = {"bin": BIN, "icons": HOME + "/.local/share/icons/hicolor/512x512/apps", "systemd": HOME + "/.config/systemd/user", "applications": HOME + "/.local/share/applications", "strata-ondemand": HOME + "/.local/share/strata-ondemand", "ai-memory": HOME + "/.local/share/ai-memory", "qwen-chat-guide": HOME + "/.local/share/qwen-chat-guide", "qwen-self": HOME + "/.local/share/qwen-self", "juno": HOME + "/.local/share/juno", "gnome-shell": HOME + "/.local/share/gnome-shell/extensions"}
     if a in T and b: return T[a] + "/" + b
     if rel.startswith("opencode/commands/"): return HOME + "/.config/" + rel
     if rel.startswith("comfyui/laptop_helper/"): return HOME + "/ComfyUI/custom_nodes/" + rel[8:]

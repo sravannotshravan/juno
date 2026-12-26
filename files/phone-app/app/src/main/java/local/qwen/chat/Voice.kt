@@ -33,7 +33,7 @@ class Voice(private val m: Model) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I didn't hear anything. Tap the microphone and try again."
                 SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> { if (Build.VERSION.SDK_INT >= 33) try { SpeechRecognizer.createOnDeviceSpeechRecognizer(app).triggerModelDownload(ask) } catch (x: Exception) { }
                     "Your phone needs its offline speech pack for ${Locale.getDefault().displayLanguage}. It asks to download it now. Try again when that is done." }
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Allow the microphone for Chitti in your phone's settings."
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Allow the microphone for Juno in your phone's settings."
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "The microphone is busy. Try again in a moment."; else -> "Your phone could not understand speech just now (error $c)." } }
             override fun onRmsChanged(v: Float) { loud = (v / 10f).coerceIn(0f, 1f) }
             override fun onReadyForSpeech(b: Bundle?) {}; override fun onBeginningOfSpeech() {}; override fun onBufferReceived(b: ByteArray?) {}; override fun onEndOfSpeech() {}; override fun onEvent(t: Int, b: Bundle?) {}

@@ -1,9 +1,9 @@
-# Chitti: a private AI laptop
+# Juno: a private AI laptop
 
-A local assistant that chats, writes code, reads mail, uses the laptop's screen by voice or text, and makes pictures and videos. The models run on one Ubuntu laptop with an 8 GB graphics card. An Android app, Chitti, uses all of it from your phone over an encrypted link, with no open ports.
+A local assistant that chats, writes code, reads mail, uses the laptop's screen by voice or text, and makes pictures and videos. The models run on one Ubuntu laptop with an 8 GB graphics card. Juno, an app for the laptop and for Android, uses all of it, from your phone over an encrypted link, with no open ports.
 
 ```
- Phone (Chitti)            Laptop: OpenSky, OpenCode, Jan, Zed
+ Phone (Juno)            Laptop: OpenSky, OpenCode, Jan, Zed
        │ encrypted link            │
        ▼                           ▼
  ┌──────────── the lock, 127.0.0.1:8090 ───────────┐
@@ -46,7 +46,7 @@ Steps 01 to 04 give you a working assistant. The others are optional.
 ## Read on
 
 - [docs/GUIDE.md](docs/GUIDE.md): setting up, everyday use, changing things, when something goes wrong
-- [Chitti-setup.pdf](Chitti-setup.pdf): the same with the architecture, all benchmarks, sources and licences
+- [Juno-setup.pdf](Juno-setup.pdf): the same with the architecture, all benchmarks, sources and licences
 - [CLAUDE.md](CLAUDE.md): for Claude Code, when it sets this up or changes it for you
 - [AGENTS.md](AGENTS.md): the rules for any model that works on this folder
 

@@ -17,9 +17,10 @@ Run `./setup.sh` to see the steps, and `./setup.sh 01` and so on to run one. Wha
 
 Then connect the phone:
 
-1. Send `Chitti-….apk` to the phone and install it.
-2. On the laptop open **Chitti Phone**, turn on **Phone access**, choose **Show a pairing code**, and scan it in the app.
-3. For screen control choose **Set up** next to **Screen control**, pick your screens and turn on **Allow Remote Interaction**.
+1. Send `Juno-….apk` to the phone and install it.
+2. On the laptop open **Juno**, go to **Settings**, choose **Pair a phone**, and scan the code in the app.
+3. For screen control switch on **Screen control** there, pick your screens and turn on **Allow Remote Interaction**.
+   Log out and in once, so that GNOME shows Juno's name at the pointer.
 4. For mail, open **Qwen Mail**, add an account under **Accounts…**, then **Phone…** in the menu, and scan that code in the Mail part of the app. Gmail, Yahoo and iCloud need an app password.
 
 Check everything with `./install.sh check`.
@@ -28,7 +29,9 @@ Check everything with `./install.sh check`.
 
 | To do this | Do this |
 |---|---|
-| Chat, code, mail from the phone | Open Chitti. The menu at the bottom left switches between the parts. |
+| Chat or code, on the phone or the laptop | Open Juno. Both show the same chats. The switch goes between **Chat** and **Code**. |
+| Use Claude, OpenAI or another online model | **Settings**, **Add a key**. They cost money and aren't private, so Juno asks twice in each chat. |
+| Change what you wrote | Hold your message on the phone, or the pencil under it on the laptop. |
 | Make or change a picture or video | Just ask. It asks before it switches to image mode. |
 | Use the laptop by voice | **Super + Alt + O**, and talk. **Super + Alt + Esc** stops it. |
 | Put an app on a certain screen | Say which: “on the laptop screen”, “on the Acer”, “on my other screen”. It knows them by maker and by which one is built in. |
@@ -36,6 +39,8 @@ Check everything with `./install.sh check`.
 | See what it has learned | Menu, then **Learned**: memories, lessons, shortcuts and tools. Delete what is wrong. |
 | Go on with a task that got stuck | **Continue**, or tell it what to do. |
 | Free the graphics card, for a game | `qwen stop`, and close the ComfyUI window. |
+
+Anything about money, or that deletes, overwrites, sends something or shares private details, is asked twice, whatever you have switched off.
 
 A long task doesn't stop by itself after some steps: the model writes notes on what is done and goes on from them.
 
@@ -56,6 +61,8 @@ A long task doesn't stop by itself after some steps: the model writes notes on w
 | `files/opencode`, `files/ai-memory` | OpenCode's settings, and the memory all apps share |
 | `files/comfyui` | Workflows, and the part that makes ComfyUI wait for its turn |
 | `files/phone-app` | The Android app |
+| `files/juno`, `files/bin/juno` | The app on the laptop |
+| `files/gnome-shell` | Juno's name and glow at the pointer |
 | `files/tests` | Tests, run before every change goes live |
 | `docs` | This guide, and the source of the PDF (`docs/build.sh`) |
 
@@ -82,7 +89,7 @@ qwen-self undo                      # back to the version before
 
 - It asks before it changes files, runs commands or uses the screen. Risky commands always ask.
 - Mail can carry text that tries to give the model orders. Once a chat has read mail, every step on the screen or in files needs your OK.
-- Only paired phones get in, each with its own key. Remove one in **Chitti Phone** and in **Qwen Mail**.
+- Only paired phones get in, each with its own key. Remove one in **Juno** and in **Qwen Mail**.
 - What leaves the laptop: search words, web pages it opens, mail you send, and everything in **OpenSky (Claude)** if you use that entry with a key of your own.
 - Never put these in a repository: `~/.config/qwen-chat`, `~/.config/qwen-mail`, `~/.local/share/qwen-chat`, `~/.local/share/qwen-mail-link`, `~/.config/opencode/AGENTS.md`.
 
@@ -94,7 +101,7 @@ qwen-self undo                      # back to the version before
 | The model doesn't answer | `systemctl --user restart strata-ondemand`, then `journalctl --user -u strata-ondemand -n 50` |
 | The phone can't connect | The laptop must be on, awake and online. `systemctl --user restart qwen-chat-link` |
 | “The Strata app has a model loaded” | Unload it in the Strata app. The lock can't manage that one. |
-| Clicks land in the wrong place | Right-click **Chitti Phone**, **Calibrate the screens** |
+| Clicks land in the wrong place | Right-click **Juno**, **Calibrate the screens** |
 | OpenSky doesn't start | `./setup.sh 07` |
 | OpenSky looks at the wrong screen | Right-click its icon, **Choose the screen again** |
 | The laptop gets very slow | A model needs up to 28 GB of memory. Close big apps, or use Gemma 4 E2B. |

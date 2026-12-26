@@ -1,11 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=Chitti Phone
-Comment=Let your phone use your local AI and OpenCode
-Exec=__HOME__/.local/bin/qwen-chat-phone
-Icon=chitti
+Name=Juno
+Comment=Your private AI: chats, code, memories and your phone
+Exec=__HOME__/.local/bin/juno
+Icon=juno
 Terminal=false
 Categories=Utility;
+Keywords=AI;chat;assistant;chitti;phone;
+StartupWMClass=msedge-127.0.0.1__juno-Default
 Actions=calibrate;
 
 [Desktop Action calibrate]

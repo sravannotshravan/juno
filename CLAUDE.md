@@ -29,6 +29,9 @@ If hardware or Ubuntu version differ from the README, say so first. With less th
 - **Memory.** Qwen takes about 14 GB of ordinary memory. Don't run an Android emulator or a big build next to it: unload the model first if it is idle, use `nice`, and do one heavy thing at a time.
 - **Screen control.** GNOME ends a pointer jump too early on scaled screens. `qwen-chat-screen` corrects it; test with `qwen-chat-calibrate --test`, which takes over the screen, so ask first.
 - **Aim.** When looking for a target from close up, keep the whole row in the picture. Cut narrower, all buttons of a list look the same.
+- **Two apps, one service.** The phone app (`files/phone-app`) and the laptop app (`files/juno`) use the same requests in `qwen-chat-link`. Change both, and keep names and wording the same.
+- **Asked twice.** Money and whatever can't be undone goes through `twice()`. New tools that delete, pay or send must use it. `files/tests/test_confirm.py` covers it.
+- **Pointer name.** GNOME loads changes to `files/gnome-shell` only at the next login. Try them in a separate headless GNOME first.
 - **OpenSky.** Never start it with `--no-sandbox`. After an update run `files/opensky/patch.py`; it stops if the version doesn't fit.
 - **Phone app.** `applicationId` stays `local.qwen.mail`, or the app can't be updated. Raise `versionCode`.
 

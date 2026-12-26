@@ -1,0 +1,7 @@
+{
+  "uuid": "juno@local.qwen",
+  "name": "Juno at the pointer",
+  "description": "While Juno uses this laptop, the pointer glows blue, carries its name, and says in a few words what is happening. Nothing of it gets into the pictures that Juno takes.",
+  "shell-version": ["50"],
+  "version-name": "1.0"
+}

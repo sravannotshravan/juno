@@ -1,7 +1,7 @@
 """A long task goes on past the limit with a summary, nothing the user wrote is lost, and only a stuck one stops."""
 import importlib.machinery, importlib.util, json, os, sys, tempfile, threading, time
 T = tempfile.mkdtemp(); os.environ["QWEN_CHAT_DIR"] = T; sys.dont_write_bytecode = True
-p = os.path.dirname(os.path.abspath(__file__)) + "/../bin/qwen-chat-link"; l = importlib.machinery.SourceFileLoader("chitti", p); C = importlib.util.module_from_spec(importlib.util.spec_from_loader("chitti", l)); l.exec_module(C)
+p = os.path.dirname(os.path.abspath(__file__)) + "/../bin/qwen-chat-link"; l = importlib.machinery.SourceFileLoader("juno", p); C = importlib.util.module_from_spec(importlib.util.spec_from_loader("juno", l)); l.exec_module(C)
 C.CHATS = T + "/chats"; C.changed = lambda *a: None; said = []; C.SELF.problem = lambda w: said.append(w); C.Talk.wake = lambda s, r: None; C.Talk.know = lambda s, r: None; C.Talk.wanted = lambda s, r: None; C.installed = lambda: ""; C.memory = lambda *a: ""
 C.model = lambda i: {"id": i, "name": "Test", "photos": False, "room": 24000}
 def talk(): return C.Talk({"id": "0" * 16, "title": "", "created": 0, "updated": 0, "model": "m", "room": 24000, "tools": ["files"], "deep": False, "ask": False, "ms": []})

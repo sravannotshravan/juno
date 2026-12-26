@@ -17,7 +17,7 @@ class Working : Service() {
         private fun note(c: Context, channel: String, text: String, quiet: Boolean): Notification {
             c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(channel, if (quiet) "Job running" else "Job updates", if (quiet) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_HIGH))
             val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-            return Notification.Builder(c, channel).setSmallIcon(R.drawable.ic_note).setContentTitle("Chitti").setContentText(text).setContentIntent(open).setAutoCancel(!quiet).setOngoing(quiet).build()
+            return Notification.Builder(c, channel).setSmallIcon(R.drawable.ic_note).setContentTitle("Juno").setContentText(text).setContentIntent(open).setAutoCancel(!quiet).setOngoing(quiet).build()
         }
         fun start(c: Context) { try { c.startForegroundService(Intent(c, Working::class.java)) } catch (e: Exception) { } }
         fun stop(c: Context) { c.stopService(Intent(c, Working::class.java)) }

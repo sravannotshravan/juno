@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Screen control as a tool server, for chat apps such as Jan: the same tools and rules as in Chitti, with a window on the laptop that asks first.
+"""Screen control as a tool server, for chat apps such as Jan: the same tools and rules as in Juno, with a window on the laptop that asks first.
 
 The model gets the screen in words, because not every app hands pictures from tools on to it. The loaded model does the looking.
 An OK counts until the model has not used the screen for GRANT seconds. If mail was read in the same app, every step is asked.
@@ -9,7 +9,7 @@ import importlib.machinery, importlib.util, json, os, re, subprocess, sys, threa
 sys.dont_write_bytecode = True
 GRANT = 120
 def module():
-    p = os.path.dirname(os.path.abspath(__file__)) + "/qwen-chat-link"; l = importlib.machinery.SourceFileLoader("chitti", p); m = importlib.util.module_from_spec(importlib.util.spec_from_loader("chitti", l)); l.exec_module(m); return m
+    p = os.path.dirname(os.path.abspath(__file__)) + "/qwen-chat-link"; l = importlib.machinery.SourceFileLoader("juno", p); m = importlib.util.module_from_spec(importlib.util.spec_from_loader("juno", l)); l.exec_module(m); return m
 C = module(); qm = C.qm
 NAMES = [t["function"] for t in C.TOOLS["screen"]]
 RULES = ("Rules for the screen: one step at a time, and read what changed before the next. Use open_app to start or show an app, then shortcuts and typing rather than many clicks. If unsure how, use how_to with the app's name. "

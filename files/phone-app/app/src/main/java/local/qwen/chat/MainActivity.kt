@@ -20,12 +20,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.*
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
@@ -41,12 +39,12 @@ fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 fun JSONArray.strings() = (0 until length()).map { getString(it) }
 
 /** One thing in a conversation, exactly as the laptop describes it. Kind is user, think, text, tool, draft or note. */
-data class Bit(val kind: String, val text: String, val title: String = "", val detail: String = "", val state: String = "", val photo: Boolean = false, val draft: JSONObject? = null, val shot: String = "", val made: Boolean = false, val video: Boolean = false, val files: List<Doc> = emptyList())
+data class Bit(val kind: String, val text: String, val title: String = "", val detail: String = "", val state: String = "", val photo: Boolean = false, val draft: JSONObject? = null, val shot: String = "", val made: Boolean = false, val video: Boolean = false, val files: List<Doc> = emptyList(), val at: Int = -1)
 /** A file: on the laptop when it has a path, on the phone when it has an address. */
 data class Doc(val name: String, val size: Long, val path: String = "", val uri: Uri? = null, val up: String = "")
-fun bit(o: JSONObject) = Bit(o.getString("k"), o.optString("text"), o.optString("title"), o.optString("detail"), o.optString("state"), o.optBoolean("photo"), if (o.getString("k") == "draft") o else null, o.optString("shot"), o.optBoolean("made"), o.optBoolean("video"), o.optJSONArray("files")?.objects()?.map { Doc(it.getString("name"), it.optLong("size"), it.getString("path")) } ?: emptyList())
+fun bit(o: JSONObject) = Bit(o.getString("k"), o.optString("text"), o.optString("title"), o.optString("detail"), o.optString("state"), o.optBoolean("photo"), if (o.getString("k") == "draft") o else null, o.optString("shot"), o.optBoolean("made"), o.optBoolean("video"), o.optJSONArray("files")?.objects()?.map { Doc(it.getString("name"), it.optLong("size"), it.getString("path")) } ?: emptyList(), o.optInt("at", -1))
 data class Ask(val id: String, val title: String, val what: String, val detail: String, val all: Boolean, val yes: String = "Allow", val no: String = "Don't allow", val more: String = "", val mode: String = "")
-data class Llm(val id: String, val name: String, val photos: Boolean)
+data class Llm(val id: String, val name: String, val photos: Boolean, val online: String = "")
 data class Past(val id: String, val title: String, val ts: Long, val folder: String, val path: String, val busy: Boolean)
 data class Listing(val path: String, val show: String, val up: String, val items: List<Pair<String, Boolean>>, val more: Boolean)
 
@@ -87,14 +85,14 @@ class Pane(val m: Model, val code: Boolean) {
         var u = kept[i]?.takeIf { withContext(Dispatchers.IO) { try { r.openInputStream(it)?.close(); true } catch (e: Exception) { false } } }
         if (u == null) {  // the exact file the laptop has, checked before it shows up among your pictures
             val first = one("original", "mode" to mode, "id" to c, "shot" to i, "at" to 0); val ext = first.getString("ext"); val film = ext == "mp4"; saving = "Saving…"
-            val v = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, "qwen-$i.$ext"); put(MediaStore.Images.Media.MIME_TYPE, mime(ext)); put(MediaStore.Images.Media.RELATIVE_PATH, if (film) "Movies/Chitti" else "Pictures/Chitti"); put(MediaStore.Images.Media.IS_PENDING, 1) }
+            val v = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, "qwen-$i.$ext"); put(MediaStore.Images.Media.MIME_TYPE, mime(ext)); put(MediaStore.Images.Media.RELATIVE_PATH, if (film) "Movies/Juno" else "Pictures/Juno"); put(MediaStore.Images.Media.IS_PENDING, 1) }
             u = withContext(Dispatchers.IO) { val n = r.insert(if (film) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v) ?: throw LinkError("It could not be saved.")
                 try { r.openOutputStream(n)!!.use { fetch(c, i, first, it) }; r.update(n, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null); n
                 } catch (e: Throwable) { r.delete(n, null, null); throw e } }
             kept[i] = u
         }
         if (share) app.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = app.contentResolver.getType(u) ?: "image/*"; putExtra(Intent.EXTRA_STREAM, u as Parcelable); clipData = ClipData.newRawUri("", u); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        else Toast.makeText(app, if (app.contentResolver.getType(u)?.startsWith("video") == true) "Saved in Movies/Chitti" else "Saved in Pictures/Chitti", Toast.LENGTH_SHORT).show() }
+        else Toast.makeText(app, if (app.contentResolver.getType(u)?.startsWith("video") == true) "Saved in Movies/Juno" else "Saved in Pictures/Juno", Toast.LENGTH_SHORT).show() }
     fun history() { listing?.cancel(); listing = m.viewModelScope.launch { try { val r = one("history", "mode" to mode, "text" to search.trim()); pastNote = ""
         past = r.getJSONArray("items").objects().map { Past(it.getString("id"), it.getString("title"), it.getLong("ts"), it.getString("folder"), it.getString("path"), it.getBoolean("busy")) } } catch (e: Throwable) { pastNote = fail(e) } } }
     /** An empty screen for a new conversation. */
@@ -150,6 +148,10 @@ class Pane(val m: Model, val code: Boolean) {
     private suspend fun upload(): JSONObject = m.upload(original ?: throw LinkError("Add the photo again."), up, "the photo") { progress = it }.put("ext", ext)
     fun retry() { if (sending || working) return; sending = true; canRetry = false; trouble = ""; m.voice.hush(); Working.start(app); m.viewModelScope.launch { delay(20_000); if (!working && !sending) m.rest() }
         run({ sending = false }) { try { one("retry", "mode" to mode, "id" to id) } catch (e: Throwable) { canRetry = true; throw e } } }
+    /** Sends an earlier message again, changed or as it was. What came after it goes. */
+    fun edit(b: Bit?, t: String?) { if (sending || working) return; sending = true; trouble = ""; m.voice.hush(); Working.start(app); m.viewModelScope.launch { delay(20_000); if (!working && !sending) m.rest() }
+        run({ sending = false }) { one("edit", *listOfNotNull("mode" to mode, "id" to id, b?.let { "at" to it.at }, t?.let { "text" to it }).toTypedArray()) } }
+    fun rename(p: Past, t: String) = run({ history() }) { one("rename", "mode" to mode, "id" to p.id, "title" to t) }
     fun stop() = run { one("stop", "mode" to mode, "id" to id) }
     fun decide(a: Ask, d: String) { if (deciding) return; deciding = true; run({ deciding = false }) { one("decide", "ask" to a.id, "decision" to d); if (d != "reject" && a.mode.isNotEmpty()) shape = if (d == "full") "video-full" else a.mode } }
     fun answer(f: JSONObject, a: JSONObject?) { if (deciding) return; deciding = true; run({ deciding = false }) { one("answer", "form" to f.getString("id"), "answer" to a) } }
@@ -157,7 +159,7 @@ class Pane(val m: Model, val code: Boolean) {
     /** Changes a choice for this conversation, or for new ones when none is open. */
     fun choose(k: String, v: Any) {
         if (id == null) when (k) {
-            "model" -> { model = v as String; set.edit().putString("model", v).apply() }; "deep" -> { deep = v as Boolean; set.edit().putBoolean("deep", v).apply() }
+            "model" -> { model = v as String; if (m.models.find { it.id == v }?.online.isNullOrEmpty()) set.edit().putString("model", v).apply() }; "deep" -> { deep = v as Boolean; set.edit().putBoolean("deep", v).apply() }
             "tools" -> { @Suppress("UNCHECKED_CAST") (v as Set<String>).let { tools = it; set.edit().putStringSet("tools", it).apply() } }
             "ask" -> askFirst = v as Boolean; "agent" -> plan = v == "plan"; "folder" -> { folder = v as String; set.edit().putString("folder", v).apply() }
         } else run { one("set", "mode" to mode, "id" to id, k to if (v is Set<*>) JSONArray(v.toList()) else v) }
@@ -180,6 +182,7 @@ class Model(val app: Application) : AndroidViewModel(app) {
     var files by mutableStateOf<Listing?>(null); var filesOpen by mutableStateOf(false); var hidden by mutableStateOf(false); var file by mutableStateOf<JSONObject?>(null); var filesNote by mutableStateOf("")
     private var looking: Job? = null; var visible = false; var menu by mutableStateOf(false); var pictures by mutableStateOf(false)
     fun show(t: Int) { if (t != tab) { tab = t; set.edit().putInt("tab", t).apply(); if (t < 2 && paired && now.past.isEmpty()) now.history() } }
+    val slide = androidx.compose.animation.core.Animatable(if (tab == 1) 1f else 0f)
     fun rest() { if (!chat.working && !code.working && moving.isEmpty()) Working.stop(app) }
 
     fun fail(e: Throwable): String {
@@ -191,7 +194,7 @@ class Model(val app: Application) : AndroidViewModel(app) {
 
     fun pair(c: String) = viewModelScope.launch { busy = true; note = ""; try { link.pair(c, Build.MODEL); paired = true; locked = false; chat.forget(); code.forget(); hello() } catch (e: Throwable) { note = fail(e) } finally { busy = false } }
     fun unpair() { link.forget(); paired = false; chat.forget(); code.forget() }
-    var sharing by mutableStateOf(false); var online by mutableIntStateOf(0)  // counts up whenever the laptop is reached again: pictures that failed then load by themselves
+    var sharing by mutableStateOf(false); var edits by mutableStateOf(false); var online by mutableIntStateOf(0)  // counts up whenever the laptop is reached again: pictures that failed then load by themselves
     var moving by mutableStateOf("")  // a file on its way, for the screens to show
     val incoming = mutableStateListOf<Doc>(); var incomingText by mutableStateOf("")  // shared from another app, waiting for the user to say where to
     fun doc(u: Uri): Doc { var n = ""; var z = 0L; try { app.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst()) { n = it.getString(0) ?: ""; z = if (it.isNull(1)) 0 else it.getLong(1) } } } catch (e: Exception) { }
@@ -210,11 +213,11 @@ class Model(val app: Application) : AndroidViewModel(app) {
     fun give(d: List<Doc>, folder: String?, done: () -> Unit) { if (moving.isNotEmpty()) return; val nonce = UUID.randomUUID().toString(); moving = "Sending…"; filesNote = ""; Working.start(app)
         viewModelScope.launch { try { val l = JSONArray(d.map { x -> upload(x.uri!!, x.up, x.name) { moving = it }.put("name", x.name) }); val r = one("receive", "files" to l, "folder" to folder, "nonce" to nonce)
             Toast.makeText(app, "On your laptop, in " + r.getString("folder"), Toast.LENGTH_LONG).show(); done(); files?.let { look(it.path) } } catch (e: Throwable) { filesNote = fail(e) } finally { moving = ""; rest() } } }
-    /** Gets a file from the laptop into Downloads/Chitti, exactly as it is there, and then opens or shares it if asked. */
+    /** Gets a file from the laptop into Downloads/Juno, exactly as it is there, and then opens or shares it if asked. */
     fun get(path: String, then: String, wrong: (String) -> Unit) { if (moving.isNotEmpty()) return; moving = "Getting the file…"; Working.start(app)
         viewModelScope.launch { val r = app.contentResolver; try {
             var x = one("fetch", "path" to path, "at" to 0); val first = x; val size = x.getLong("size"); val name = x.getString("name"); val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
-            val v = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, type); put(MediaStore.Downloads.RELATIVE_PATH, "Download/Chitti"); put(MediaStore.Downloads.IS_PENDING, 1) }
+            val v = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, type); put(MediaStore.Downloads.RELATIVE_PATH, "Download/Juno"); put(MediaStore.Downloads.IS_PENDING, 1) }
             val u = withContext(Dispatchers.IO) { val n = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw LinkError("The file could not be saved.")
                 try { val sum = MessageDigest.getInstance("SHA-256"); var got = 0L; r.openOutputStream(n)!!.use { o -> while (true) {
                         val b = Base64.decode(x.getString("data"), Base64.DEFAULT); o.write(b); sum.update(b); got += b.size; if (size > 0) moving = "Getting $name, ${got * 100 / size}%"; if (got >= size || b.isEmpty()) break
@@ -223,14 +226,14 @@ class Model(val app: Application) : AndroidViewModel(app) {
                     if (got != size || sum.digest().hex() != first.getString("sha")) throw LinkError("The file did not arrive in one piece. Try again."); r.update(n, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null); n
                 } catch (e: Throwable) { r.delete(n, null, null); throw e } }
             val go = when (then) { "open" -> Intent(Intent.ACTION_VIEW).setDataAndType(u, type); "share" -> Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, u as Parcelable); else -> null }
-            if (go == null) Toast.makeText(app, "Saved in Download/Chitti", Toast.LENGTH_SHORT).show() else { go.clipData = ClipData.newRawUri("", u); go.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                try { app.startActivity(Intent.createChooser(go, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: ActivityNotFoundException) { Toast.makeText(app, "Saved in Download/Chitti. No app here opens it.", Toast.LENGTH_LONG).show() } }
+            if (go == null) Toast.makeText(app, "Saved in Download/Juno", Toast.LENGTH_SHORT).show() else { go.clipData = ClipData.newRawUri("", u); go.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                try { app.startActivity(Intent.createChooser(go, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: ActivityNotFoundException) { Toast.makeText(app, "Saved in Download/Juno. No app here opens it.", Toast.LENGTH_LONG).show() } }
         } catch (e: Throwable) { wrong(fail(e)) } finally { moving = ""; rest() } } }
     fun hello() = viewModelScope.launch {
         try {
-            val r = one("status"); models = r.getJSONArray("models").objects().map { Llm(it.getString("id"), it.getString("name"), it.getBoolean("photos")) }
+            val r = one("status"); models = r.getJSONArray("models").objects().map { Llm(it.getString("id"), it.getString("name"), it.getBoolean("photos"), it.optString("online")) }
             for (x in listOf(chat, code)) if (x.id == null && models.none { it.id == x.model }) x.model = models.firstOrNull()?.id ?: ""
-            pictures = r.optBoolean("pictures"); sharing = r.optBoolean("sharing"); home = r.getString("home"); if (code.folder.isEmpty()) code.folder = home; set.edit().putString("home", home).apply()
+            pictures = r.optBoolean("pictures"); sharing = r.optBoolean("sharing"); edits = r.optBoolean("edits"); home = r.getString("home"); if (code.folder.isEmpty()) code.folder = home; set.edit().putString("home", home).apply()
             laptop = when (r.getString("qwen")) { "on" -> "The model is loaded and ready."; "asleep" -> "The model is asleep. It loads when you ask something."; else -> "The model's service is not running." } + if (r.getBoolean("opencode")) "\nOpenCode is running." else "\nOpenCode is not running. It starts when you use Code mode."
         } catch (e: Throwable) { laptop = fail(e) }
     }
@@ -239,6 +242,9 @@ class Model(val app: Application) : AndroidViewModel(app) {
     var guide by mutableStateOf(listOf<JSONObject>()); var guideApp by mutableStateOf<JSONObject?>(null); var guideText by mutableStateOf<List<JSONObject>?>(null)
     fun guide(a: JSONObject? = null) { learnedNote = ""; guideApp = a; guideText = null; viewModelScope.launch { try { val r = one("guide", "app" to a?.getString("app")); if (a == null) guide = r.getJSONArray("apps").objects() else if (guideApp == a) guideText = r.getJSONArray("sections").objects() } catch (e: Throwable) { learnedNote = fail(e) } } }
     fun forget(what: String, item: String) { learnedNote = ""; viewModelScope.launch { try { one("unlearn", "what" to what, "item" to item); learned = one("learned", "id" to chat.id) } catch (e: Throwable) { learnedNote = fail(e) } } }
+    var keysOpen by mutableStateOf(false); var keys by mutableStateOf<JSONObject?>(null); var keyNote by mutableStateOf(""); var keyBusy by mutableStateOf(false); var keyPick by mutableStateOf<JSONObject?>(null)
+    /** Your own API keys. The laptop keeps them in its keyring; this phone never gets one back. */
+    fun key(op: String?, vararg q: Pair<String, Any?>, done: (JSONObject) -> Unit = {}) { if (keyBusy) return; keyBusy = true; keyNote = ""; viewModelScope.launch { try { if (op != null) { val r = one(op, *q); done(r) }; keys = one("keys"); hello() } catch (e: Throwable) { keyNote = fail(e) } finally { keyBusy = false } } }
     fun look(path: String) { looking?.cancel(); filesNote = ""; looking = viewModelScope.launch { try { val r = one("files", "path" to path, "hidden" to hidden)
         files = Listing(r.getString("path"), r.getString("show"), r.getString("up"), r.getJSONArray("items").objects().map { it.getString("name") to it.getBoolean("dir") }, r.getBoolean("more")) } catch (e: Throwable) { filesNote = fail(e) } } }
     fun show(path: String) { looking?.cancel(); filesNote = ""; looking = viewModelScope.launch { try { file = one("file", "path" to path) } catch (e: Throwable) { val w = fail(e); if ("text file" in w && sharing) get(path, "open") { filesNote = it } else filesNote = w } } }  // not text: it opens in an app of the phone
@@ -257,9 +263,8 @@ class MainActivity : ComponentActivity() {
         if (b == null) take(intent); enableEdgeToEdge(); if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net)
         setContent {
-            val dark = isSystemInDarkTheme(); val c = LocalContext.current
-            MaterialTheme(if (Build.VERSION.SDK_INT >= 31) (if (dark) dynamicDarkColorScheme(c) else dynamicLightColorScheme(c)) else if (dark) darkColorScheme() else lightColorScheme()) {
-                Surface(Modifier.fillMaxSize()) { when { m.locked && (m.paired || mail.paired) -> Locked(::unlock); mail.open != null && m.tab == 2 -> local.qwen.mail.Reader(mail); m.file != null -> FileView(m); m.filesOpen -> Files(m); m.learnedOpen -> Learned(m); else -> Main(m, mail) }; if (!m.locked && m.paired) Incoming(m) }
+            Juno {
+                Surface(Modifier.fillMaxSize()) { when { m.locked && (m.paired || mail.paired) -> Locked(::unlock); mail.open != null && m.tab == 2 -> local.qwen.mail.Reader(mail); m.file != null -> FileView(m); m.filesOpen -> Files(m); m.learnedOpen -> Learned(m); m.keysOpen -> Settings(m); else -> Main(m, mail) }; if (!m.locked && m.paired) Incoming(m) }
             }
         }
     }
@@ -276,7 +281,7 @@ class MainActivity : ComponentActivity() {
         if (asking) return
         val done = { m.locked = false; if (m.paired) { if (m.models.isEmpty()) m.hello(); m.now.history() } }
         if (!getSystemService(KeyguardManager::class.java).isDeviceSecure) { done(); return }
-        asking = true; val p = BiometricPrompt.Builder(this).setTitle("Unlock Chitti")
+        asking = true; val p = BiometricPrompt.Builder(this).setTitle("Unlock Juno")
         if (Build.VERSION.SDK_INT >= 30) p.setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL) else @Suppress("DEPRECATION") p.setDeviceCredentialAllowed(true)
         p.build().authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) { asking = false; done() }

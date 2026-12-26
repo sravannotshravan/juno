@@ -10,7 +10,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <queries><intent><action android:name="android.speech.RecognitionService" /></intent><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>
     <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <application android:label="Chitti" android:icon="@mipmap/ic_launcher" android:theme="@style/App"
+    <application android:label="Juno" android:icon="@mipmap/ic_launcher" android:theme="@style/App"
         android:allowBackup="false" android:dataExtractionRules="@xml/no_backup" android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="false" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" />
         <!-- the name the old Qwen Mail app started with, so that its home screen icon keeps working -->
@@ -21,7 +21,7 @@
             </intent-filter>
         </activity-alias>
         <!-- lets other apps share files and text with this one -->
-        <activity-alias android:name=".Share" android:targetActivity=".MainActivity" android:exported="true" android:label="Chitti">
+        <activity-alias android:name=".Share" android:targetActivity=".MainActivity" android:exported="true" android:label="Juno">
             <intent-filter><action android:name="android.intent.action.SEND" /><action android:name="android.intent.action.SEND_MULTIPLE" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="*/*" /></intent-filter>
         </activity-alias>
         <service android:name=".Working" android:exported="false" android:foregroundServiceType="dataSync" />

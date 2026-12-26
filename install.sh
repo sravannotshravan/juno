@@ -20,6 +20,14 @@ files() {
   for x in "$F"/systemd/*; do put "$x" "$HOME/.config/systemd/user/$(basename "$x")" 644; done
   for x in "$F"/applications/*; do put "$x" "$HOME/.local/share/applications/$(basename "$x")" 644; done
   for x in "$F"/strata-ondemand/*; do put "$x" "$HOME/.local/share/strata-ondemand/$(basename "$x")" 644; done
+  for x in "$F"/juno/*; do put "$x" "$HOME/.local/share/juno/$(basename "$x")" 644; done
+  for x in "$F"/gnome-shell/juno@local.qwen/*; do put "$x" "$HOME/.local/share/gnome-shell/extensions/juno@local.qwen/$(basename "$x")" 644; done
+  # the name at the pointer: GNOME loads it after you log out and in once
+  python3 -I - <<'P'
+from gi.repository import Gio
+s = Gio.Settings.new("org.gnome.shell"); l = s.get_strv("enabled-extensions")
+if "juno@local.qwen" not in l: s.set_strv("enabled-extensions", l + ["juno@local.qwen"]); Gio.Settings.sync()
+P
   put "$F/ai-memory/clean-run.sh" "$HOME/.local/share/ai-memory/clean-run.sh" 755; put "$F/ai-memory/memory_mcp.py" "$HOME/.local/share/ai-memory/memory_mcp.py" 644
   for x in "$F"/qwen-chat-guide/guides/*; do put "$x" "$HOME/.local/share/qwen-chat-guide/guides/$(basename "$x")" 644; done
   for x in "$F"/qwen-self/guides/*; do put "$x" "$HOME/.local/share/qwen-self/guides/$(basename "$x")" 644; done
@@ -50,6 +58,8 @@ check() {
   say "llama.cpp" "test -x ~/.local/share/llama/current/llama-server"
   for m in Nemotron-3.5-Bolt-E4B-Q4_K_M gemma-4-E2B_q4_0-it gemma-4-E4B_q4_0-it gemma-4-26B_q4_0-it Qwen3VL-2B-Instruct-Q4_K_M; do say "model $m" "test -f ~/.local/share/llama/models/$m.gguf"; done
   say "self-knowledge" "~/.local/bin/qwen-self ask setup | grep -q ."
+  say "Juno on the laptop" "test -x ~/.local/bin/juno && curl -s -o /dev/null http://127.0.0.1:8791/juno"
+  say "Juno at the pointer (log out and in once)" "gnome-extensions info juno@local.qwen | grep -q ACTIVE"
   say "phone link library" "test -d ~/.local/share/qwen-mail-link/lib/iroh"
   for s in strata-ondemand qwen-mail-link qwen-chat-link; do say "service $s" "systemctl --user is-active $s"; done
   say "OpenSky" "test -x ~/.local/opt/opensky/opensky && test -e /etc/apparmor.d/opensky"

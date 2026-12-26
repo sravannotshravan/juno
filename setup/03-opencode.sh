@@ -1,6 +1,6 @@
 #!/bin/bash
 # OpenCode 2.6.7: the command line version, and the desktop app (sudo).
-. "$(dirname "$0")/lib.sh"; C=$HOME/.cache/chitti-setup; U=https://github.com/anomalyco/opencode/releases/download/v2.6.7
+. "$(dirname "$0")/lib.sh"; C=$HOME/.cache/juno-setup; U=https://github.com/anomalyco/opencode/releases/download/v2.6.7
 if [ -x ~/.local/bin/opencode ]; then echo "already there: opencode $(opencode --version 2>/dev/null | head -1)"; else
   fetch $U/opencode-linux-x64.tar.gz 528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217 "$C/opencode-linux-x64.tar.gz"
   T=$(mktemp -d); tar xzf "$C/opencode-linux-x64.tar.gz" -C "$T"; install -D -m 755 "$(find "$T" -name opencode -type f | head -1)" ~/.local/bin/opencode; rm -r "$T"; fi

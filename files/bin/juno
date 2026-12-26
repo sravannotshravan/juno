@@ -1,0 +1,29 @@
+#!/usr/bin/python3 -I
+"""Opens Juno on this laptop: the same chats, tasks, memories and settings as on the phone, in a window of its own.
+
+The window is a browser window without the browser around it, with a profile of its own. It talks to qwen-chat-link on 127.0.0.1.
+"""
+import json, os, secrets, socket, subprocess, sys, time
+HOME = os.path.expanduser("~"); CONF = os.environ.get("QWEN_CHAT_DIR") or HOME + "/.config/qwen-chat"; PORT = int(os.environ.get("JUNO_PORT") or 8791); DATA = HOME + "/.local/share/juno-window"
+BROWSERS = ("/usr/bin/microsoft-edge", "/usr/bin/google-chrome", "/usr/bin/chromium")
+def tell(t): subprocess.run(["/usr/bin/notify-send", "-a", "Juno", "-i", "juno", "Juno", t])
+def up():
+    with socket.socket() as s: s.settimeout(1); return s.connect_ex(("127.0.0.1", PORT)) == 0
+def ticket():
+    """Lets this one window in. The key itself never shows up in a list of programs."""
+    t = secrets.token_urlsafe(24); os.makedirs(CONF, mode=0o700, exist_ok=True); f = CONF + "/desk-ticket.json"
+    with open(os.open(f + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as o: json.dump({"t": t, "until": time.time() + 60}, o)
+    os.replace(f + ".tmp", f); return f"http://127.0.0.1:{PORT}/juno?t={t}"
+def main():
+    if not up():
+        subprocess.run(["systemctl", "--user", "enable", "--now", "qwen-chat-link.service"], capture_output=True)
+        for _ in range(60):
+            if up(): break
+            time.sleep(.25)
+        else: tell("Its service did not start. Look at: journalctl --user -u qwen-chat-link"); return 1
+    if "--address" in sys.argv: print(ticket()); return 0
+    b = next((b for b in BROWSERS if os.path.exists(b)), None)
+    if not b: tell("It needs Edge, Chrome or Chromium for its window."); return 1
+    os.makedirs(DATA, mode=0o700, exist_ok=True)
+    os.execv(b, [b, f"--app={ticket()}", f"--user-data-dir={DATA}", "--no-first-run", "--no-default-browser-check", "--disable-background-mode", "--disable-sync", "--disable-extensions", "--password-store=basic", "--disable-features=msEdgeStartupBoost,Translate", "--window-size=1180,820"])
+sys.exit(main())

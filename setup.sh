@@ -12,7 +12,7 @@ STEPS=("01|setup/01-system.sh|NVIDIA driver and Ubuntu packages (sudo)|nvidia-sm
 "06|setup/06-more-models.sh|Gemma, Nemotron and small models, 36 GB (optional)|test -f ~/.local/share/llama/models/gemma-4-E2B_q4_0-it.gguf"
 "07|setup/07-opensky.sh|OpenSky with voice (optional, sudo)|test -x ~/.local/opt/opensky/opensky && test -e /etc/apparmor.d/opensky"
 "08|setup/08-jan-zed.sh|Jan and Zed (optional)|grep -q 127.0.0.1:8090 ~/.config/zed/settings.json"
-"09|setup/09-phone-app.sh|Build the phone app, Chitti|ls Chitti-*.apk"
+"09|setup/09-phone-app.sh|Build the phone app, Juno|ls Juno-*.apk"
 "10|setup/10-extras.sh|Clock for dual boot, ASUS controls (optional, sudo)|false")
 row() { IFS='|' read -r n f t c <<< "$1"; if eval "$c" >/dev/null 2>&1; then s=done; else s=""; fi; }
 case "${1:-}" in
