@@ -5,6 +5,7 @@
 #   ./install.sh models     image and video models, 42 GB, checked after download
 #   ./install.sh language   Nemotron Bolt, Gemma 4 E2B, E4B and 26B, Qwen3-VL 2B, and llama.cpp, 36 GB, checked after download
 #   ./install.sh voice      speech to text for OpenSky, on the processor, 190 MB
+#   ./install.sh opensky    OpenSky: use the laptop by voice or text, 125 MB, with two shortcuts
 #   ./install.sh services   switch the services on
 #   ./install.sh check      say what is there and what is missing
 set -euo pipefail
@@ -51,6 +52,7 @@ check() {
   say "self-knowledge" "~/.local/bin/qwen-self ask setup | grep -q ."
   say "phone link library" "test -d ~/.local/share/qwen-mail-link/lib/iroh"
   for s in strata-ondemand qwen-mail-link qwen-chat-link; do say "service $s" "systemctl --user is-active $s"; done
+  say "OpenSky" "test -x ~/.local/opt/opensky/opensky && test -e /etc/apparmor.d/opensky"
   say "speech to text for OpenSky" "test -x ~/.local/share/whisper/whisper-server && systemctl --user is-active opensky-voice.socket"
   say "model service answers" "curl -sf -m 5 http://127.0.0.1:8090/v1/models"; }
-case "${1:-}" in files|comfyui|services|check) "$1" ;; models) python3 "$F/get-models.py" ;; language) "$F/get-all-models.sh" ;; voice) "$F/get-whisper.sh"; systemctl --user daemon-reload; systemctl --user enable --now opensky-voice.socket ;; *) sed -n '2,9p' "$0" | cut -c3- ;; esac
+case "${1:-}" in files|comfyui|services|check) "$1" ;; models) python3 "$F/get-models.py" ;; language) "$F/get-all-models.sh" ;; opensky) "$F/get-opensky.sh" && "$F/opensky/shortcuts.sh" ;; voice) "$F/get-whisper.sh"; systemctl --user daemon-reload; systemctl --user enable --now opensky-voice.socket ;; *) sed -n '2,10p' "$0" | cut -c3- ;; esac
