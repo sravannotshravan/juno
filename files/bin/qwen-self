@@ -197,6 +197,7 @@ def put(path, data):
     with open(path + ".new", "wb") as f: f.write(data)
     os.chmod(path + ".new", mode); os.replace(path + ".new", path)
 def restart(rels):
+    if any(r.startswith("icons/") for r in rels): sh("gtk-update-icon-cache", "-q", "-f", "-t", HOME + "/.local/share/icons/hicolor")  # else GNOME doesn't find a new icon
     if any(r.startswith("systemd/") for r in rels): sh("systemctl", "--user", "daemon-reload")
     need = {s for s in SERVICES if any(r == f"systemd/{s}.service" for r in rels)}
     if any(r.startswith("strata-ondemand/ondemand") for r in rels): need.add("strata-ondemand")
