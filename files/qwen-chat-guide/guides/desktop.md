@@ -24,7 +24,7 @@ Traps: do not use alt+tab, it only goes to the last used window; the top bar is 
 - "ok" means that a click was made, not that it had the right effect. Look for the change before you go on.
 - A button that every row has: name the row, such as: the Add button in the row Blinding Lights. One name is enough; an album or artist name in the same sentence can lead to the wrong place.
 - Not found twice: do not reword it a third time. Use screen_zoom to read what is really there, use a shortcut or the right-click menu, or how_to.
-- After moving a window to the other screen, call screen_look with that screen's number before the next click.
+- To put an app on a certain screen: open_app, then screen_move_window with its name, such as laptop, other or the monitor's maker. The next picture shows that screen.
 - Never answer that something is done from memory. Read the final state from the screen.
 
 ## Parts of the screen

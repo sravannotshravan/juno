@@ -118,6 +118,10 @@ Chat doesn't stop after 60 steps any more. Every 60 steps, or when the conversat
 ~ see memories lessons tools guide shortcuts what has it learned delete memory lesson
 Menu > Learned: memories, lessons (both can be deleted), the guide with each app's shortcuts, and the tools with on or off for the open chat.
 
+## Which screen is which
+~ two screens monitors laptop screen acer external built-in other screen vendor name move window second display wrong screen
+Names, maker, size, place and which one is built in come live from Ubuntu (named and monitors in qwen-chat-screen), so they stay right when a screen is unplugged, swapped or moved in the settings. With every picture the model is told which screen it shows and what the others are. screen_look and screen_move_window take a number or a name: laptop, built-in, the maker, monitor, other, left, right, main. After a window is moved, also with super+shift+arrow, the next picture and the next click are on the screen it went to. OpenSky sees only the one screen picked in GNOME's Share window.
+
 ## Shortcuts instead of clicks
 ~ shortcut click search bar ctrl+l spotify tabs ctrl+tab
 When the model clicks something that has a sure shortcut, such as Spotify's search or a browser's address bar, next tab or back button, qwen-chat-link presses the shortcut instead (KEYS_FOR). screen_type has into: it clicks the field, empties it and types. The aim keeps the whole row in view (locate).

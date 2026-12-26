@@ -31,6 +31,7 @@ Check everything with `./install.sh check`.
 | Chat, code, mail from the phone | Open Chitti. The menu at the bottom left switches between the parts. |
 | Make or change a picture or video | Just ask. It asks before it switches to image mode. |
 | Use the laptop by voice | **Super + Alt + O**, and talk. **Super + Alt + Esc** stops it. |
+| Put an app on a certain screen | Say which: “on the laptop screen”, “on the Acer”, “on my other screen”. It knows them by maker and by which one is built in. |
 | Switch the model | Tap its name in the app. All tools and memories stay the same. |
 | See what it has learned | Menu, then **Learned**: memories, lessons, shortcuts and tools. Delete what is wrong. |
 | Go on with a task that got stuck | **Continue**, or tell it what to do. |
