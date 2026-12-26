@@ -112,7 +112,9 @@ def place(model, picture, what):
     im = Image.open(io.BytesIO(base64.b64decode(picture.split(",", 1)[1]))).convert("RGB"); W, H = im.size; w, h = W * .4, H * .4
     x, y = (v[0] + v[2]) / 2000 * W, (v[1] + v[3]) / 2000 * H; l, t = min(max(x - w / 2, 0), W - w), min(max(y - h / 2, 0), H - h)
     out = io.BytesIO(); im.crop((round(l), round(t), round(l + w), round(t + h))).resize((1280, round(1280 * h / w))).save(out, "JPEG", quality=92)
-    if c := ask_place(model, "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode(), what): x, y = l + (c[0] + c[2]) / 2000 * w, t + (c[1] + c[3]) / 2000 * h
+    if c := ask_place(model, "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode(), what):
+        a, b = l + (c[0] + c[2]) / 2000 * w, t + (c[1] + c[3]) / 2000 * h  # it may only sharpen the first look: from close up, the name of a row can be out of sight
+        if abs(a - x) <= max((v[2] - v[0]) / 1000 * W, W * .01) and abs(b - y) <= max((v[3] - v[1]) / 1000 * H * .75, H * .01): x, y = a, b
     return round(x / W * 1000, 1), round(y / H * 1000, 1)
 
 def aim(model, body, data):

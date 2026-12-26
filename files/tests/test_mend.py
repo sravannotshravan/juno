@@ -14,6 +14,12 @@ assert m.mended("{}", b"junk") == b"junk"
 full = json.dumps({"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "pic"}}]}], "tools": [{"function": {"name": "desktop", "parameters": {"properties": {"steps": {"type": "array", "items": {"properties": {}}}}}}}]}).encode()
 s = json.loads(m.steady(full)); assert s["temperature"] == 0.1 and "target" in s["tools"][0]["function"]["parameters"]["properties"]["steps"]["items"]["properties"]
 for b in (b'{"tools": [], "x": "desktop"}', b'{"messages": []}', b'"desktop" junk'): assert m.steady(b) == b
+import base64, io
+from PIL import Image
+o = io.BytesIO(); Image.new("RGB", (1000, 1000)).save(o, "PNG"); pic = "data:image/png;base64," + base64.b64encode(o.getvalue()).decode()
+def looks(*boxes): it = iter(boxes); m.ask_place = lambda *a: next(it); return m.place("m", pic, "x")
+assert looks([480, 480, 520, 520], [480, 480, 550, 550]) == (506.0, 506.0) and looks([480, 480, 520, 520], [450, 200, 550, 300]) == (500.0, 500.0)
+assert looks([480, 480, 520, 520], None) == (500.0, 500.0) and looks(None) is None
 def aimed(steps, found):
     m.place, m.log = (lambda *a: found) if not isinstance(found, Exception) else (lambda *a: (_ for _ in ()).throw(found)), lambda *a: None
     d = json.dumps({"choices": [{"message": {"tool_calls": [{"function": {"name": "desktop", "arguments": json.dumps({"steps": steps})}}]}}]}).encode()
