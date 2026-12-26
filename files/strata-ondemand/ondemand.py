@@ -21,7 +21,7 @@ LLAMA, UNIT = os.path.expanduser("~/.local/share/llama/current/llama-server"), "
 MODELS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models.json")
 SKIP = {"connection", "keep-alive", "transfer-encoding", "content-length", "host", "te", "trailer", "upgrade", "proxy-authorization", "accept-encoding"}
 cv = threading.Condition()
-active, images, owned, last_use, line = 0, 0, None, time.monotonic(), []  # answers and pictures being made, and who waits, in order
+used, active, images, owned, last_use, line = False, 0, 0, None, time.monotonic(), []  # answers and pictures being made, and who waits, in order
 
 class Refused(Exception):
     def __init__(self, code, msg): super().__init__(msg); self.code = code
@@ -188,6 +188,29 @@ def idle_watch():
                 try: unload()
                 except Refused as e: log(e)
 
+CALM = 600  # seconds the laptop stays awake after the last prompt: a coding task may run commands between two prompts
+def battery_low():
+    """On battery with 10% or less: then sleeping is better than running empty."""
+    def read(p):
+        try:
+            with open(p) as f: return f.read().strip()
+        except OSError: return ""
+    d = "/sys/class/power_supply/"; n = os.listdir(d) if os.path.isdir(d) else []
+    return any(read(d + x + "/type") == "Battery" and read(d + x + "/scope") != "Device" and read(d + x + "/status") == "Discharging" and int(read(d + x + "/capacity") or 100) <= 10 for x in n)
+def working():
+    return bool(active or images or line or used and time.monotonic() - last_use < CALM)
+def keep_awake():
+    """Holds off automatic sleep while a prompt is waiting or being worked on. Closing the lid still puts the laptop to sleep."""
+    global used
+    hold = None
+    while True:
+        with cv: used = used or bool(active or images or line); want = working()
+        want = want and not battery_low()
+        if hold and hold.poll() is not None: hold = None
+        if want and not hold: hold = subprocess.Popen(["systemd-inhibit", "--what=sleep:idle", "--mode=block", "--who=AI models", "--why=A model is working", "sleep", "infinity"], stdin=subprocess.DEVNULL); log("staying awake")
+        elif hold and not want: hold.terminate(); hold.wait(10); hold = None; log("may sleep again")
+        time.sleep(2)
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
@@ -256,7 +279,7 @@ class H(BaseHTTPRequestHandler):
             release()
 
 if __name__ == "__main__":
-    threading.Thread(target=idle_watch, daemon=True).start()
+    threading.Thread(target=idle_watch, daemon=True).start(); threading.Thread(target=keep_awake, daemon=True).start()
     ThreadingHTTPServer.daemon_threads = True
     log(f"listening on 127.0.0.1:{PORT}, idle unload after {IDLE / 60:g} min")
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

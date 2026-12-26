@@ -17,6 +17,10 @@ Phone app -> encrypted link (iroh) -> qwen-chat-link on the laptop -> the lock a
 Every prompt, whether text, picture or video, waits in one line. The first in line starts when the prompt before it has finished and the model before it is confirmed gone: port closed, process ended, graphics memory freed. If that can't be confirmed, the prompt is refused. An unused language model is unloaded after 15 minutes. Source: ~/.local/share/strata-ondemand/ondemand.py. GET /state shows the line.
 Not covered: models loaded in the Strata app, with strata launch, or Jan's own models.
 
+## Staying awake while a model works
+~ sleep suspend standby awake inhibit battery lid close idle power
+While a prompt waits or runs, and for 10 minutes after the last one, the lock keeps the laptop from going to sleep by itself. It lets go when the battery is at 10% or less. Closing the lid still puts the laptop to sleep, and choosing Suspend may ask first. Without a model at work the normal settings count: on battery it sleeps after 15 minutes, plugged in it stays on. The screen may still turn off; that does not stop the work. To see it: systemd-inhibit --list.
+
 ## Choose or switch the model
 ~ change model pick select another which model use gemma nemotron nemochonk qwen
 On the phone: tap the model's name at the bottom, then pick one. In OpenCode: the model picker. The first message then loads it; the one before is unloaded first. Every model has the same tools for the setup, pictures, files and search. LIVE FACTS list the models there are.
