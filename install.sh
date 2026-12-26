@@ -4,7 +4,7 @@
 #   ./install.sh comfyui    ComfyUI v0.49.0 with PyTorch, the helper and the workflows
 #   ./install.sh models     image and video models, 42 GB, checked after download
 #   ./install.sh language   Nemotron Bolt, Gemma 4 E2B, E4B and 26B, Qwen3-VL 2B, and llama.cpp, 36 GB, checked after download
-#   ./install.sh voice      speech to text for OpenSky, on the processor, 148 MB
+#   ./install.sh voice      speech to text for OpenSky, on the processor, 190 MB
 #   ./install.sh services   switch the services on
 #   ./install.sh check      say what is there and what is missing
 set -euo pipefail

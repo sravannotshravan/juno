@@ -1,7 +1,7 @@
 #!/bin/bash
-# Speech to text for OpenSky: builds whisper.cpp 1.9.6 for the processor and fetches the base model, 148 MB, checked. Can be run again.
+# Speech to text for OpenSky: builds whisper.cpp 1.9.6 for the processor and fetches the small model, 190 MB, checked. Can be run again.
 set -euo pipefail
-W=$HOME/.local/share/whisper; V=v1.9.6; M=ggml-base.bin; H=60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
+W=$HOME/.local/share/whisper; V=v1.9.6; M=ggml-small-q5_1.bin; H=ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb
 mkdir -p "$W"
 if [ ! -x "$W/whisper-server" ]; then
   B=$(mktemp -d); trap 'rm -rf "$B"' EXIT

@@ -3,5 +3,5 @@ Description=Whisper on the processor: speech to text on this laptop only
 StopWhenUnneeded=yes
 
 [Service]
-ExecStart=%h/.local/share/whisper/whisper-server --host 127.0.0.1 --port 8179 --no-gpu --threads 8 --suppress-nst --model %h/.local/share/whisper/ggml-base.bin
+ExecStart=%h/.local/share/whisper/whisper-server --host 127.0.0.1 --port 8179 --no-gpu --threads 12 --suppress-nst --model %h/.local/share/whisper/ggml-small-q5_1.bin
 ExecStartPost=/usr/bin/curl -s -o /dev/null --retry 100 --retry-delay 0 --retry-max-time 20 --retry-connrefused http://127.0.0.1:8179/health
