@@ -6,7 +6,7 @@ It also holds the lock on the graphics card. Every prompt, for a language model 
 waits in one line. Its turn starts when what runs before it has ended and the other side's model
 is verified to be gone. If that can't be verified, the prompt is refused, never run next to it.
 
-models.json maps model IDs to Strata presets, or to {"llama": [options]} for a model that llama.cpp runs. "program" names another llama.cpp.
+models.json maps model IDs to Strata presets, or to {"llama": [options]} for a model that llama.cpp runs. "small": true holds the model to a strict form in OpenSky.
 Both kinds use port 8080, so only one of them can ever be there.
 """
 import http.client, json, os, re, select, socket, subprocess, sys, threading, time, urllib.request
@@ -29,12 +29,9 @@ class Refused(Exception):
 class Gone(Exception): pass
 
 def log(*a): print(*a, flush=True)
-def program(p):
-    """The llama.cpp that runs a model: the one for the NVIDIA card, or the one it names, for the Radeon."""
-    return os.path.expanduser(p.get("program", LLAMA))
 def presets():
     """The models that can be used now. One whose files are still being downloaded is left out until they are all there."""
-    with open(MODELS) as f: return {i: p for i, p in json.load(f).items() if isinstance(p, str) or os.path.exists(program(p)) and all(os.path.exists(os.path.expanduser(x)) for x in p["llama"] if x.endswith(".gguf"))}
+    with open(MODELS) as f: return {i: p for i, p in json.load(f).items() if isinstance(p, str) or os.path.exists(LLAMA) and all(os.path.exists(os.path.expanduser(x)) for x in p["llama"] if x.endswith(".gguf"))}
 
 def get_ids(port):
     try:
@@ -55,7 +52,7 @@ def start(model):
     p = presets()[model]
     if isinstance(p, str): return strata("--preset", p, "--yes", "--no-tui", timeout=900)  # Strata may update itself first
     subprocess.run(["systemctl", "--user", "reset-failed", UNIT], capture_output=True)
-    r = subprocess.run(["systemd-run", "--user", "-q", "--collect", "--unit", UNIT, program(p), "--alias", model, "--host", UPSTREAM[0], "--port", str(UPSTREAM[1]), *(os.path.expanduser(a) for a in p["llama"])], capture_output=True, text=True)
+    r = subprocess.run(["systemd-run", "--user", "-q", "--collect", "--unit", UNIT, LLAMA, "--alias", model, "--host", UPSTREAM[0], "--port", str(UPSTREAM[1]), *(os.path.expanduser(a) for a in p["llama"])], capture_output=True, text=True)
     end = time.monotonic() + 180
     while r.returncode == 0 and time.monotonic() < end:
         if model in get_ids(UPSTREAM[1]) and healthy(): return True, ""

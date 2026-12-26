@@ -3,6 +3,7 @@
 F=$HOME/QwenSetup/files; bad=0
 python3 -I "$F/get-nemotron.py" || bad=1
 python3 -I "$F/get-gemma.py" E2B E4B 26B-A4B || bad=1
+python3 -I "$F/get-qwen-vl.py" || bad=1
 N=$HOME/Documents/Strata/models/nemochonk; V=NemoChonk-Nano-95B-A7B-Vision.strata
 if [ -d "$N" ] && [ ! -e "$N/$V" ]; then
   curl -fLsS -C - --retry 8 --retry-all-errors -o "$N/$V.part" "https://huggingface.co/strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata/resolve/main/$V" &&
