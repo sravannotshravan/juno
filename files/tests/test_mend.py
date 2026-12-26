@@ -11,3 +11,5 @@ tricky = '[{"action": "type", "text": "a, y: 1, z\\": 2", y": 3}]'
 assert json.loads(run({"steps": tricky})[1])["steps"] == [{"action": "type", "text": 'a, y: 1, z": 2', "y": 3}]
 for a in ({"steps": click}, {"note": '[{"a": 1}]'}, {"steps": "click there"}, {"steps": '[{"x": 1'}, {"steps": '[{"x": 1 "y": 2}]'}, "not json"): assert run(a)[0], a
 assert m.mended("{}", b"junk") == b"junk"
+assert json.loads(m.steady(body.encode()))["temperature"] == 0.1
+for b in (b'{"tools": [], "x": "desktop"}', b'{"messages": []}', b'"desktop" junk', json.dumps({**json.loads(body), "temperature": 1}).encode()): assert m.steady(b) == b

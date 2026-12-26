@@ -79,6 +79,15 @@ def fitted(model, body):
     if "reasoning_budget_tokens" in d: d["thinking_budget_tokens"] = d.pop("reasoning_budget_tokens")
     return json.dumps(d).encode()
 
+def steady(body):
+    """OpenSky doesn't say how freely a model may answer. For clicks, little freedom is best."""
+    if b'"desktop"' not in body: return body
+    try:
+        d = json.loads(body)
+        if "temperature" in d or not any(t["function"]["name"] == "desktop" for t in d.get("tools") or []): return body
+        return json.dumps({**d, "temperature": 0.1}).encode()
+    except (ValueError, KeyError, TypeError, AttributeError): return body
+
 def reread(text):
     """Reads a list or object that a model wrote as text. The only slip it mends is a missing quote around a key, exactly where reading fails."""
     for _ in range(100):
@@ -290,7 +299,7 @@ class H(BaseHTTPRequestHandler):
         up = None
         try:
             up = http.client.HTTPConnection(*UPSTREAM, timeout=1800)
-            up.request("POST", self.path, fitted(model, body), {k: v for k, v in self.headers.items() if k.lower() not in SKIP})
+            up.request("POST", self.path, fitted(model, steady(body)), {k: v for k, v in self.headers.items() if k.lower() not in SKIP})
             r = up.getresponse(); self.send_response(r.status)
             for k, v in r.getheaders():
                 if k.lower() not in SKIP | {"date", "server"}: self.send_header(k, v)
