@@ -1,0 +1,527 @@
+[
+{
+"test": "load",
+"model": "qwen",
+"sec": 23.1
+},
+{
+"test": "text",
+"model": "warm-up",
+"prompt": 54,
+"first": 0.28,
+"read": 191,
+"out": 20,
+"speed": 79.2
+},
+{
+"test": "text",
+"model": "qwen",
+"prompt": 55,
+"first": 0.25,
+"read": 219,
+"out": 400,
+"speed": 91.9
+},
+{
+"test": "text",
+"model": "qwen",
+"prompt": 54,
+"first": 0.36,
+"read": 150,
+"out": 400,
+"speed": 91.6
+},
+{
+"test": "text",
+"model": "qwen",
+"prompt": 54,
+"first": 0.34,
+"read": 157,
+"out": 400,
+"speed": 92.3
+},
+{
+"test": "text",
+"model": "qwen",
+"prompt": 1496,
+"first": 1.07,
+"read": 1402,
+"out": 400,
+"speed": 92.7
+},
+{
+"test": "text",
+"model": "qwen",
+"prompt": 6803,
+"first": 3.53,
+"read": 1929,
+"out": 400,
+"speed": 89.4
+},
+{
+"test": "text",
+"model": "qwen",
+"prompt": 6803,
+"first": 3.34,
+"read": 2035,
+"out": 400,
+"speed": 81.6
+},
+{
+"test": "text",
+"model": "qwen",
+"prompt": 6803,
+"first": 3.27,
+"read": 2081,
+"out": 400,
+"speed": 91.7
+},
+{
+"test": "memory",
+"what": "qwen",
+"gpu": 7219,
+"ram": 22882
+},
+{
+"test": "switch",
+"what": "start ComfyUI",
+"sec": 4.0
+},
+{
+"test": "understand",
+"n": 0,
+"sec": 8.7
+},
+{
+"test": "understand",
+"n": 1,
+"sec": 0.3
+},
+{
+"test": "understand",
+"n": 2,
+"sec": 0.3
+},
+{
+"test": "understand",
+"n": 3,
+"sec": 0.3
+},
+{
+"test": "picture",
+"model": "z-image",
+"shape": "square",
+"n": 0,
+"sec": 11.0
+},
+{
+"test": "picture",
+"model": "z-image",
+"shape": "square",
+"n": 1,
+"sec": 8.9
+},
+{
+"test": "picture",
+"model": "z-image",
+"shape": "square",
+"n": 2,
+"sec": 8.9
+},
+{
+"test": "picture",
+"model": "z-image",
+"shape": "square",
+"n": 3,
+"sec": 8.6
+},
+{
+"test": "picture",
+"model": "z-image",
+"shape": "wide",
+"n": 0,
+"sec": 7.8
+},
+{
+"test": "picture",
+"model": "z-image",
+"shape": "wide",
+"n": 1,
+"sec": 7.6
+},
+{
+"test": "picture",
+"model": "z-image",
+"shape": "wide",
+"n": 2,
+"sec": 7.9
+},
+{
+"test": "picture",
+"model": "flux",
+"shape": "square",
+"n": 0,
+"sec": 10.5
+},
+{
+"test": "picture",
+"model": "flux",
+"shape": "square",
+"n": 1,
+"sec": 6.1
+},
+{
+"test": "picture",
+"model": "flux",
+"shape": "square",
+"n": 2,
+"sec": 6.3
+},
+{
+"test": "picture",
+"model": "flux",
+"shape": "square",
+"n": 3,
+"sec": 6.1
+},
+{
+"test": "edit",
+"n": 0,
+"sec": 14.0
+},
+{
+"test": "edit",
+"n": 1,
+"sec": 13.1
+},
+{
+"test": "edit",
+"n": 2,
+"sec": 13.1
+},
+{
+"test": "edit",
+"n": 3,
+"sec": 13.1
+},
+{
+"test": "memory",
+"what": "pictures",
+"gpu": 7783,
+"ram": 23896
+},
+{
+"test": "video",
+"kind": "quick",
+"n": 0,
+"sec": 106.5
+},
+{
+"test": "video",
+"kind": "quick",
+"n": 1,
+"sec": 102.7
+},
+{
+"test": "memory",
+"what": "video",
+"gpu": 7651,
+"ram": 11697
+},
+{
+"test": "load",
+"model": "nemochonk",
+"sec": 59.7
+},
+{
+"test": "text",
+"model": "warm-up",
+"prompt": 27,
+"first": 0.61,
+"read": 44,
+"out": 20,
+"speed": 30.2
+},
+{
+"test": "text",
+"model": "nemochonk",
+"prompt": 26,
+"first": 0.55,
+"read": 47,
+"out": 200,
+"speed": 37.2
+},
+{
+"test": "text",
+"model": "nemochonk",
+"prompt": 26,
+"first": 0.63,
+"read": 41,
+"out": 200,
+"speed": 38.9
+},
+{
+"test": "text",
+"model": "nemochonk",
+"prompt": 1474,
+"first": 2.36,
+"read": 624,
+"out": 200,
+"speed": 39.1
+},
+{
+"test": "memory",
+"what": "nemochonk",
+"gpu": 7571,
+"ram": 29086
+},
+{
+"test": "load",
+"model": "qwen again",
+"sec": 28.1
+},
+{
+"test": "text",
+"model": "qwen",
+"prompt": 25172,
+"first": 13.11,
+"read": 1920,
+"out": 200,
+"speed": 83.8
+},
+{
+"test": "text",
+"model": "qwen",
+"prompt": 25172,
+"first": 11.9,
+"read": 2115,
+"out": 200,
+"speed": 88.8
+},
+{
+"test": "switch",
+"what": "qwen to picture",
+"sec": 20.8
+},
+{
+"test": "switch",
+"what": "picture to qwen",
+"sec": 16.7
+},
+{
+"test": "switch",
+"what": "qwen to picture",
+"sec": 14.9
+},
+{
+"test": "switch",
+"what": "picture to qwen",
+"sec": 24.3
+},
+{
+"test": "load",
+"model": "nemotron-bolt-e4b",
+"sec": 5.5
+},
+{
+"test": "text",
+"model": "warm-up",
+"prompt": 40,
+"first": 0.17,
+"read": 241,
+"out": 20,
+"speed": 80.3
+},
+{
+"test": "text",
+"model": "nemotron-bolt-e4b",
+"prompt": 39,
+"first": 0.05,
+"read": 855,
+"out": 300,
+"speed": 81.4
+},
+{
+"test": "text",
+"model": "nemotron-bolt-e4b",
+"prompt": 40,
+"first": 0.05,
+"read": 805,
+"out": 300,
+"speed": 81.6
+},
+{
+"test": "text",
+"model": "nemotron-bolt-e4b",
+"prompt": 5331,
+"first": 1.49,
+"read": 3589,
+"out": 200,
+"speed": 71.8
+},
+{
+"test": "memory",
+"what": "nemotron-bolt-e4b",
+"gpu": 6152,
+"ram": 8802
+},
+{
+"test": "load",
+"model": "gemma-4-e2b",
+"sec": 3.9
+},
+{
+"test": "text",
+"model": "warm-up",
+"prompt": 38,
+"first": 0.1,
+"read": 384,
+"out": 20,
+"speed": 127.3
+},
+{
+"test": "text",
+"model": "gemma-4-e2b",
+"prompt": 40,
+"first": 0.02,
+"read": 1871,
+"out": 300,
+"speed": 133.9
+},
+{
+"test": "text",
+"model": "gemma-4-e2b",
+"prompt": 39,
+"first": 0.02,
+"read": 1767,
+"out": 300,
+"speed": 133.9
+},
+{
+"test": "text",
+"model": "gemma-4-e2b",
+"prompt": 5332,
+"first": 0.3,
+"read": 17539,
+"out": 200,
+"speed": 126.9
+},
+{
+"test": "photo",
+"model": "gemma-4-e2b",
+"sec": 0.2,
+"says": "PARKING C-47"
+},
+{
+"test": "memory",
+"what": "gemma-4-e2b",
+"gpu": 6152,
+"ram": 8517
+},
+{
+"test": "load",
+"model": "gemma-4-e4b",
+"sec": 5.0
+},
+{
+"test": "text",
+"model": "warm-up",
+"prompt": 40,
+"first": 0.09,
+"read": 426,
+"out": 20,
+"speed": 71.2
+},
+{
+"test": "text",
+"model": "gemma-4-e4b",
+"prompt": 40,
+"first": 0.04,
+"read": 1107,
+"out": 300,
+"speed": 71.6
+},
+{
+"test": "text",
+"model": "gemma-4-e4b",
+"prompt": 40,
+"first": 0.04,
+"read": 1042,
+"out": 300,
+"speed": 71.4
+},
+{
+"test": "text",
+"model": "gemma-4-e4b",
+"prompt": 5331,
+"first": 0.86,
+"read": 6206,
+"out": 200,
+"speed": 67.2
+},
+{
+"test": "photo",
+"model": "gemma-4-e4b",
+"sec": 0.3,
+"says": "PARKING C-47"
+},
+{
+"test": "memory",
+"what": "gemma-4-e4b",
+"gpu": 5260,
+"ram": 8324
+},
+{
+"test": "load",
+"model": "gemma-4-26b-a4b",
+"sec": 7.6
+},
+{
+"test": "text",
+"model": "warm-up",
+"prompt": 43,
+"first": 3.22,
+"read": 13,
+"out": 20,
+"speed": 17.9
+},
+{
+"test": "text",
+"model": "gemma-4-26b-a4b",
+"prompt": 44,
+"first": 0.75,
+"read": 59,
+"out": 300,
+"speed": 40.2
+},
+{
+"test": "text",
+"model": "gemma-4-26b-a4b",
+"prompt": 44,
+"first": 0.59,
+"read": 74,
+"out": 300,
+"speed": 43.0
+},
+{
+"test": "text",
+"model": "gemma-4-26b-a4b",
+"prompt": 5336,
+"first": 9.98,
+"read": 534,
+"out": 200,
+"speed": 41.3
+},
+{
+"test": "photo",
+"model": "gemma-4-26b-a4b",
+"sec": 1.5,
+"says": "PARKING C-47"
+},
+{
+"test": "memory",
+"what": "gemma-4-26b-a4b",
+"gpu": 6940,
+"ram": 9118
+}
+]

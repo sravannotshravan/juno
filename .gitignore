@@ -7,3 +7,4 @@ local.properties
 .gradle/
 .kotlin/
 build/
+docs/doc.html

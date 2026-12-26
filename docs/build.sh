@@ -1,0 +1,4 @@
+#!/bin/bash
+# Makes ~/QwenSetup/Chitti-setup.pdf from doc.py and bench-all.json
+cd "$(dirname "$0")" && python3 doc.py || exit 1
+T=$(mktemp -d); microsoft-edge --headless=new --disable-gpu --no-first-run --user-data-dir="$T" --no-pdf-header-footer --print-to-pdf="$PWD/../Chitti-setup.pdf" "file://$PWD/doc.html" >/dev/null 2>&1; rm -r "$T"; pdfinfo ../Chitti-setup.pdf | grep -E 'Pages|Title'
