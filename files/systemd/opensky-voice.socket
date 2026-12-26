@@ -1,0 +1,8 @@
+[Unit]
+Description=Speech to text for OpenSky, started when it is needed (127.0.0.1:8178)
+
+[Socket]
+ListenStream=127.0.0.1:8178
+
+[Install]
+WantedBy=sockets.target
