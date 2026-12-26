@@ -6,3 +6,8 @@ Exec=__HOME__/.local/bin/qwen-chat-phone
 Icon=chitti
 Terminal=false
 Categories=Utility;
+Actions=calibrate;
+
+[Desktop Action calibrate]
+Name=Calibrate the screens
+Exec=__HOME__/.local/bin/qwen-chat-calibrate
