@@ -110,6 +110,18 @@ It starts only with the AppArmor rule /etc/apparmor.d/opensky (source: ~/QwenSet
 ~ opensky calibrate calibration clicks wrong place paused could not confirm pointer position screen scaling laptop monitor
 OpenSky needs no calibration file: it reads where the pointer is before each click, and clicks only if that is right. files/opensky/patch.py mends three things in its gnome-portal.py: rounding on scaled screens, giving up when GNOME is silent for a moment after a jump, and old pictures. What fills a whole screen goes straight to the monitor and GNOME then sends no pictures of it, so while OpenSky uses the screen one click-through pixel lies in the bottom right corner of every screen (class Corner). opensky-calibrate checks it with OpenSky's own code: 25 targets and 8 labelled buttons on each screen (right-click OpenSky, Check the clicks on every screen). GNOME asks once for each screen; Allow Remote Interaction must be on. On 26 December 2026, laptop screen at 167%: first 17 of 25 clicks, now 25 of 25, at most 0.4 points off; Qwen4-35B 7 of 8 buttons. Acer: 25 of 25, 8 of 8 buttons. Before the picture fix 0 buttons on both. About 6 to 7 s per button. After an update of OpenSky run patch.py again.
 
+## Long tasks in Chat: summing up, going on, Continue
+~ too many steps limit 60 steps context full compact summary summarise stuck continue long task stops
+Chat doesn't stop after 60 steps any more. Every 60 steps, or when the conversation fills about 70% of what the model can hold, the model writes notes on the older part (goal, done, did not work, now, left) and goes on from them. The user's own words stay exact, and the phone still shows everything. It stops only when it is stuck (6 times the same step with the same result, or 8 failures in a row) or after 300 steps: then it says what is done and what is in the way, and the app shows Continue. In qwen-chat-link: compact, Same, report. OpenCode compacts by itself.
+
+## The Learned page in the app
+~ see memories lessons tools guide shortcuts what has it learned delete memory lesson
+Menu > Learned: memories, lessons (both can be deleted), the guide with each app's shortcuts, and the tools with on or off for the open chat.
+
+## Shortcuts instead of clicks
+~ shortcut click search bar ctrl+l spotify tabs ctrl+tab
+When the model clicks something that has a sure shortcut, such as Spotify's search or a browser's address bar, next tab or back button, qwen-chat-link presses the shortcut instead (KEYS_FOR). screen_type has into: it clicks the field, empties it and types. The aim keeps the whole row in view (locate).
+
 ## Memory between chats
 ~ remember memories AGENTS.md forget personal facts
 Facts about the user are in ~/.config/opencode/AGENTS.md under "Saved memories", shared by Chat, OpenCode and Jan. Lessons about the setup are separate: ~/.local/share/qwen-self/lessons.md, saved with the note tool. Never mix them.

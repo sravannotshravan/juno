@@ -236,6 +236,8 @@ class Model(val app: Application) : AndroidViewModel(app) {
     }
     var learned by mutableStateOf<JSONObject?>(null); var learnedOpen by mutableStateOf(false); var learnedNote by mutableStateOf("")
     fun learn() { learnedNote = ""; viewModelScope.launch { try { learned = one("learned", "id" to chat.id) } catch (e: Throwable) { learnedNote = fail(e) } } }
+    var guide by mutableStateOf(listOf<JSONObject>()); var guideApp by mutableStateOf<JSONObject?>(null); var guideText by mutableStateOf<List<JSONObject>?>(null)
+    fun guide(a: JSONObject? = null) { learnedNote = ""; guideApp = a; guideText = null; viewModelScope.launch { try { val r = one("guide", "app" to a?.getString("app")); if (a == null) guide = r.getJSONArray("apps").objects() else if (guideApp == a) guideText = r.getJSONArray("sections").objects() } catch (e: Throwable) { learnedNote = fail(e) } } }
     fun forget(what: String, item: String) { learnedNote = ""; viewModelScope.launch { try { one("unlearn", "what" to what, "item" to item); learned = one("learned", "id" to chat.id) } catch (e: Throwable) { learnedNote = fail(e) } } }
     fun look(path: String) { looking?.cancel(); filesNote = ""; looking = viewModelScope.launch { try { val r = one("files", "path" to path, "hidden" to hidden)
         files = Listing(r.getString("path"), r.getString("show"), r.getString("up"), r.getJSONArray("items").objects().map { it.getString("name") to it.getBoolean("dir") }, r.getBoolean("more")) } catch (e: Throwable) { filesNote = fail(e) } } }
@@ -251,7 +253,8 @@ class MainActivity : ComponentActivity() {
     private val m: Model by viewModels(); private val mail: local.qwen.mail.Model by viewModels(); private var asking = false
     private val net = object : ConnectivityManager.NetworkCallback() { override fun onAvailable(n: Network) { m.viewModelScope.launch(Dispatchers.IO) { m.link.networkChanged(); mail.link.networkChanged(); withContext(Dispatchers.Main) { m.online++ } } } }
     override fun onCreate(b: Bundle?) {
-        super.onCreate(b); if (b == null) take(intent); enableEdgeToEdge(); if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        super.onCreate(b); m.visible = true; mail.open  // both are made here, on the main thread: the network watcher below runs on another one, and making them there at the same time crashed the app
+        if (b == null) take(intent); enableEdgeToEdge(); if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net)
         setContent {
             val dark = isSystemInDarkTheme(); val c = LocalContext.current

@@ -1193,6 +1193,12 @@ def op_learned(q, dev, out):
     kinds.append({"name": "Pictures and videos", "about": "Makes and changes pictures, and makes short videos.", "on": os.path.isdir(COMFY_DIR), "always": True, "tools": [{"name": f["function"]["name"].replace("_", " "), "about": short_(f)} for f in PICTURE]})
     kinds.append({"name": "Its own setup", "about": "Knows how this setup works, and saves lessons.", "on": True, "always": True, "tools": [{"name": f["function"]["name"].replace("_", " "), "about": short_(f)} for f in SETUP]})
     out.put({"t": "ok", "memories": [{"text": x, "date": "", "id": x} for x in mem], "lessons": les, "kinds": kinds, "chat": t["title"] if t else ""})
+def op_guide(q, dev, out):
+    """The guide for using the screen: every app with its shortcuts, or all there is about one app."""
+    e, apps = GUIDE._read_guides(); first = lambda b, k: next((l[len(k):].strip() for l in b.splitlines() if l.startswith(k)), "")
+    if q.get("app"): out.put({"t": "ok", "sections": [{"title": x["title"], "text": x["body"]} for x in e if x["app"] == q["app"]]}); return
+    ess = {x["app"]: x["body"] for x in e if x["title"] == "Essentials"}
+    out.put({"t": "ok", "apps": sorted(({"app": a, "name": d["name"], "keys": first(ess.get(a, ""), "Keys:")} for a, d in apps.items()), key=lambda x: x["name"].lower())})
 def op_unlearn(q, dev, out):
     """Forgets one memory or lesson. The user tapped it and confirmed."""
     if q.get("what") == "memory": memory("forget", str(q.get("item") or "")[:500])
