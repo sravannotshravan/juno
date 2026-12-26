@@ -7,7 +7,7 @@ Code mode drives this user's own OpenCode server, so its sessions also show up o
 "without asking" for a session, OpenCode stops before every change or command and the phone shows what it wants to do.
 Reuses the link, pairing and mail code of qwen-mail-link, with its own key, code and list of phones.
 """
-import base64, contextlib, datetime, difflib, fcntl, fnmatch, hashlib, hmac, http.server, io, importlib.machinery, importlib.util, json, os, re, secrets, shlex, shutil, signal, socket, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, contextlib, datetime, difflib, fcntl, fnmatch, hashlib, hmac, http.server, io, importlib.machinery, importlib.util, json, os, re, secrets, shlex, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 sys.dont_write_bytecode = True
 HOME = os.path.expanduser("~")
 def module(name, file="qwen-mail-link"):
@@ -17,6 +17,7 @@ def module(name, file="qwen-mail-link"):
 L, ML = module("chat_link"), module("mail_link")  # two copies: this app's own link, and the mail functions with the mail settings
 STATS = module("chat_stats", "qwen-chat-stats")
 SELF = module("setup_self", "qwen-self")  # what this setup knows about itself
+KIT = module("juno_kit", "juno-kit")  # everyday tools: sums, weather, reminders and tasks, the laptop, the phone, Office files
 PDF = module("juno_pdf", "juno-pdf")  # lays out documents
 PIC = module("picture", "qwen-picture")  # makes and edits pictures; OpenCode uses the same one
 try: GUIDE = module("chat_guide", "qwen-chat-guide")  # how to use the apps and the desktop, searched on the laptop itself
@@ -111,7 +112,10 @@ TOOLS = {
               F("file_read", "Read a text file, PDF, or Word, Excel, PowerPoint or OpenDocument file. from_line: where to start, for long files.", {"path": S, "from_line": N}, ["path"]),
               F("send_file", "Give the user a file from this laptop on their phone, to save, open or share. Use it whenever they ask you to send, share or give them a file, or after you made a document for them. path: the full path.", {"path": S}, ["path"]),
               F("file_write", "Create a text file, or replace all of its content.", {"path": S, "text": S}, ["path", "text"]),
-              F("make_pdf", "Make a PDF with a clean layout. The only way to make one: never turn HTML into a PDF with LibreOffice or a command. path: where, ending in .pdf. text: the whole document in Markdown: # title, ## sections, lists, **bold**, > for a note or tip, and tables with | and a --- line. Tables: 2 to 4 columns, short words in the first one, long text only in one of them. Or from: an .md or .html file to turn into the PDF. You get a picture of the first page: look at it before you say it is done.", {"path": S, "text": S, "from": S}, ["path"]),
+              F("make_document", "Make a document: the ending of path decides, .pdf, .docx (Word), .pptx (PowerPoint) or .xlsx (Excel). The only way to make these: never convert with LibreOffice or write them with a command. text: all of it in Markdown: # title, ## sections, lists, **bold**, > notes, tables with | and a --- line (2 to 4 columns, short words in the first), pictures as ![](path). PowerPoint: every ## starts a slide, with at most 6 short points or one table or one picture. Excel: every table becomes a sheet named after its heading, and cells may hold formulas like =SUM(B2:B9). Or from: an .md or .html file to turn into it. You get a picture of the first page: look at it before you say it is done.", {"path": S, "text": S, "from": S}, ["path"]),
+              F("make_plot", "Draw a graph from numbers as a picture. kind: line, bar, scatter, pie or hist. series: a list like [{\"name\": \"Ooty\", \"y\": [12, 14]}]. x: the labels or numbers below. path: only when the user wants it as a file or you need it in a document, ending in .png; else leave it out, the user sees it anyway. For a few simple bars use show_card.", {"kind": S, "title": S, "x": {"type": "array", "items": {}}, "series": {"type": "array", "items": {"type": "object"}}, "xlabel": S, "ylabel": S, "path": S}, ["kind", "series"]),
+              F("look_at_file", "Look at a picture or a page of a PDF on this laptop. page: for a PDF, from 1.", {"path": S, "page": N}, ["path"]),
+              F("manage_files", "Copy, move or rename (move), make a folder, move to the trash, zip or unzip. to: the new place, or the .zip, or the new folder. Nothing is ever replaced.", {"do": {"type": "string", "enum": ["copy", "move", "mkdir", "trash", "zip", "unzip"]}, "path": S, "to": S}, ["do", "path"]),
               F("file_edit", "Change part of a text file. old must appear exactly once in it.", {"path": S, "old": S, "new": S}, ["path", "old", "new"]),
               F("run_command", "Run a bash command on the laptop and get its output. It is stopped after 2 minutes. For apps with a window, and to start any app, use open_app: starting them here fails.", {"command": S, "folder": S}, ["command"])],
     "screen": [F("screen_look", "See the screen now. screen: which one, if there are more: its number, or laptop, other, left, right, or the monitor's name.", {"screen": S}, []),
@@ -128,6 +132,12 @@ TOOLS = {
 COMFY_DIR = PIC.COMFY_DIR
 SETUP = [F("about_setup", "Look up anything about yourself and this AI setup: which model you are, how it is built, the models there are, what is loaded or failing now, speed, how to use, change, repair or improve it, the phone app, pictures, mail, privacy. Always use it for such questions instead of answering from memory.", {"question": S}, ["question"]),
          F("setup_note", "Save one lesson about this setup, for whichever model answers next: what fixed a problem, or what to avoid. Only what was found out for certain, nothing personal.", {"text": S}, ["text"])]
+DAILY = [F("calculate", "Work out a sum exactly. Use it for every calculation with money, percentages, dates or more than two numbers. Also sqrt, round, min, max, sum, days(\"2026-12-29\", \"2027-01-02\"), date(\"2026-12-29\", 10).", {"expression": S}, ["expression"]),
+         F("weather", "The weather now and for 7 days. place: a town.", {"place": S}, ["place"]),
+         F("schedule", "Plan something for later. what: reminder (shows a message) or task (you do it by yourself then, in a new chat, with your tools, and report). text: the message, or the full task written so that you understand it without this chat. at: YYYY-MM-DD HH:MM, or minutes from now. repeat: hourly, daily, weekdays, weekly or monthly. Or what: list to see all that is planned, or cancel with id.", {"what": {"type": "string", "enum": ["reminder", "task", "list", "cancel"]}, "text": S, "at": S, "minutes": {"type": "number"}, "repeat": S, "id": S}, ["what"]),
+         F("laptop_control", "Change something on the laptop right away: " + KIT.laptop.__doc__, {"do": S}, ["do"]),
+         F("phone", "Do something on the user's phone: ring it to find it, show a notification, or send it a text or link to use.", {"do": {"type": "string", "enum": ["ring", "notify", "text", "link"]}, "text": S}, ["do"]),
+         F("clipboard", "Read what the user copied on the laptop, or put text there for them to paste.", {"do": {"type": "string", "enum": ["read", "write"]}, "text": S}, ["do"])]
 CARD_KINDS = ("options", "plan", "facts", "checklist", "chart", "costs")
 CARDS = [F("show_card", "Show something as a card in the app instead of as text. Use it whenever it is clearer than words: options to choose from (hotels, products, routes, ways to do it), a plan by time or day, the key facts of one thing, a checklist, numbers to compare as a chart, or costs with a total. Only with real facts you found or were told. kind: options (the user can tap one to pick it), plan, facts, checklist, chart, costs. items: title: the name, time, or label; detail: one short line; value: price, amount or number; done: for a checklist; link: a web address you really saw. total: only for costs. Afterwards say only what the card does not: your advice or a question.", {"kind": {"type": "string", "enum": list(CARD_KINDS)}, "title": S, "items": {"type": "array", "items": {"type": "object", "properties": {"title": S, "detail": S, "value": S, "link": S, "done": {"type": "boolean"}}, "required": ["title"]}}, "total": S, "note": S}, ["kind", "title", "items"])]
 def card(a):
@@ -434,6 +444,7 @@ class Talk:
             if m.get("_steer"):
                 add = "\n\n(The user sent this while you were working. Follow it from here on. Go on with the task, changed the way they say, unless they ask you to drop it.)"
                 c = c + add if isinstance(c, str) else [{**c[0], "text": c[0]["text"] + add}] + c[1:]
+            if m["role"] == "user" and m.get("_at") and isinstance(c, str): c += "\n\n(Sent " + datetime.datetime.fromtimestamp(m["_at"]).strftime("%A %-d %B %Y at %H:%M") + ")"  # part of the message, so that the model needs to read it only once
             ms.append({**{k: v for k, v in m.items() if k[0] != "_"}, "content": c, **({"_steer": 1} if m.get("_steer") else {})})
         size = lambda m: len(m["content"]) if isinstance(m["content"], str) else 4000
         turns = [i for i, m in enumerate(ms) if m["role"] == "user" and not m.pop("_steer", 0)]; start = 0
@@ -574,7 +585,7 @@ class Talk:
             if shape:
                 if self.run: raise RuntimeError("Wait until the current answer is done, then ask for the picture.")
                 a = {"prompt": text, "shape": shape}; self.d["ms"].append({"role": "user", "content": [{"type": "text", "text": text}, {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + photo}}] if photo else text, "_draw": a, **({"_file": name} if name else {})}); self.start(a); changed(); return
-            m = {"role": "user", "content": [{"type": "text", "text": text}, {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + photo}}] if photo else text, **({"_file": name} if name else {}), **({"_files": [{**x, "text": beginning(x["path"], 9000 // len(files))} for x in files]} if files else {})}
+            m = {"role": "user", "content": [{"type": "text", "text": text}, {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + photo}}] if photo else text, "_at": int(time.time()), **({"_file": name} if name else {}), **({"_files": [{**x, "text": beginning(x["path"], 9000 // len(files))} for x in files]} if files else {})}
             if self.run: self.run["steer"].append({**m, "_steer": True})  # read as soon as the step it is on has ended
             else: self.d["ms"].append(m); self.start()
         changed()
@@ -627,7 +638,7 @@ class Talk:
                 if n_ % STEPS == 0 or self.long(): self.compact(r)
                 if same.stuck(): break
                 if same.warn(): hint = [{"role": "user", "content": "(Automatic note, not from the user: the last steps did not work or changed nothing. Do not repeat them. Look at the screen or the files as they are now, then try something different, or tell the user what is in the way.)"}]
-                tools = [t for k in self.kinds() for t in TOOLS[k]] + (PICTURE if os.path.isdir(COMFY_DIR) and not r.get("words") else []) + SETUP + CARDS
+                tools = [t for k in self.kinds() for t in TOOLS[k]] + (PICTURE if os.path.isdir(COMFY_DIR) and not r.get("words") else []) + SETUP + CARDS + DAILY
                 extra = {} if self.d["deep"] else {"reasoning_effort": "none"}
                 if r["hand"]: HAND.tell("Thinking…", "idle")
                 try: m = brain(self.context() + nudge0 + nudge + hint, see("text"), see("think"), model=self.d["model"], max_completion_tokens=4096 if self.d["room"] < 40000 else 16384, **({"tools": tools} if tools else {}), **extra)
@@ -977,21 +988,63 @@ class Talk:
                 except Exception as e: t = ""; print("tips:", qm.one_line(e), flush=True)
                 if t: out += "\n" + head + t + "\n"
         return out
-    def pdf(self, p, a, r):
-        if not p.lower().endswith(".pdf"): raise RuntimeError("The path has to end in .pdf.")
-        src = real(a["from"]) if a.get("from") else ""; text = str(a.get("text") or "")
-        if src and (private(src) or not os.path.isfile(src) or not src.lower().endswith((".md", ".html", ".htm", ".txt"))): raise RuntimeError("from has to be an .md, .html or .txt file.")
-        if not src and len(text.strip()) < 3: raise RuntimeError("Give the text of the document, or a file to make it from.")
-        there = os.path.exists(p); own = p.startswith(HOME + "/") and "/." not in p[len(HOME):]; mail = any(m.get("_mail") or m.get("_priv") for m in self.d["ms"])
-        if own and not mail and not private(p) and self.mine(p, there): pass
-        elif there: self.twice(r, f"Replace {short(p)}", "The PDF that is there now is lost.")
-        else: self.consent(r, "Make a PDF", short(p), cut(text, 20000) if text else "From " + short(src), mail or private(p) or not own)
-        r["doing"] = "Making the PDF…"; changed(); PDF.make(p, PDF_text(src) if src else text, "", "html" if src.lower().endswith((".html", ".htm")) else "md", os.path.dirname(src) if src else HOME)
+    def made(self, p):
+        """Remembers what this chat made, and where, so that going on there needs no new OK."""
         with self.lock: self.d.setdefault("_mine", {})[p] = os.stat(p).st_mtime_ns; self.d["_dirs"] = sorted({*self.d.get("_dirs", []), os.path.dirname(p)} - {HOME})
-        n = re.search(r"Pages:\s+(\d+)", subprocess.run(["pdfinfo", p], capture_output=True, text=True).stdout); x = {}
-        try: b = subprocess.run(["pdftoppm", "-jpeg", "-r", "90", "-f", "1", "-l", "1", p], capture_output=True, timeout=30).stdout; x = {"_shot": self.keep(base64.b64encode(b).decode())} if b else {}
-        except (OSError, subprocess.SubprocessError): pass
-        return f"Made {short(p)}, {n[1] if n else '?'} pages. The picture shows page 1. Give it to the user with send_file.", "Made " + short(p), x
+    def manage(self, do, p, to, r):
+        t = real(to, os.path.dirname(p)) if to else ""; own = lambda x: x.startswith(HOME + "/") and "/." not in x[len(HOME):]; tight = any(m.get("_mail") for m in self.d["ms"])
+        if do not in ("copy", "move", "mkdir", "trash", "zip", "unzip"): raise RuntimeError("Use copy, move, mkdir, trash, zip or unzip.")
+        if private(p) or t and private(t): raise RuntimeError("That may hold keys or passwords. The user has to do this.")
+        if do == "mkdir":
+            if os.path.exists(p): return f"{short(p)} is already there.", "Looked for " + short(p), {}
+            if not own(p): self.consent(r, "Make a folder", short(p), "", True)
+            os.makedirs(p); return "Made " + short(p), "Made the folder " + short(p), {}
+        if not os.path.lexists(p): raise RuntimeError("There is no such file or folder.")
+        if p in (HOME, "/") or HOME.startswith(p.rstrip("/") + "/") or os.path.dirname(p) == HOME and do in ("move", "trash") and os.path.isdir(p) and os.path.basename(p) in ("Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "Templates", "Public", "snap"): raise RuntimeError("That folder has to stay where it is.")
+        if do == "trash":
+            n = sum(len(f) for _, _, f in os.walk(p)) if os.path.isdir(p) else 0; self.twice(r, "Move to the trash: " + short(p), (f"A folder with {n} files. " if os.path.isdir(p) else "") + "You can get it back from the trash until that is emptied."); c, o = KIT.sh("/usr/bin/gio", "trash", p, env=qm.desktop_env())
+            if c: raise RuntimeError("It could not be moved to the trash: " + o[:200])
+            return "It is in the trash.", "Moved to the trash: " + short(p), {}
+        if not t: raise RuntimeError("Say where to: give to.")
+        if do in ("copy", "move") and os.path.isdir(t): t = os.path.join(t, os.path.basename(p))
+        if do == "zip" and not t.lower().endswith(".zip"): t += ".zip"
+        if os.path.lexists(t): raise RuntimeError(f"There is already something at {short(t)}. Nothing is replaced: use another name.")
+        if os.path.isdir(p) and (t + "/").startswith(p + "/"): raise RuntimeError("A folder can't go into itself.")
+        if do == "move" or not own(t) or tight or os.path.dirname(t) not in self.d.get("_dirs", []): self.consent(r, {"copy": "Copy", "move": "Move", "zip": "Pack into a .zip", "unzip": "Unpack"}[do], f"{short(p)}\nto {short(t)}", "", tight or not own(t) or not own(p))
+        os.makedirs(os.path.dirname(t), exist_ok=True)
+        if do == "copy": (shutil.copytree if os.path.isdir(p) else shutil.copy2)(p, t); v = "Copied"
+        elif do == "move": shutil.move(p, t); v = "Moved"
+        elif do == "zip": v = f"Packed {KIT.pack([p], t)} files from"
+        else: v = f"Unpacked {KIT.unpack(p, t)} files from"
+        if os.path.isfile(t): self.made(t)
+        return f"{v} {short(p)} to {short(t)}.", f"{v} {short(p)} to {short(t)}", {}
+    def pdf(self, p, a, r):
+        """A PDF, Word, PowerPoint or Excel file, and a look at its first page."""
+        e = os.path.splitext(p)[1].lower(); name = {".pdf": "PDF", ".docx": "Word file", ".pptx": "presentation", ".xlsx": "Excel file"}.get(e)
+        if not name: raise RuntimeError("The path has to end in .pdf, .docx, .pptx or .xlsx.")
+        src = real(a["from"]) if a.get("from") else ""; text = str(a.get("text") or "")
+        if src and (private(src) or not os.path.isfile(src) or not src.lower().endswith((".md", ".html", ".htm", ".txt", ".csv"))): raise RuntimeError("from has to be an .md, .html, .csv or .txt file.")
+        if not src and len(text.strip()) < 3: raise RuntimeError("Give the text of the document, or a file to make it from.")
+        there = os.path.exists(p); own = p.startswith(HOME + "/") and "/." not in p[len(HOME):]; mail = any(m.get("_mail") or m.get("_priv") for m in self.d["ms"]); page = src.lower().endswith((".html", ".htm")); text = PDF_text(src) if src else text; base = os.path.dirname(src) if src else HOME
+        if own and not mail and not private(p) and self.mine(p, there): pass
+        elif there: self.twice(r, f"Replace {short(p)}", f"The {name} that is there now is lost.")
+        else: self.consent(r, f"Make {'an' if name[0] == 'E' else 'a'} {name}", short(p), "From " + short(src) if src else cut(text, 20000), mail or private(p) or not own)
+        r["doing"] = f"Making the {name}…"; changed(); os.makedirs(os.path.dirname(p), exist_ok=True); simple = lambda: ((c := PDF.Clean(base)), c.feed(text), c.close(), "".join(c.o))[3] if page else PDF.markdown(text, base); new = p + ".new" + e; look = p; info = ""
+        with tempfile.TemporaryDirectory() as t:
+            try:
+                if e == ".pdf": PDF.make(new, text, "", "html" if page else "md", base)
+                elif e == ".xlsx": info = f", {KIT.excel(new, text)} sheets"
+                elif e == ".pptx": info = f", {KIT.slides(new, simple())} slides"
+                else: KIT.word(new, simple())
+                os.replace(new, p)
+            finally:
+                if os.path.exists(new): os.remove(new)
+            self.made(p); x = {}
+            try:
+                if e != ".pdf": subprocess.run(["libreoffice", f"-env:UserInstallation=file://{t}/lo", "--headless", "--convert-to", "pdf", "--outdir", t, p], capture_output=True, timeout=80); look = f"{t}/{os.path.splitext(os.path.basename(p))[0]}.pdf"
+                n = re.search(r"Pages:\s+(\d+)", subprocess.run(["pdfinfo", look], capture_output=True, text=True).stdout); info = info or (f", {n[1]} pages" if n else ""); b = subprocess.run(["pdftoppm", "-jpeg", "-r", "90", "-f", "1", "-l", "1", look], capture_output=True, timeout=30).stdout; x = {"_shot": self.keep(base64.b64encode(b).decode())} if b else {}
+            except (OSError, subprocess.SubprocessError): pass
+        return f"Made {short(p)}{info}. The picture shows the first page. Give it to the user with send_file.", "Made " + short(p), x
     def mine(self, p, there):
         """A new file in a folder where the user already allowed one in this chat, or a file that this chat made and nobody changed since."""
         try: return self.d.get("_mine", {}).get(p) == os.stat(p).st_mtime_ns if there or os.path.exists(p) else os.path.dirname(p) in self.d.get("_dirs", [])
@@ -1039,7 +1092,27 @@ class Talk:
                     ds[:] = [x for x in ds if not x.startswith(".") and x != "node_modules"]; found += [os.path.join(b, x) for x in ds + fs if w.lower() in x.lower()]
                     if len(found) > 200 or time.time() > end: break
             found = [f for f in found if not private(f)]; return "\n".join(found[:100]) + (f"\n… more than 100" if len(found) > 100 else "") or "Nothing found.", f"Looked for “{qm.one_line(w or t, 60)}” in {short(d)}: {min(len(found), 100)}", {}
+        if n == "make_plot" and not a.get("path"):
+            with tempfile.TemporaryDirectory() as t: KIT.plot(t + "/a.png", a); b = png_jpg(t + "/a.png")
+            return "The user sees the graph now. To keep it as a file, give a path.", "Drew a graph", {"_shot": self.keep(b), "_made": True}
         p = real(a.get("path"))
+        if n == "look_at_file":
+            if private(p): raise RuntimeError("That file may hold keys or passwords.")
+            if not os.path.isfile(p): raise RuntimeError("There is no such file.")
+            k = max(1, int(a.get("page") or 1)); more = ""
+            if p.lower().endswith(".pdf"):
+                b = subprocess.run(["pdftoppm", "-jpeg", "-r", "110", "-f", str(k), "-l", str(k), p], capture_output=True, timeout=40).stdout; b = base64.b64encode(b).decode(); m = re.search(r"Pages:\s+(\d+)", subprocess.run(["pdfinfo", p], capture_output=True, text=True).stdout); more = f", page {k} of {m[1]}" if m else ""
+            else:
+                try: b = png_jpg(p)
+                except Exception: b = ""
+            if not b: raise RuntimeError("That can't be shown as a picture. Use file_read for text.")
+            return f"This is {short(p)}{more}:", f"Looked at {short(p)}{more}", {"_shot": self.keep(b)}
+        if n == "manage_files": return self.manage(str(a.get("do")), p, a.get("to"), r)
+        if n == "make_plot":
+            if not p.lower().endswith(".png"): p += ".png"
+            if os.path.exists(p): raise RuntimeError("There is already a file with that name. Use another one.")
+            if not self.mine(p, False): self.consent(r, "Save a graph", short(p), "", private(p) or not p.startswith(HOME + "/") or "/." in p[len(HOME):])
+            os.makedirs(os.path.dirname(p), exist_ok=True); KIT.plot(p, a); self.made(p); return f"Saved as {short(p)}. The user sees it.", "Drew " + short(p), {"_shot": self.keep(png_jpg(p)), "_made": True}
         if n == "file_list":
             if private(p): self.consent(r, "Look in a private folder", short(p), "", True)
             if not os.path.isdir(p): raise RuntimeError("There is no such folder.")
@@ -1051,7 +1124,7 @@ class Talk:
             l = readable(p).splitlines(); i = max(1, int(a.get("from_line") or 1)); out, k = [], i
             while k <= len(l) and sum(map(len, out)) < 12000: out.append(l[k - 1][:2000]); k += 1
             return f"{p}, lines {i}-{k - 1} of {len(l)}:\n" + "\n".join(out), "Read " + short(p), {"_priv": True} if private(p) else {}
-        if n == "make_pdf": return self.pdf(p, a, r)
+        if n in ("make_pdf", "make_document"): return self.pdf(p, a, r)
         old = text_of(p) if os.path.exists(p) else ""
         if n == "file_edit":
             o = str(a["old"])
@@ -1075,6 +1148,31 @@ class Talk:
             w, o = qm.one_line(a.get("question"), 200), qm.one_line(a.get("app"), 60); return GUIDE.look_up(o, w), "Looked up: " + w + (f" ({o})" if o else ""), {}
         if n == "about_setup":
             w = qm.one_line(a.get("question"), 200); return SELF.ask(w), "Looked up its own setup: " + w, {}
+        if n == "calculate": e = qm.one_line(a.get("expression"), 200); v = KIT.calc(a.get("expression")); return f"{e} = {v}", f"{e} = {v}", {}
+        if n == "weather": p = qm.one_line(a.get("place"), 80); self.sharing(r, f"Look up the weather in “{p}”", p, "Open-Meteo, the weather service"); return KIT.weather(p), "Looked up the weather in " + p, {}
+        if n == "laptop_control":
+            w = qm.one_line(a.get("do"), 60)
+            if w.lower().strip() == "lock": self.consent(r, "Lock the laptop", "Only you can unlock it, at the laptop. Juno can't use the screen until then.")
+            v = KIT.laptop(w, qm.desktop_env()); return v, v, {}
+        if n == "phone":
+            w, x = str(a.get("do")), str(a.get("text") or "")
+            if w == "ring": self.consent(r, "Ring your phone", "It rings loudly until you stop it.")
+            return KIT.phone(w, x, qm.desktop_env()), {"ring": "Rang the phone", "notify": "Sent the phone a notification", "text": "Sent text to the phone", "link": "Sent a link to the phone"}.get(w, "Phone"), {}
+        if n == "clipboard":
+            if a.get("do") == "write": subprocess.run(["wl-copy"], input=str(a.get("text") or "").encode(), timeout=4, env=qm.desktop_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); return "It is ready to paste.", "Put text on the clipboard", {}
+            self.consent(r, "Read what you copied", "The clipboard may hold something private.", "", is_online(self.d["model"]) or any(m.get("_mail") for m in ms)); t = subprocess.run(["wl-paste", "-n", "-t", "text"], capture_output=True, timeout=4, env=qm.desktop_env()).stdout.decode("utf8", "replace"); return cut(t, 8000) or "The clipboard is empty.", "Read the clipboard", {"_priv": True}
+        if n == "schedule":
+            w, x = str(a.get("what")), str(a.get("text") or "").strip()
+            if w == "list": return KIT.reminder_list(), "Looked at what is planned", {}
+            if w == "cancel": v = KIT.reminder_cancel(a.get("id") or x); return v, v, {}
+            if w == "reminder": v = KIT.remind(x, a.get("at") or "", a.get("minutes"), a.get("repeat") or ""); return v, v.split(". ")[0], {}
+            if self.d.get("_planned"): raise RuntimeError("A planned task can't plan more tasks. Tell the user what you suggest.")
+            if is_online(self.d["model"]): raise RuntimeError("Planned tasks only run with a model on this laptop.")
+            v = KIT.remind(x, a.get("at") or "", a.get("minutes"), a.get("repeat") or "", {"draft": True}); i = max(KIT.reminders(), key=lambda y: "draft" in (y.get("task") or {}))
+            try: self.consent(r, "Plan this task", x, v + " It works with the tools of this chat, and still asks you before anything it would ask you now.", True)
+            except BaseException: KIT.reminder_cancel(i["id"]); raise
+            with KIT.LOCK: l = KIT.reminders(); [y.update(task={"model": self.d["model"], "tools": self.d["tools"]}) for y in l if y["id"] == i["id"]]; KIT.keep(l)
+            return v, v.split(". ")[0], {}
         if n == "show_card": c = card(a); return "The user sees the card now. Do not repeat what is on it.", "Showed a card: " + c["title"], {"_card": c}
         if n == "setup_note": self.consent(r, "Save a lesson about the setup", str(a.get("text") or "")); return SELF.note(a.get("text")), "Saved a lesson about the setup", {}
         if n in ("make_picture", "edit_picture", "make_video"): return self.picture(a, r, {"edit_picture": "edit", "make_video": "video"}.get(n, "make"))
@@ -1085,14 +1183,21 @@ class Talk:
             if not os.path.isfile(p): raise RuntimeError("There is no such file. Find it with file_find first." if not os.path.isdir(p) else "That is a folder. Pack it into one file first, for example with zip.")
             if n == "send_file" and (l := private_in(beginning(p, 200_000), strong=True)): self.twice(r, f"Send {short(p)} to the phone", f"The file holds {listed(l)}. It goes to the phone you use Juno with, and stays there if you save it.")
             return f"The user now has {short(p)} on their phone, with buttons to save, open and share it.", "Sent you a file", {"_send": file_card(p)}
-        if n.startswith("file_") or n in ("run_command", "make_pdf"): return self.files(n, a, r)
+        if n.startswith("file_") or n in ("run_command", "make_pdf", "make_document", "make_plot", "look_at_file", "manage_files"): return self.files(n, a, r)
         if n == "web_search": q = str(a.get("query") or ""); self.sharing(r, f"Search online for “{qm.one_line(q, 200)}”", q, "Exa, the search service, and the sites it asks"); res = mail.t_web(q, ms, always=True); return res, mail.web_step(q, res), {}
         if n == "web_read":
             u = str(a.get("url") or "").strip(); seen = "\n".join(m["content"] for m in ms if m["role"] == "tool" and m["content"].startswith(mail.WEB_HEAD))
             typed = "\n".join(m["content"] if isinstance(m["content"], str) else m["content"][0]["text"] for m in ms if m["role"] == "user")
             if not re.fullmatch(r"https?://[^\s]+", u) or u not in {x.rstrip(".,;)>]\"'") for x in re.findall(r"https?://\S+", seen + "\n" + typed)} | set(re.findall(r"https?://\S+", seen + "\n" + typed)): raise RuntimeError("Only links from a search or from the user can be opened.")
             self.sharing(r, "Open " + cut(u, 600), u, f"{urllib.parse.urlsplit(u).hostname} and Exa, the search service")
-            return mail.WEB_HEAD + cut(mail.exa("web_fetch_exa", urls=[u], maxCharacters=9000), 9000), "Read " + (urllib.parse.urlsplit(u).hostname or "a page"), {}
+            try: t = mail.exa("web_fetch_exa", urls=[u], maxCharacters=9000)
+            except RuntimeError as e: t = ""; bad = e
+            if len(t.strip()) < 500:  # nothing much came: the page needs a real browser
+                r["doing"] = "Opening the page…"; changed()
+                try: t = KIT.page(u) or t
+                except RuntimeError:
+                    if not t: raise bad
+            return mail.WEB_HEAD + cut(t, 9000), "Read " + (urllib.parse.urlsplit(u).hostname or "a page"), {}
         if n == "memory_save": return memory("save", str(a["text"])), "Remembered: " + qm.one_line(a["text"], 200), {}
         if n == "memory_forget": return memory("forget", str(a["text"])), "Forgot: " + qm.one_line(a["text"], 200), {}
         if n == "mail_search": res = mail.t_search(**a); return res, ML.step("search", a, res), {"_mail": True}
@@ -1117,6 +1222,22 @@ def talk(i):
 # Ask first: looking around is free, everything else waits for the user. Later rules win, so the user's own bans come last.
 ASK = ([{"action": "*", "resource": "*", "effect": "ask"}] + [{"action": a, "resource": "*", "effect": "allow"} for a in ("read", "glob", "grep", "list", "external_directory", "question", "todowrite", "todoread", "skill", "task", "subagent")] +
        [{"action": "read", "resource": r, "effect": "ask"} for r in ("*.env", "*.env.*", "*/.ssh/*", "*/.gnupg/*", "*/keyrings/*", "*id_rsa*", "*id_ed25519*")] + [{"action": "shell", "resource": "git push *", "effect": "deny"}, {"action": "mail_*", "resource": "*", "effect": "deny"}, {"action": "generate_image", "resource": "*", "effect": "deny"}])  # the last one is an online service; pictures are made here
+def planned(x):
+    """Runs a planned task in a chat of its own. It asks for the same OKs as always, and tells the phone when it needs one and when it is done."""
+    mo = next((m for m in local_models() if m["id"] == x["task"].get("model")), None) or local_models()[0]; i = secrets.token_hex(8); now = int(time.time()); say = lambda t: KIT.tell_quiet(t, qm.desktop_env())
+    with TLOCK: t = TALKS[i] = Talk({"id": i, "title": "Planned: " + qm.one_line(x["text"], 48), "created": now, "updated": now, "model": mo["id"], "room": mo["room"], "tools": [k for k in TOOLS if k in x["task"].get("tools", [])], "deep": True, "ask": True, "_planned": True, "ms": [{"role": "user", "_at": now, "content": x["text"] + "\n\n(Planned by the user. They may not be there now, so do as much as possible without questions, and end with a short report.)"}]})
+    t.start(); changed(); r = t.run; told = set()
+    while t.run is r and time.time() - now < 5400:
+        time.sleep(1)
+        for a in list(ASKED.values()):
+            if a["talk"] is t and a["id"] not in told: told.add(a["id"]); say("Juno needs your OK for a planned task: " + a["title"])
+    if t.run is r: t.stop(); say("A planned task took too long and was stopped: " + qm.one_line(x["text"], 80)); return
+    say("Done: " + qm.one_line(x["text"], 80))
+def keep_plans():
+    while True:
+        try: KIT.due(lambda t: KIT.tell(t, qm.desktop_env()), lambda x: "model" in x["task"] and threading.Thread(target=planned, args=(x,), daemon=True).start())
+        except Exception as e: print("plans:", type(e).__name__, qm.one_line(e), flush=True)
+        time.sleep(15)
 def asks_first(s): return any(r["action"] == "*" and r["effect"] == "ask" for r in s.get("permissions") or [])
 
 class OpenCode:
@@ -1481,6 +1602,10 @@ def readable(p, most=2_000_000):
             return "\n".join(out)[:most]
         return "\n\n".join(plain(re.sub(r"</(?:w:p|a:p|text:p|text:h|w:tr|table:table-row)>", "\n", re.sub(r"<(?:w:tab|w:br|text:tab|text:line-break)[^>]*/>|</(?:w:tc|table:table-cell)>", "\t", x))) for x in part.values())[:most]
     return text_of(p)
+def png_jpg(p):
+    """A picture file as the apps and the model get it."""
+    from PIL import Image, ImageOps
+    im = ImageOps.exif_transpose(Image.open(p)); im = im.convert("RGBA"); bg = Image.new("RGBA", im.size, "white"); bg.alpha_composite(im); im = bg.convert("RGB"); im.thumbnail((2048, 2048)); o = io.BytesIO(); im.save(o, "JPEG", quality=90); return base64.b64encode(o.getvalue()).decode()
 def PDF_text(p):
     with open(p, encoding="utf8", errors="replace") as f: return f.read(3_000_000)
 def beginning(p, most):
@@ -1643,8 +1768,9 @@ def op_learned(q, dev, out):
     kinds = [{"name": KINDS[k][0], "about": KINDS[k][1], "on": k in t["tools"] if t else True, "always": False, "tools": [{"name": f["function"]["name"].replace("_", " "), "about": short_(f)} for f in TOOLS[k]]} for k in TOOLS]
     kinds.append({"name": "Pictures and videos", "about": "Makes and changes pictures, and makes short videos.", "on": os.path.isdir(COMFY_DIR), "always": True, "tools": [{"name": f["function"]["name"].replace("_", " "), "about": short_(f)} for f in PICTURE]})
     kinds.append({"name": "Its own setup", "about": "Knows how this setup works, and saves lessons.", "on": True, "always": True, "tools": [{"name": f["function"]["name"].replace("_", " "), "about": short_(f)} for f in SETUP]})
+    kinds.append({"name": "Everyday things", "about": "Sums, weather, reminders and planned tasks, laptop controls, your phone and the clipboard.", "on": True, "always": True, "tools": [{"name": f["function"]["name"].replace("_", " "), "about": short_(f)} for f in DAILY]})
     kinds.append({"name": "Cards", "about": "Shows choices, plans, facts, checklists, charts and costs as cards instead of text.", "on": True, "always": True, "tools": [{"name": "show card", "about": "Shows a card in the app."}]})
-    out.put({"t": "ok", "memories": [{"text": x, "date": "", "id": x} for x in mem], "lessons": les, "kinds": kinds, "chat": t["title"] if t else ""})
+    out.put({"t": "ok", "plans": [{"text": x["text"], "date": ("Task, " if "task" in x else "Reminder, ") + KIT.when(x["at"]) + (", " + x["repeat"] if x["repeat"] else ""), "id": x["id"]} for x in KIT.reminders()], "memories": [{"text": x, "date": "", "id": x} for x in mem], "lessons": les, "kinds": kinds, "chat": t["title"] if t else ""})
 def op_guide(q, dev, out):
     """The guide for using the screen: every app with its shortcuts, or all there is about one app."""
     e, apps = GUIDE._read_guides(); first = lambda b, k: next((l[len(k):].strip() for l in b.splitlines() if l.startswith(k)), "")
@@ -1655,6 +1781,7 @@ def op_unlearn(q, dev, out):
     """Forgets one memory or lesson. The user tapped it and confirmed."""
     if q.get("what") == "memory": memory("forget", str(q.get("item") or "")[:500])
     elif q.get("what") == "lesson": SELF.unlearn(q.get("item") or "")
+    elif q.get("what") == "plan": KIT.reminder_cancel(q.get("item") or "")
     else: raise RuntimeError("Choose a memory or a lesson.")
     out.put({"t": "ok"})
 
@@ -1875,4 +2002,5 @@ async def main():
 
 if __name__ == "__main__":
     os.makedirs(CONF, mode=0o700, exist_ok=True); threading.Thread(target=desk, daemon=True).start()
+    threading.Thread(target=keep_plans, daemon=True).start()
     threading.Thread(target=OC.listen, daemon=True).start(); asyncio.run(main()); os._exit(0)

@@ -127,9 +127,17 @@ While Juno uses the screen, the pointer glows blue and carries the name Juno and
 ~ card cards options pick choose plan checklist chart costs total checkout bill ui element show_card dynamic
 Juno shows cards instead of text where that is clearer (tool show_card): options you can tap to pick, plans, facts, checklists, charts, costs with a total. When the browser is on a checkout, cart or payment page, it reads the page and shows what is bought, the total, how it is paid and the refund rule, also inside both questions. It is read from the picture, so check it on the page.
 
-## PDFs
-~ pdf make document table tables layout broken words libreoffice markdown juno-pdf
-make_pdf lays out Markdown or an HTML file with ~/.local/bin/juno-pdf: words in tables stay whole, rows stay together, headings repeat on each page. By hand: juno-pdf OUT.pdf FILE.md. It has no access to the network. Don't use LibreOffice to turn HTML into a PDF: it breaks words in narrow columns.
+## Documents: PDF, Word, PowerPoint, Excel, and graphs
+~ pdf make document word docx powerpoint ppt pptx slides presentation excel xlsx spreadsheet table layout broken words libreoffice markdown juno-pdf plot graph
+make_document lays out Markdown or an HTML file; the ending decides: .pdf, .docx, .pptx or .xlsx. In PowerPoint every ## starts a slide. In Excel every table is a sheet, and formulas work. Then Juno looks at the first page. make_plot draws line, bar, scatter, pie and histogram graphs. By hand: juno-pdf OUT.pdf FILE.md. Don't use LibreOffice to turn HTML into a PDF: it breaks words in narrow columns.
+
+## Reminders and planned tasks
+~ schedule scheduled task remind reminder later every day weekly automatic routine planned cancel cron
+Ask in a chat: "remind me tomorrow at 6" or "every weekday at 8, look up the tech news". A reminder shows on the laptop, and on the phone over KDE Connect. A task is done by Juno itself in a new chat called "Planned: …", with the model and tools of the chat it was planned in, and waits in the same line for the graphics card as everything else. It asks for the same OKs as always and tells the phone when it needs one and when it is done. Repeat: hourly, daily, weekdays, weekly, monthly. See and cancel them under Learned, Planned. The laptop has to be on; what was missed comes when it is back. A planned task can't plan more tasks or use an online model. They are kept in ~/.local/share/qwen-chat/reminders.json.
+
+## Everyday tools
+~ calculate sum weather volume brightness music dark mode lock phone ring find clipboard copy move zip trash files picture look
+Sums are calculated exactly, not guessed. Weather comes from Open-Meteo, which gets only the name of the place. Laptop: volume, mute, brightness, play, pause, next, dark or light, notifications, lock. Phone over KDE Connect: ring, notification, text, link. Files: copy, move, folders, zip, unzip and the trash; nothing is ever replaced, and the trash asks twice. Juno can look at pictures and PDF pages. Pages that the search service can't read are opened in a hidden browser without your sign-ins. The code is ~/.local/bin/juno-kit.
 
 ## Which window Juno types into
 ~ wrong window typed into claude keyboard focus firefox invisible browser address open_link

@@ -1,0 +1,426 @@
+#!/usr/bin/python3 -I
+"""Juno's everyday tools: sums, weather, reminders, laptop controls, the phone, Word and Excel files, and pages that need a real browser.
+
+Each function does one thing and returns words. Asking the user is the job of qwen-chat-link, which uses them.
+  juno-kit calc "19*1.18"   juno-kit weather Ooty   juno-kit laptop "volume 40"   juno-kit reminders
+"""
+import ast, contextlib, datetime, html, html.parser, ipaddress, json, math, operator, os, re, secrets, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request, zipfile
+HOME = os.path.expanduser("~"); BASE = os.environ.get("QWEN_CHAT_DIR") or HOME + "/.local/share/qwen-chat"; LOCK = threading.RLock()
+def sh(*a, timeout=15, env=None):
+    try: r = subprocess.run(a, capture_output=True, text=True, timeout=timeout, env=env, errors="replace"); return r.returncode, (r.stdout or r.stderr).strip()
+    except (OSError, subprocess.SubprocessError) as e: return 1, str(e)[:200]
+
+# ---------- sums ----------
+OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.USub: operator.neg, ast.UAdd: operator.pos}
+def day(x): return datetime.date.fromisoformat(str(x)[:10])
+FUN = {**{n: getattr(math, n) for n in ("sqrt", "sin", "cos", "tan", "log", "log10", "log2", "exp", "ceil", "floor", "radians", "degrees", "hypot")}, "round": round, "abs": abs, "min": min, "max": max, "sum": lambda *a: sum(a[0] if len(a) == 1 and isinstance(a[0], (list, tuple)) else a), "days": lambda a, b: (day(b) - day(a)).days, "date": lambda a, n: str(day(a) + datetime.timedelta(days=int(n)))}
+def calc(t):
+    """Exact arithmetic, without running any code."""
+    s = str(t or "").strip().replace("×", "*").replace("÷", "/").replace("−", "-").replace("^", "**"); s = re.sub(r"[₹$€£]\s*", "", s); s = re.sub(r"(?<=\d),(?=\d{2,3}(?:\D|$))", "", s) if not re.search(r"[a-z]\w*\(", s, re.I) else s
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*%\s*of\s*", r"\1/100*", s); s = re.sub(r"(\d+(?:\.\d+)?)\s*%(?!\s*[\d(])", r"(\1/100)", s)
+    if not s or len(s) > 400: raise RuntimeError("Give a sum, such as 3*1299*1.05.")
+    def go(n):
+        if isinstance(n, ast.Expression): return go(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float, str)) and not isinstance(n.value, bool): return n.value
+        if isinstance(n, (ast.List, ast.Tuple)): return [go(x) for x in n.elts]
+        if isinstance(n, ast.UnaryOp) and type(n.op) in OPS: return OPS[type(n.op)](go(n.operand))
+        if isinstance(n, ast.BinOp):
+            a, b = go(n.left), go(n.right)
+            if isinstance(a, str) or isinstance(b, str): raise RuntimeError("Only numbers can be calculated.")
+            if isinstance(n.op, ast.Pow):
+                if abs(b) > 1000 or abs(a) > 1e12: raise RuntimeError("That number gets too large.")
+                return a ** b
+            if type(n.op) in OPS: return OPS[type(n.op)](a, b)
+        if isinstance(n, ast.Name) and n.id in ("pi", "e"): return getattr(math, n.id)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in FUN and not n.keywords: return FUN[n.func.id](*map(go, n.args))
+        raise RuntimeError("That isn't a sum. Use numbers, + - * / ** ( ), sqrt, round, min, max, sum, days(\"2026-12-29\", \"2027-01-02\").")
+    try: v = go(ast.parse(s, mode="eval"))
+    except ZeroDivisionError: raise RuntimeError("That divides by zero.")
+    except (SyntaxError, ValueError, TypeError, OverflowError) as e: raise RuntimeError(f"That sum can't be read: {str(e)[:80]}")
+    if isinstance(v, float): v = round(v, 10); v = int(v) if v.is_integer() and abs(v) < 1e15 else v
+    return f"{v:,}" if isinstance(v, (int, float)) else str(v)
+
+# ---------- weather ----------
+SKY = {0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "fog", 51: "light drizzle", 53: "drizzle", 55: "drizzle", 61: "light rain", 63: "rain", 65: "heavy rain", 66: "freezing rain", 67: "freezing rain", 71: "light snow", 73: "snow", 75: "heavy snow", 80: "showers", 81: "showers", 82: "heavy showers", 95: "thunderstorm", 96: "thunderstorm with hail", 99: "thunderstorm with hail"}
+def get(url, timeout=12):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=timeout) as r: return json.load(r)
+    except (OSError, ValueError): raise RuntimeError("The weather service could not be reached.")
+def weather(place):
+    q = str(place or "").strip()[:80]; r = get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=" + urllib.parse.quote(q.split(",")[0].strip())).get("results") if q else None
+    if not r: raise RuntimeError(f"No place called “{q}” was found. Give a town.")
+    p = r[0]; d = get(f"https://api.open-meteo.com/v1/forecast?latitude={p['latitude']}&longitude={p['longitude']}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&forecast_days=7&timezone=auto"); c, y = d["current"], d["daily"]
+    return f"Weather in {p['name']}, {p.get('admin1', '')}, {p.get('country', '')} (Open-Meteo):\nNow {c['temperature_2m']:.0f} °C, feels like {c['apparent_temperature']:.0f}, {SKY.get(c['weather_code'], 'unknown')}, wind {c['wind_speed_10m']:.0f} km/h.\n" + "\n".join(f"{datetime.date.fromisoformat(t):%a %d %b}: {y['temperature_2m_min'][i]:.0f} to {y['temperature_2m_max'][i]:.0f} °C, {SKY.get(y['weather_code'][i], '')}, rain {y['precipitation_probability_max'][i] or 0}%, sun {y['sunrise'][i][-5:]} to {y['sunset'][i][-5:]}" for i, t in enumerate(y["time"]))
+
+# ---------- reminders ----------
+def rfile(): return BASE + "/reminders.json"
+def reminders():
+    try: return json.load(open(rfile()))
+    except (OSError, ValueError): return []
+def keep(l):
+    os.makedirs(BASE, mode=0o700, exist_ok=True); f = rfile()
+    with open(os.open(f + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as o: json.dump(l, o, ensure_ascii=False)
+    os.replace(f + ".tmp", f)
+when = lambda t: datetime.datetime.fromtimestamp(t).strftime("%a %d %b, %H:%M")
+def after(ts, repeat):
+    """The next time after now, at the same clock time."""
+    n = datetime.datetime.fromtimestamp(ts); now = datetime.datetime.now(); first = n.day
+    while n <= now:
+        if repeat == "hourly": n += datetime.timedelta(hours=1)
+        elif repeat == "weekly": n += datetime.timedelta(days=7)
+        elif repeat == "monthly":
+            y, m = (n.year + 1, 1) if n.month == 12 else (n.year, n.month + 1); last = (datetime.date(y + m // 12, m % 12 + 1, 1) - datetime.timedelta(days=1)).day; n = n.replace(year=y, month=m, day=min(first, last))
+        else:
+            n += datetime.timedelta(days=1)
+            while repeat == "weekdays" and n.weekday() > 4: n += datetime.timedelta(days=1)
+    return n.timestamp()
+REPEAT = ("hourly", "daily", "weekdays", "weekly", "monthly")
+def remind(text, at="", minutes=None, repeat="", task=None):
+    """task: what a task needs to run, such as its model. Without it, this is a reminder."""
+    t = re.sub(r"\s+", " ", str(text or "")).strip()[:300 if task is None else 3000]
+    if not t: raise RuntimeError("Say what to be reminded of, or what to do.")
+    if minutes not in (None, ""):
+        try: ts = time.time() + float(minutes) * 60
+        except (TypeError, ValueError): raise RuntimeError("minutes has to be a number.")
+    else:
+        try: d = datetime.datetime.fromisoformat(str(at).strip()); ts = d.timestamp()
+        except ValueError: raise RuntimeError("Give at as YYYY-MM-DD HH:MM, or minutes from now.")
+    if ts < time.time() - 30: raise RuntimeError(f"{when(ts)} is in the past. It is {when(time.time())} now.")
+    if ts > time.time() + 3 * 366 * 86400: raise RuntimeError("That is more than three years away.")
+    r = str(repeat or "").strip().lower()
+    if r in ("", "none", "once", "no"): r = ""
+    elif r not in REPEAT: raise RuntimeError("repeat can be " + ", ".join(REPEAT) + ".")
+    while r == "weekdays" and datetime.datetime.fromtimestamp(ts).weekday() > 4: ts = (datetime.datetime.fromtimestamp(ts) + datetime.timedelta(days=1)).timestamp()
+    if len(reminders()) >= 60: raise RuntimeError("There are already 60. Cancel some first.")
+    with LOCK: l = reminders(); l.append({"id": secrets.token_hex(3), "text": t, "at": int(ts), "repeat": r, **({"task": task} if task is not None else {})}); keep(sorted(l, key=lambda x: x["at"]))
+    if task is not None: return f"Task planned for {when(ts)}" + (f", then {r}" if r else "") + ". It runs in a chat of its own. The laptop has to be on, else it runs when the laptop is back."
+    return f"Reminder set for {when(ts)}" + (f", {r}" if r else "") + f": {t}. It shows on the laptop and, if it is in reach, on the phone. The laptop has to be on."
+def reminder_list(): return "\n".join(f"{x['id']}: {'task' if 'task' in x else 'reminder'}, {when(x['at'])}{', ' + x['repeat'] if x['repeat'] else ''}: {x['text']}" for x in reminders()) or "Nothing is planned."
+def reminder_cancel(i):
+    with LOCK:
+        l = reminders(); k = [x for x in l if x["id"] == str(i).strip() or str(i).strip().lower() in x["text"].lower() and len(str(i).strip()) > 2]
+        if len(k) != 1: raise RuntimeError(("Several match. " if k else "There is no such one. ") + "They are:\n" + reminder_list())
+        keep([x for x in l if x is not k[0]]); return "Cancelled: " + k[0]["text"]
+def due(tell, run=None):
+    """Shows what is due. After the laptop was off, late ones still come, and say so."""
+    with LOCK:
+        l = reminders(); now = time.time(); d = [x for x in l if x["at"] <= now]
+        if not d: return 0
+        left = [x for x in l if x["at"] > now]
+        for x in d:
+            if x["repeat"]: left.append({**x, "at": int(after(x["at"], x["repeat"]))})
+        keep(sorted(left, key=lambda x: x["at"]))
+    for x in d:
+        if "task" in x: run and run(x); continue
+        tell(x["text"] + (f" (for {when(x['at'])})" if now - x["at"] > 300 else ""))
+    return len(d)
+def tell(t, env=None):
+    sh("/usr/bin/notify-send", "-a", "Juno", "-i", "juno", "-u", "critical", "Reminder", html.escape(t), env=env); phone("notify", "Reminder: " + t, env)
+
+def tell_quiet(t, env=None): sh("/usr/bin/notify-send", "-a", "Juno", "-i", "juno", "Juno", html.escape(t), env=env); phone("notify", t, env)
+
+# ---------- the phone, through KDE Connect ----------
+def phone(what, text="", env=None):
+    c, l = sh("/usr/bin/kdeconnect-cli", "-a", "--id-only", env=env); ids = re.findall(r"^[0-9a-f_]{16,}$", l, re.M) if not c else []
+    if not ids: return "The phone is not in reach. KDE Connect needs it on the same network."
+    a = {"ring": ["--ring"], "notify": ["--ping-msg", text[:300]], "text": ["--share-text", text[:5000]], "link": ["--share", text]}.get(what)
+    if not a: raise RuntimeError("Use ring, notify, text or link.")
+    if what == "link" and not re.fullmatch(r"https?://\S+", text): raise RuntimeError("A link starts with https://")
+    c, o = sh("/usr/bin/kdeconnect-cli", "-d", ids[0], *a, env=env); return {"ring": "The phone is ringing.", "notify": "The phone shows it.", "text": "The text is on the phone.", "link": "The link is on the phone."}[what] if not c else "It did not reach the phone: " + o[:200]
+
+# ---------- the laptop ----------
+def players(env):
+    c, o = sh("/usr/bin/gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.ListNames", env=env); l = re.findall(r"'(org\.mpris\.MediaPlayer2\.[^']+)'", o)
+    play = lambda n: "Playing" in sh("/usr/bin/gdbus", "call", "--session", "--dest", n, "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.freedesktop.DBus.Properties.Get", "org.mpris.MediaPlayer2.Player", "PlaybackStatus", env=env)[1]; return sorted(l, key=lambda n: not play(n))
+def volume(env): return sh("/usr/bin/wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@", env=env)[1]
+def laptop(what, env=None):
+    """volume 40, volume up, volume down, mute, unmute, brightness 60, play, pause, next, previous, dark, light, quiet, notifications, lock."""
+    w = re.sub(r"[\s_%]+", " ", str(what or "").lower()).strip(); S = "@DEFAULT_AUDIO_SINK@"
+    if m := re.fullmatch(r"volume (?:to )?(\d{1,3}|up|down)", w):
+        if m[1].isdigit(): sh("/usr/bin/wpctl", "set-mute", S, "0", env=env)
+        c, o = sh("/usr/bin/wpctl", "set-volume", "-l", "1.0", S, f"{min(100, int(m[1]))}%" if m[1].isdigit() else "10%+" if m[1] == "up" else "10%-", env=env)
+        return "Now " + volume(env) if not c else o
+    if w in ("mute", "unmute"): sh("/usr/bin/wpctl", "set-mute", S, "1" if w == "mute" else "0", env=env); return "Now " + volume(env)
+    if m := re.fullmatch(r"brightness (?:to )?(\d{1,3})", w):
+        d = sorted(os.listdir("/sys/class/backlight")) if os.path.isdir("/sys/class/backlight") else []
+        if not d: raise RuntimeError("Only the built-in screen's brightness can be set, and it was not found.")
+        top = int(open(f"/sys/class/backlight/{d[0]}/max_brightness").read()); v = round(top * max(3, min(100, int(m[1]))) / 100); c, o = sh("/usr/bin/busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", d[0], str(v), env=env)
+        return f"The laptop's own screen is at {round(v / top * 100)}%." if not c else o
+    if w in ("play", "pause", "next", "previous", "stop music"):
+        l = players(env)
+        if not l: return "No music or video app is open."
+        c, o = sh("/usr/bin/gdbus", "call", "--session", "--dest", l[0], "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.mpris.MediaPlayer2.Player." + {"play": "Play", "pause": "Pause", "stop music": "Pause", "next": "Next", "previous": "Previous"}[w], env=env); return f"Done, in {l[0].split('.')[3]}." if not c else o
+    G = {"dark": ("org.gnome.desktop.interface", "color-scheme", "prefer-dark"), "light": ("org.gnome.desktop.interface", "color-scheme", "default"), "quiet": ("org.gnome.desktop.notifications", "show-banners", "false"), "notifications": ("org.gnome.desktop.notifications", "show-banners", "true")}
+    if w in G: c, o = sh("/usr/bin/gsettings", "set", *G[w], env=env); return {"dark": "Dark mode is on.", "light": "Light mode is on.", "quiet": "Notifications are off until you say otherwise.", "notifications": "Notifications are on."}[w] if not c else o
+    if w == "lock": c, o = sh("/usr/bin/loginctl", "lock-session", env=env); return "The laptop is locked. Only the user can unlock it." if not c else o
+    raise RuntimeError("Use one of: " + laptop.__doc__)
+
+# ---------- files ----------
+def pack(paths, to):
+    if os.path.exists(to): raise RuntimeError("There is already a file with that name.")
+    n = 0
+    with zipfile.ZipFile(to + ".part", "w", zipfile.ZIP_DEFLATED) as z:
+        for p in paths:
+            if os.path.isfile(p): z.write(p, os.path.basename(p)); n += 1
+            for d, ds, fs in os.walk(p) if os.path.isdir(p) else []:
+                ds[:] = [x for x in ds if not x.startswith(".")]
+                for f in fs:
+                    q = os.path.join(d, f)
+                    if not f.startswith(".") and os.path.isfile(q) and not os.path.islink(q): z.write(q, os.path.relpath(q, os.path.dirname(p.rstrip("/")))); n += 1
+    os.replace(to + ".part", to); return n
+def unpack(p, to):
+    """Into a new folder only. Names that point elsewhere, and bombs, are refused."""
+    if os.path.exists(to): raise RuntimeError("There is already something with that name. Give a new folder.")
+    try: z = zipfile.ZipFile(p)
+    except (zipfile.BadZipFile, OSError): raise RuntimeError("Only .zip files can be unpacked, and this one can't be read.")
+    with z:
+        l = z.infolist(); base = os.path.abspath(to)
+        if len(l) > 20000 or sum(i.file_size for i in l) > min(20 << 30, shutil.disk_usage(os.path.dirname(base)).free // 2): raise RuntimeError("What is in it is too large.")
+        for i in l:
+            if not os.path.abspath(os.path.join(base, i.filename)).startswith(base + "/") and i.filename.strip("/.") or (i.external_attr >> 16) & 0o170000 == 0o120000: raise RuntimeError("This archive tries to write outside its folder. It was not unpacked.")
+        z.extractall(base)
+    return len(l)
+E_ = lambda t: html.escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(t)), quote=True)
+def rows_of(t):
+    """Every table in a Markdown text, or CSV lines: [(name, rows)]."""
+    out, cur, name = [], [], ""
+    for l in str(t).replace("\r", "").split("\n") + [""]:
+        if l.strip().startswith("|"):
+            if not re.fullmatch(r"\s*\|?[\s:|-]+\|?\s*", l): cur.append([re.sub(r"\*\*|`", "", c.strip()).replace("\\|", "|") for c in re.split(r"(?<!\\)\|", l.strip().strip("|"))])
+        else:
+            if cur: out.append((name or f"Sheet{len(out) + 1}", cur)); cur = []; name = ""
+            if m := re.match(r"#+\s+(.*)", l): name = m[1].strip()
+    if not out:
+        import csv, io; r = [x for x in csv.reader(io.StringIO(str(t).strip())) if x]
+        if r and max(map(len, r)) > 1: out = [("Sheet1", r)]
+    return out
+def excel(p, text):
+    """A workbook with a sheet for each table: bold headings, real numbers, and formulas for cells that start with =."""
+    t = rows_of(text)
+    if not t: raise RuntimeError("An Excel file needs at least one table, with | between the columns.")
+    col = lambda i: (chr(64 + i // 26) if i >= 26 else "") + chr(65 + i % 26); names = []
+    for n, _ in t:
+        b = re.sub(r"[\\/*?:\[\]]", " ", n).strip()[:28] or "Sheet"; x, k = b, 2
+        while x.lower() in map(str.lower, names): x = f"{b[:25]} {k}"; k += 1
+        names.append(x)
+    def sheet(rows):
+        w = max(map(len, rows)); width = [min(60, max([8] + [len(r[i]) + 2 for r in rows if i < len(r)])) for i in range(w)]; o = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>' + "".join(f'<col min="{i + 1}" max="{i + 1}" width="{x}" customWidth="1"/>' for i, x in enumerate(width)) + "</cols><sheetData>"
+        for y, r in enumerate(rows):
+            o += f'<row r="{y + 1}">'
+            for i, c in enumerate(r):
+                a = f"{col(i)}{y + 1}"; m = re.fullmatch(r"(₹|\$|€|£)?\s*(-?\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)(\s*%)?", c)
+                if y and c.startswith("=") and not re.search(r"\b(?:WEBSERVICE|HYPERLINK|DDE|CALL|EXEC)\b|\|", c, re.I): o += f'<c r="{a}" s="2"><f>{E_(c[1:])}</f></c>'
+                elif y and m and not re.fullmatch(r"0\d+", m[2]): v = float(m[2].replace(",", "")); o += f'<c r="{a}" s="{4 if m[3] else 3 if m[1] == "₹" else 2}"><v>{v / 100 if m[3] else v!r}</v></c>'
+                else: o += f'<c r="{a}" t="inlineStr" s="{0 if y else 1}"><is><t xml:space="preserve">{E_(c)}</t></is></c>'
+            o += "</row>"
+        return o + "</sheetData></worksheet>"
+    R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"; X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + "".join(f'<Override PartName="/xl/worksheets/sheet{i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' for i in range(len(t))) + "</Types>")
+        z.writestr("_rels/.rels", X + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="{R}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        z.writestr("xl/workbook.xml", X + f'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="{R}"><sheets>' + "".join(f'<sheet name="{E_(n)}" sheetId="{i + 1}" r:id="r{i + 1}"/>' for i, n in enumerate(names)) + '</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels", X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + "".join(f'<Relationship Id="r{i + 1}" Type="{R}/worksheet" Target="worksheets/sheet{i + 1}.xml"/>' for i in range(len(t))) + f'<Relationship Id="s" Type="{R}/styles" Target="styles.xml"/></Relationships>')
+        z.writestr("xl/styles.xml", X + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="170" formatCode="&quot;₹&quot;#,##0.##"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF12323A"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="5"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf/><xf numFmtId="170" applyNumberFormat="1"/><xf numFmtId="10" applyNumberFormat="1"/></cellXfs></styleSheet>')
+        for i, (_, r) in enumerate(t): z.writestr(f"xl/worksheets/sheet{i + 1}.xml", sheet(r))
+    return len(t)
+class Doc(html.parser.HTMLParser):
+    """Turns the simple HTML of juno-pdf into the paragraphs and tables of a Word file."""
+    def __init__(self): super().__init__(convert_charrefs=True); self.o, self.run, self.st, self.b, self.i, self.m, self.lists, self.cell, self.box = [], [], "", 0, 0, 0, [], None, 0
+    def flush(self, keep=False):
+        if self.run or keep:
+            n = f'<w:pStyle w:val="{self.st}"/>' if self.st else ""; n += f'<w:ind w:left="{360 * max(1, len(self.lists))}" w:hanging="260"/>' if self.lists else '<w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="E2980C"/></w:pBdr>' if self.box else ""
+            (self.o if self.cell is None else self.cell).append(f"<w:p><w:pPr>{n}</w:pPr>{''.join(self.run)}</w:p>")
+        self.run = []
+    def text(self, t): self.run.append("<w:r><w:rPr>" + ("<w:b/>" if self.b else "") + ("<w:i/>" if self.i else "") + ('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>' if self.m else "") + f'</w:rPr><w:t xml:space="preserve">{E_(t)}</w:t></w:r>')
+    def handle_starttag(self, t, a):
+        if t in ("h1", "h2", "h3", "h4"): self.flush(); self.st = "Heading" + str(min(3, int(t[1])))
+        elif t in ("p", "div"): self.flush()
+        elif t in ("ul", "ol"): self.flush(); self.lists.append([t, int(dict(a).get("start") or 1) - 1])
+        elif t == "li": self.flush(); self.lists[-1][1] += 1; self.text("•  " if self.lists[-1][0] == "ul" else f"{self.lists[-1][1]}.  ")
+        elif t in ("b", "strong"): self.b += 1
+        elif t in ("i", "em"): self.i += 1
+        elif t in ("code", "pre"): self.m += 1; t == "pre" and self.flush()
+        elif t == "br": self.run.append("<w:r><w:br/></w:r>")
+        elif t == "blockquote": self.flush(); self.box += 1
+        elif t == "table": self.flush(); self.rows = []
+        elif t == "tr": self.rows.append([])
+        elif t in ("td", "th"): self.cell = []; self.b += t == "th"; self.head = t == "th"
+    def handle_endtag(self, t):
+        if t in ("h1", "h2", "h3", "h4", "p", "div", "li"): self.flush(); self.st = ""
+        elif t in ("ul", "ol"): self.flush(); self.lists.pop()
+        elif t in ("b", "strong"): self.b -= 1
+        elif t in ("i", "em"): self.i -= 1
+        elif t in ("code", "pre"): t == "pre" and self.flush(); self.m -= 1
+        elif t == "blockquote": self.flush(); self.box -= 1
+        elif t in ("td", "th"): self.flush(not self.cell); self.b -= t == "th"; self.rows[-1].append((self.head, "".join(self.cell))); self.cell = None
+        elif t == "table":
+            n = max((len(r) for r in self.rows), default=1); size = [max([4] + [min(46, len(re.sub(r"<[^>]+>", "", r[i][1]))) for r in self.rows if i < len(r)]) for i in range(n)]; w = [round(9600 * x / sum(size)) for x in size]; low = [max(900, max([0] + [150 * len(y) for r in self.rows if i < len(r) for y in re.sub(r"<[^>]+>", " ", r[i][1]).split()]) + 220) for i in range(n)]
+            for _ in range(4):
+                short = [i for i in range(n) if w[i] < min(low[i], 9600 // n * 2)]
+                if not short: break
+                for i in short:
+                    need = min(low[i], 9600 // n * 2) - w[i]; j = max(range(n), key=lambda k: w[k] - low[k]); w[i] += need; w[j] -= need
+            self.o.append('<w:tbl><w:tblPr><w:tblW w:w="9600" w:type="dxa"/><w:tblBorders>' + "".join(f'<w:{s} w:val="single" w:sz="4" w:color="B9C8C4"/>' for s in ("top", "bottom", "insideH")) + '</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>' + "".join(f'<w:gridCol w:w="{x}"/>' for x in w) + "</w:tblGrid>" + "".join("<w:tr><w:trPr><w:cantSplit/>" + ("<w:tblHeader/>" if r and r[0][0] else "") + "</w:trPr>" + "".join(f'<w:tc><w:tcPr><w:tcW w:w="{w[i]}" w:type="dxa"/>' + ('<w:shd w:val="clear" w:color="auto" w:fill="DCE9E4"/>' if h else "") + f"</w:tcPr>{x}</w:tc>" for i, (h, x) in enumerate(r + [(False, "<w:p/>")] * (n - len(r)))) + "</w:tr>" for r in self.rows) + "</w:tbl><w:p/>")
+    def handle_data(self, d):
+        if d.strip() or self.run and d: self.text(d if self.m else re.sub(r"\s+", " ", d))
+def word(p, page):
+    """page: simple HTML, as juno-pdf makes it from Markdown."""
+    d = Doc(); d.feed(page); d.close(); d.flush(); W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'; X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'; T = "application/vnd.openxmlformats-officedocument.wordprocessingml."
+    st = lambda i, n, z, b, a: f'<w:style w:type="paragraph" w:styleId="{i}"><w:name w:val="{n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="{b}" w:after="{a}"/><w:outlineLvl w:val="{int(i[-1]) - 1}"/></w:pPr><w:rPr><w:b/><w:color w:val="12323A"/><w:sz w:val="{z}"/></w:rPr></w:style>'
+    if not d.o: raise RuntimeError("There is nothing to put into the document.")
+    with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", X + f'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="{T}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="{T}styles+xml"/></Types>')
+        z.writestr("_rels/.rels", X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+        z.writestr("word/_rels/document.xml.rels", X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+        z.writestr("word/styles.xml", X + f'<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="100" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>{st("Heading1", "heading 1", 40, 0, 160)}{st("Heading2", "heading 2", 28, 280, 100)}{st("Heading3", "heading 3", 24, 200, 60)}</w:styles>')
+        z.writestr("word/document.xml", X + f'<w:document {W}><w:body>{"".join(d.o)}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1100" w:right="1150" w:bottom="1100" w:left="1150" w:header="600" w:footer="600" w:gutter="0"/></w:sectPr></w:body></w:document>')
+
+def slides(p, page):
+    """A presentation from simple HTML: the first heading is the title slide, every other heading of level 1 or 2 starts a slide."""
+    X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'; A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"'; R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"; W, H = 12192000, 6858000
+    class S(html.parser.HTMLParser):
+        def __init__(s): super().__init__(convert_charrefs=True); s.l, s.kind, s.t, s.b, s.lv, s.row = [], "", [], 0, 0, None
+        def cur(s):
+            if not s.l: s.l.append({"title": "", "body": [], "tables": [], "pics": []})
+            return s.l[-1]
+        def end(s):
+            t = [(b, x) for b, x in s.t if x]; s.t = []
+            if not "".join(x for _, x in t).strip(): return
+            if s.kind == "head": s.l.append({"title": "".join(x for _, x in t).strip(), "body": [], "tables": [], "pics": []})
+            else: s.cur()["body"].append((s.kind or "p", max(0, s.lv - 1), t))
+        def handle_starttag(s, t, a):
+            if t in ("h1", "h2"): s.end(); s.kind = "head"
+            elif t in ("h3", "h4"): s.end(); s.kind = "sub"
+            elif t in ("p", "div", "blockquote", "pre"): s.row is None and s.end(); s.kind = "p" if s.lv == 0 else "li"
+            elif t in ("ul", "ol"): s.end(); s.lv += 1
+            elif t == "li": s.end(); s.kind = "li"
+            elif t in ("b", "strong"): s.b += 1
+            elif t == "br": s.t.append((0, " "))
+            elif t == "table": s.end(); s.cur()["tables"].append([])
+            elif t == "tr": s.cur()["tables"][-1].append([])
+            elif t in ("td", "th"): s.row = []
+            elif t == "img" and (m := re.match(r"data:image/(png|jpeg);base64,(.+)", dict(a).get("src") or "", re.S)): s.cur()["pics"].append((m[1], m[2]))
+        def handle_endtag(s, t):
+            if t in ("h1", "h2", "h3", "h4", "p", "div", "li", "blockquote", "pre") and s.row is None: s.end(); s.kind = ""
+            elif t in ("ul", "ol"): s.end(); s.lv -= 1
+            elif t in ("b", "strong"): s.b -= 1
+            elif t in ("td", "th"): s.cur()["tables"][-1][-1].append("".join(s.row).strip()); s.row = None
+        def handle_data(s, d): d = re.sub(r"\s+", " ", d); s.row.append(d) if s.row is not None else s.t.append((s.b > 0, d))
+    q = S(); q.feed(page); q.close(); q.end(); l = [x for x in q.l if x["title"] or x["body"] or x["tables"] or x["pics"]]
+    if not l: raise RuntimeError("There is nothing to put on the slides.")
+    done = []
+    for x in l:  # too much for one slide goes on to the next
+        room = 9 if not x["tables"] and not x["pics"] else 5; b = x["body"]; done.append({**x, "body": b[:room]})
+        for i in range(room, len(b), 9): done.append({"title": x["title"] + " (continued)", "body": b[i:i + 9], "tables": [], "pics": []})
+    run = lambda t, size, color, bold=False: f'<a:r><a:rPr lang="en-US" sz="{size}" b="{int(bold)}" dirty="0"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:latin typeface="Calibri"/></a:rPr><a:t>{E_(t)}</a:t></a:r>'
+    def box(i, name, x, y, w, h, paras, anchor="t", ph=""): return f'<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="{name}"/><p:cNvSpPr txBox="1"/><p:nvPr>{ph}</p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="{anchor}"><a:normAutofit/></a:bodyPr><a:lstStyle/>{paras}</p:txBody></p:sp>'
+    def rect(i, x, y, w, h, c, shape="rect"): return f'<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="Shape {i}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="{shape}"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="{c}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>'
+    out, media = [], []; M = 720000
+    for n, x in enumerate(done):
+        rel = []; plain = lambda t: "".join(z for _, z in t).strip()
+        if n == 0 and not x["tables"] and not x["pics"] and len(x["body"]) <= 2:
+            sub = "".join(f'<a:p><a:spcBef><a:spcPts val="900"/></a:spcBef>{run(plain(t), 2200, "C9D9D5")}</a:p>'.replace("<a:p><a:spcBef>", "<a:p><a:pPr><a:spcBef>").replace("</a:spcBef>", "</a:spcBef></a:pPr>") for _, _, t in x["body"])
+            sh_ = rect(2, 8700000, -900000, 5200000, 5200000, "FFB01F", "star4") + box(3, "Title", M, 2500000, 7600000, 2300000, f'<a:p>{run(x["title"], 5400 if len(x["title"]) < 34 else 4000, "F6F1E4", True)}</a:p>', "b") + (box(4, "Subtitle", M, 4950000, 9200000, 1200000, sub) if sub else ""); bg = "12323A"
+        else:
+            bg = "FFFFFF"; sh_ = rect(2, M, 1230000, 620000, 45000, "E2980C") + box(3, "Title", M, 420000, W - 2 * M, 740000, f'<a:p>{run(x["title"], 3200 if len(x["title"]) < 52 else 2400, "12323A", True)}</a:p>', "b"); left = bool(x["body"]) and bool(x["pics"] or x["tables"]); top = 1500000; hi = H - top - 560000; size = 2000 if len(x["body"]) < 7 and sum(len(plain(t)) for *_, t in x["body"]) < 520 and not left else 1600; k = 4
+            if x["body"]:
+                ps = ""
+                for kind, lv, t in x["body"]:
+                    pp = f'<a:pPr marL="{(lv + 1) * 285750}" indent="-285750"><a:spcBef><a:spcPts val="700"/></a:spcBef><a:buClr><a:srgbClr val="E2980C"/></a:buClr><a:buFont typeface="Arial"/><a:buChar char="&#8226;"/></a:pPr>' if kind == "li" else '<a:pPr><a:spcBef><a:spcPts val="900"/></a:spcBef><a:buNone/></a:pPr>'
+                    ps += f"<a:p>{pp}{''.join(run(z, size, '12323A' if kind == 'sub' else '22373B', bool(b) or kind == 'sub') for b, z in t)}</a:p>"
+                sh_ += box(k, "Text", M, top, (W - 2 * M) if not left else 4300000, hi, ps); k += 1
+            ox, ow = (M + 4600000, W - 2 * M - 4600000) if left else (M, W - 2 * M)
+            for t in x["tables"][:1]:
+                t = [r for r in t if r][:12]; c = max(map(len, t)); ln = [max(4, min(40, max(len(r[i]) for r in t if i < len(r)))) for i in range(c)]; ws = [round(ow * z / sum(ln)) for z in ln]; rh = min(560000, hi // len(t)); fs = 1600 if c < 5 and len(t) < 8 else 1300 if c < 7 and len(t) < 11 else 1100
+                cell = lambda v, hd, od: f'<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p>{run(v, fs, "FFFFFF" if hd else "22373B", hd)}</a:p></a:txBody><a:tcPr anchor="ctr" marL="110000" marR="110000">{"".join(f'<a:{e} w="0"><a:noFill/></a:{e}>' for e in ("lnL", "lnR", "lnT"))}<a:lnB w="6350"><a:solidFill><a:srgbClr val="CBD7D3"/></a:solidFill></a:lnB><a:solidFill><a:srgbClr val="{"12323A" if hd else "EEF3F1" if od else "FFFFFF"}"/></a:solidFill></a:tcPr></a:tc>'
+                sh_ += f'<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{k}" name="Table"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{ox}" y="{top}"/><a:ext cx="{ow}" cy="{rh * len(t)}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1"/><a:tblGrid>' + "".join(f'<a:gridCol w="{z}"/>' for z in ws) + "</a:tblGrid>" + "".join(f'<a:tr h="{rh}">' + "".join(cell(v, y == 0, y % 2) for v in r + [""] * (c - len(r))) + "</a:tr>" for y, r in enumerate(t)) + "</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"; k += 1
+            for e, b in x["pics"][:1] if not x["tables"] else []:
+                import base64, io; from PIL import Image; raw = base64.b64decode(b); iw, ih = Image.open(io.BytesIO(raw)).size; z = min(ow / iw, hi / ih); w, h = round(iw * z), round(ih * z); media.append((f"image{len(media) + 1}.{e}", raw)); rel.append(media[-1][0])
+                sh_ += f'<p:pic><p:nvPicPr><p:cNvPr id="{k}" name="Picture"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="i1"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{ox + (ow - w) // 2}" y="{top}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'; k += 1
+            sh_ += box(k, "Number", W - M - 900000, H - 420000, 900000, 250000, f'<a:p><a:pPr algn="r"/>{run(str(n + 1), 1100, "7F9391")}</a:p>')
+        out.append((X + f'<p:sld {A}><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="{bg}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{sh_}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>', rel))
+    P_ = "application/vnd.openxmlformats-officedocument.presentationml."; rels = lambda l: X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + "".join(f'<Relationship Id="{i}" Type="{R}/{t}" Target="{g}"/>' for i, t, g in l) + "</Relationships>"; tree = '<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld>'
+    fill = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'; theme = X + '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Juno"><a:themeElements><a:clrScheme name="Juno">' + "".join(f'<a:{n}><a:srgbClr val="{c}"/></a:{n}>' for n, c in (("dk1", "12282C"), ("lt1", "FFFFFF"), ("dk2", "12323A"), ("lt2", "F6F1E4"), ("accent1", "0D6668"), ("accent2", "E2980C"), ("accent3", "6A4C93"), ("accent4", "C8553D"), ("accent5", "4F9D69"), ("accent6", "3B7EA1"), ("hlink", "0D6668"), ("folHlink", "6A4C93"))) + '</a:clrScheme><a:fontScheme name="Juno">' + "".join(f'<a:{n}><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:{n}>' for n in ("majorFont", "minorFont")) + f'</a:fontScheme><a:fmtScheme name="Juno"><a:fillStyleLst>{fill * 3}</a:fillStyleLst><a:lnStyleLst>' + f'<a:ln w="9525">{fill}</a:ln>' * 3 + "</a:lnStyleLst><a:effectStyleLst>" + "<a:effectStyle><a:effectLst/></a:effectStyle>" * 3 + f"</a:effectStyleLst><a:bgFillStyleLst>{fill * 3}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>"
+    with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/>' + f'<Override PartName="/ppt/presentation.xml" ContentType="{P_}presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="{P_}slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="{P_}slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' + "".join(f'<Override PartName="/ppt/slides/slide{i + 1}.xml" ContentType="{P_}slide+xml"/>' for i in range(len(out))) + "</Types>")
+        z.writestr("_rels/.rels", rels([("r1", "officeDocument", "ppt/presentation.xml")])); z.writestr("ppt/theme/theme1.xml", theme)
+        z.writestr("ppt/presentation.xml", X + f'<p:presentation {A}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="m"/></p:sldMasterIdLst><p:sldIdLst>' + "".join(f'<p:sldId id="{256 + i}" r:id="s{i + 1}"/>' for i in range(len(out))) + f'</p:sldIdLst><p:sldSz cx="{W}" cy="{H}"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>')
+        z.writestr("ppt/_rels/presentation.xml.rels", rels([("m", "slideMaster", "slideMasters/slideMaster1.xml"), ("t", "theme", "theme/theme1.xml")] + [(f"s{i + 1}", "slide", f"slides/slide{i + 1}.xml") for i in range(len(out))]))
+        z.writestr("ppt/slideMasters/slideMaster1.xml", X + f'<p:sldMaster {A}>{tree}<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="l"/></p:sldLayoutIdLst></p:sldMaster>'); z.writestr("ppt/slideMasters/_rels/slideMaster1.xml.rels", rels([("l", "slideLayout", "../slideLayouts/slideLayout1.xml"), ("t", "theme", "../theme/theme1.xml")]))
+        z.writestr("ppt/slideLayouts/slideLayout1.xml", X + f'<p:sldLayout {A} type="blank">{tree}<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>'); z.writestr("ppt/slideLayouts/_rels/slideLayout1.xml.rels", rels([("m", "slideMaster", "../slideMasters/slideMaster1.xml")]))
+        for i, (x, rel) in enumerate(out): z.writestr(f"ppt/slides/slide{i + 1}.xml", x); z.writestr(f"ppt/slides/_rels/slide{i + 1}.xml.rels", rels([("l", "slideLayout", "../slideLayouts/slideLayout1.xml")] + [("i1", "image", "../media/" + g) for g in rel]))
+        for n, raw in media: z.writestr("ppt/media/" + n, raw)
+    return len(out)
+
+# ---------- plots ----------
+INKS = ("#0d6668", "#e2980c", "#6a4c93", "#c8553d", "#4f9d69", "#3b7ea1", "#8a6d3b", "#7a7a7a")
+def plot(p, a):
+    """A line, bar, scatter, pie or histogram picture from numbers. Lines are named at their end, everything else in a legend."""
+    kind = str(a.get("kind") or "line"); num = lambda v: float(re.sub(r"[^\d.eE+-]", "", str(v))) if v not in (None, "") else float("nan"); se = a.get("series")
+    if isinstance(se, str):
+        with contextlib.suppress(ValueError): se = json.loads(se)
+    if isinstance(se, dict): se = [se]
+    if isinstance(se, list) and se and not isinstance(se[0], dict): se = [{"name": "", "y": se}]
+    try: se = [(str(x.get("name") or "")[:40], [num(v) for v in x["y"]]) for x in (se or [])[:8]]; n = max(len(y) for _, y in se); x = a.get("x"); x = json.loads(x) if isinstance(x, str) and x.strip().startswith("[") else x or list(range(1, n + 1))
+    except (KeyError, TypeError, ValueError): raise RuntimeError('series has to be a list such as [{"name": "Ooty", "y": [12, 14, 11]}], with numbers only.')
+    if kind not in ("line", "bar", "scatter", "pie", "hist") or not n: raise RuntimeError("kind can be line, bar, scatter, pie or hist, with at least one number.")
+    if n > 5000 or kind != "hist" and any(len(y) != len(x) for _, y in se): raise RuntimeError(f"x has {len(x)} entries, but the series have {[len(y) for _, y in se]}. They have to be the same.")
+    os.environ.setdefault("MPLCONFIGDIR", os.path.expanduser("~/.cache/juno-plots")); import matplotlib; matplotlib.use("Agg"); from matplotlib.figure import Figure
+    matplotlib.rcParams.update({"font.family": ["Ubuntu Sans", "DejaVu Sans"], "axes.unicode_minus": False}); f = Figure(figsize=(9, 5.2), dpi=170, facecolor="white", layout="constrained"); ax = f.add_subplot(); grey = "#5b6d6e"
+    if a.get("title"): ax.set_title(str(a["title"])[:110], loc="left", fontsize=16, fontweight="bold", color="#12323a", pad=14)
+    try: xs = [float(v) for v in x]; words = False
+    except (TypeError, ValueError): xs, words = list(range(len(x))), True
+    if kind == "pie":
+        y = se[0][1]
+        if any(v < 0 or v != v for v in y) or not sum(y): raise RuntimeError("A pie needs positive numbers.")
+        w, *_ = ax.pie(y, startangle=90, counterclock=False, colors=[INKS[i % 8] for i in range(len(y))], wedgeprops={"width": .42, "edgecolor": "white", "linewidth": 2}); ax.legend(w, [f"{str(k)[:32]}  {v:g} ({v / sum(y):.0%})" for k, v in zip(x, y)], loc="center left", bbox_to_anchor=(1, .5), frameon=False, fontsize=11)
+    else:
+        for i, (nm, y) in enumerate(se):
+            c = INKS[i % 8]
+            if kind == "line": ax.plot(xs, y, color=c, lw=2.4, marker="o" if len(y) < 25 else None, ms=5, label=nm)
+            elif kind == "scatter": ax.scatter(xs, y, color=c, s=34, alpha=.8, label=nm)
+            elif kind == "hist": ax.hist([v for v in y if v == v], bins="auto", color=c, alpha=.85 if len(se) == 1 else .55, edgecolor="white", label=nm)
+            else:
+                w = .8 / len(se); b = ax.bar([v + (i - (len(se) - 1) / 2) * w for v in (xs if words else range(len(xs)))], y, width=w * .94, color=c, label=nm)
+                if len(se) == 1 and len(y) < 13: ax.bar_label(b, fmt=lambda v: f"{v:,.10g}", padding=3, fontsize=10.5, color="#22373b")
+        if words or kind == "bar":
+            step = max(1, len(x) // 16); long = max(len(str(v)) for v in x) * len(x) > 95; ax.set_xticks(range(0, len(x), step), [str(v)[:26] for v in x][::step], rotation=30 if long else 0, ha="right" if long else "center")
+        if kind == "line" and 1 < len(se) < 6 and all(m for m, _ in se):
+            ends = sorted(((y[-1], m, INKS[i % 8]) for i, (m, y) in enumerate(se)), key=lambda t: t[0]); lo, hi = ax.get_ylim(); gap = (hi - lo) * .055; at = None
+            for v, m, c in ends: at = v if at is None else max(v, at + gap); ax.text(1.012, (at - lo) / (hi - lo), m, transform=ax.transAxes, color=c, fontweight="bold", fontsize=11, va="center")
+        elif len(se) > 1: ax.legend(frameon=False, fontsize=11)
+        ax.spines[["top", "right", "left"]].set_visible(False); ax.spines["bottom"].set_color("#9fb0ae"); ax.grid(axis="both" if kind == "scatter" else "y", color="#dfe7e4", lw=.9); ax.set_axisbelow(True); ax.tick_params(colors=grey, length=0, labelsize=10.5); ax.yaxis.set_major_formatter(lambda v, _: f"{v:,.10g}")
+        if kind == "bar" or kind == "hist": ax.set_ylim(bottom=min(0, *(v for _, y in se for v in y if v == v)) if kind == "bar" else 0)
+        for k, g in (("xlabel", ax.set_xlabel), ("ylabel", ax.set_ylabel)): a.get(k) and g(str(a[k])[:60], color=grey, fontsize=11)
+    f.savefig(p, format="png")
+
+# ---------- pages that need a real browser ----------
+class Text(html.parser.HTMLParser):
+    SKIP = {"script", "style", "noscript", "svg", "template", "head"}; LINE = {"p", "div", "li", "tr", "h1", "h2", "h3", "h4", "section", "article", "br", "table", "ul", "ol", "dt", "dd", "header", "footer"}
+    def __init__(self): super().__init__(convert_charrefs=True); self.o, self.no = [], 0
+    def handle_starttag(self, t, a): self.no += t in self.SKIP; self.o.append("\n" if t in self.LINE else " | " if t in ("td", "th") else "")
+    def handle_endtag(self, t): self.no = max(0, self.no - (t in self.SKIP)); self.o.append("\n" if t in self.LINE else "")
+    def handle_data(self, d): self.no or self.o.append(re.sub(r"\s+", " ", d))
+def public(host):
+    """The address of a site on the open internet. Nothing in this house can be reached this way."""
+    try: a = {x[4][0] for x in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+    except OSError: raise RuntimeError("That site was not found.")
+    if not a or any(not ipaddress.ip_address(x.split("%")[0]).is_global for x in a): raise RuntimeError("Only sites on the internet can be read, not devices at home.")
+    return a
+def page(url, timeout=40):
+    """Reads a page the way a person would see it, in a browser of its own: no sign-ins, no history, no windows."""
+    u = urllib.parse.urlsplit(url)
+    if u.scheme not in ("http", "https") or not u.hostname: raise RuntimeError("That isn't a web address.")
+    public(u.hostname); b = next((x for x in ("/usr/bin/google-chrome", "/usr/bin/microsoft-edge", "/usr/bin/chromium") if os.path.exists(x)), None)
+    if not b: raise RuntimeError("There is no browser to read it with.")
+    with tempfile.TemporaryDirectory(prefix="juno-page-") as d:
+        c, o = sh(b, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--disable-sync", "--password-store=basic", "--mute-audio", f"--user-data-dir={d}", "--host-resolver-rules=" + ",".join(f"MAP {x} ~NOTFOUND" for x in ("localhost", "*.localhost", "*.local", "127.*", "10.*", "192.168.*", "172.16.*", "169.254.*", "[::1]")), "--virtual-time-budget=12000", "--timeout=25000", "--window-size=1300,2400", "--dump-dom", url, timeout=timeout)
+    if c or len(o) < 200: raise RuntimeError("That page could not be read.")
+    t = Text(); t.feed(o); s = re.sub(r"[ \t]+", " ", "".join(t.o)); s = "\n".join(x.strip() for x in s.split("\n") if x.strip(" |")); title = re.search(r"<title[^>]*>(.*?)</title>", o, re.S | re.I); return (html.unescape(title[1]).strip()[:150] + "\n" if title else "") + s
+if __name__ == "__main__":
+    a = sys.argv[1:]; F = {"calc": calc, "weather": weather, "laptop": laptop, "page": page}
+    if a and a[0] == "reminders": print(reminder_list())
+    elif len(a) == 2 and a[0] in F:
+        try: print(F[a[0]](a[1]))
+        except RuntimeError as e: sys.exit(str(e))
+    else: sys.exit(__doc__)

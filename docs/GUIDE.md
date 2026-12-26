@@ -31,6 +31,8 @@ Check everything with `./install.sh check`.
 |---|---|
 | Chat or code, on the phone or the laptop | Open Juno. Both show the same chats. The switch goes between **Chat** and **Code**. |
 | Use Claude, OpenAI or another online model | **Settings**, **Add a key**. They cost money and aren't private, so Juno asks twice in each chat. |
+| Get reminded, or have something done regularly | Ask: “remind me tomorrow at 6”, “every weekday at 8, tell me the tech news”. See them under **Learned**, **Planned**. |
+| A PDF, Word, PowerPoint or Excel file, or a graph | Just ask, and say where to save it. |
 | Change what you wrote | Hold your message on the phone, or the pencil under it on the laptop. |
 | Make or change a picture or video | Just ask. It asks before it switches to image mode. |
 | Use the laptop by voice | **Super + Alt + O**, and talk. **Super + Alt + Esc** stops it. |
