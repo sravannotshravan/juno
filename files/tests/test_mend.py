@@ -11,5 +11,13 @@ tricky = '[{"action": "type", "text": "a, y: 1, z\\": 2", y": 3}]'
 assert json.loads(run({"steps": tricky})[1])["steps"] == [{"action": "type", "text": 'a, y: 1, z": 2', "y": 3}]
 for a in ({"steps": click}, {"note": '[{"a": 1}]'}, {"steps": "click there"}, {"steps": '[{"x": 1'}, {"steps": '[{"x": 1 "y": 2}]'}, "not json"): assert run(a)[0], a
 assert m.mended("{}", b"junk") == b"junk"
-assert json.loads(m.steady(body.encode()))["temperature"] == 0.1
-for b in (b'{"tools": [], "x": "desktop"}', b'{"messages": []}', b'"desktop" junk', json.dumps({**json.loads(body), "temperature": 1}).encode()): assert m.steady(b) == b
+full = json.dumps({"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "pic"}}]}], "tools": [{"function": {"name": "desktop", "parameters": {"properties": {"steps": {"type": "array", "items": {"properties": {}}}}}}}]}).encode()
+s = json.loads(m.steady(full)); assert s["temperature"] == 0.1 and "target" in s["tools"][0]["function"]["parameters"]["properties"]["steps"]["items"]["properties"]
+for b in (b'{"tools": [], "x": "desktop"}', b'{"messages": []}', b'"desktop" junk'): assert m.steady(b) == b
+def aimed(steps, found):
+    m.place, m.log = (lambda *a: found) if not isinstance(found, Exception) else (lambda *a: (_ for _ in ()).throw(found)), lambda *a: None
+    d = json.dumps({"choices": [{"message": {"tool_calls": [{"function": {"name": "desktop", "arguments": json.dumps({"steps": steps})}}]}}]}).encode()
+    return json.loads(json.loads(m.aim("m", full, d))["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])["steps"]
+one = {"action": "click", "x": 1, "y": 2, "effect": "send", "target": "Send"}; bare = {k: v for k, v in one.items() if k != "target"}
+assert aimed([one], (5, 6)) == [{**bare, "x": 5, "y": 6}] and aimed([one], None) == [bare] and aimed([one], OSError()) == [bare]
+assert aimed([{"action": "type", "text": "a"}, bare], (5, 6)) == [{"action": "type", "text": "a"}, bare]
