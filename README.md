@@ -60,3 +60,7 @@ Steps 01 to 04 give you a working assistant. The others are optional.
 - **It is powerful.** It can run commands, read your files and mail, and use your screen. It asks first by default. Read the part on safety in the guide before you turn that off.
 - **No models are in here.** The scripts fetch them from their makers. Each has its own licence, listed in the PDF.
 - **Nothing private belongs in here**: no keys, mail, chats or memories.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). Parts from other projects keep their own: the Ubuntu fonts in the phone app ([their licence](files/phone-app/UBUNTU-FONT-LICENCE.txt)), the patch for [asusctl](https://github.com/OpenGamingCollective/asusctl) in `files/asus` (MPL 2.0), and the ComfyUI and OpenSky icons.
