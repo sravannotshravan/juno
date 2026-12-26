@@ -27,7 +27,7 @@ On the phone: tap the model's name at the bottom, then pick one. In OpenCode: th
 
 ## Which model is best for what
 ~ best model recommend compare quality speed coding photos quick smart
-Qwen4-35B-A3B: the best all-rounder here, for coding, tools, photos and using the screen, about 92 tokens a second. Gemma 4 26B A4B: harder questions and photos, about 42 a second; it needs roughly 10 GB of ordinary memory, which Ubuntu shows as cache. Gemma 4 E2B: the quickest, 134 a second, for simple questions and photos. Gemma 4 E4B: 71 a second, sees photos. Nemotron 3.5 Bolt E4B: 81 a second, quick chat and tool use, text only, made by NVIDIA from Gemma 4 E4B. NemoChonk 95B: large, about 39 tokens a second, fills almost all memory; it can see photos, but reads them slowly, on the processor.
+Qwen4-35B-A3B: the best all-rounder here, for coding, tools, photos and using the screen, about 92 tokens a second. Gemma 4 26B A4B: harder questions and photos, about 47 to 60 a second; it needs roughly 10 GB of ordinary memory, which Ubuntu shows as cache. Gemma 4 E2B: the quickest, about 170 a second for text and 280 for code, for simple questions and photos. Gemma 4 E4B: about 100 a second for text and 180 for code, sees photos. Nemotron 3.5 Bolt E4B: 81 a second, quick chat and tool use, text only, made by NVIDIA from Gemma 4 E4B. NemoChonk 95B: large, about 39 tokens a second, fills almost all memory; it can see photos, but reads them slowly, on the processor.
 For improving this setup, use Qwen4-35B or Gemma 4 26B: the small ones make more mistakes in code.
 
 ## Add a new language model
@@ -103,7 +103,7 @@ systemctl --user restart strata-ondemand (lock), qwen-chat-link (phone chat), qw
 
 ## Benchmarks
 ~ speed fast slow tokens per second how long time performance measured
-Measured 25 December 2026. Qwen4-35B: 92 tokens a second, loads in 23 s, reads about 2,000 tokens a second. NemoChonk: 39 a second, loads in 60 s, about 30 s for a photo. Gemma 4 E2B: 134 a second, loads in 4 s. Nemotron Bolt: 81, 6 s. Gemma 4 E4B: 71, 5 s. Gemma 4 26B: 42, 8 s. All six passed the same eight tool checks. Picture 9 s, change 13 s, quick video 105 s, full video 16 min, Qwen to a finished picture 18 s, picture back to Qwen's answer 20 s.
+Measured 25 December 2026. Qwen4-35B: 92 tokens a second, loads in 23 s, reads about 2,000 tokens a second. NemoChonk: 39 a second, loads in 60 s, about 30 s for a photo. Nemotron Bolt: 81 a second, loads in 6 s. The three Gemma 4 models use small draft models since 26 December 2026 (mtp-*.gguf, --spec-type draft-mtp): E2B went from 134 to 172 a second for a story and 277 for code, E4B from 72 to 101 and 179, 26B from 47 to 47 and 60. They load in 3 to 7 s. All six passed the same eight tool checks. Picture 9 s, change 13 s, quick video 105 s, full video 16 min, Qwen to a finished picture 18 s, picture back to Qwen's answer 20 s.
 
 ## Improve this setup: one round
 ~ improve yourself self improvement better recursive evolve upgrade fix change how to change the setup
