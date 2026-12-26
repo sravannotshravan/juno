@@ -51,6 +51,56 @@ PORTAL = [
                 self.stream.refresh()
                 asked = time.monotonic()
 """),
+    # What fills a whole screen goes straight to the monitor, and GNOME then sends no pictures of it. One pixel on top ends that.
+    ("class Desktop:\n", '''class Corner:
+    """One pixel in the corner of every screen, above everything. Clicks go through it. Without X it does nothing."""
+
+    def __init__(self):
+        self.windows, self.shade = [], 0
+        try:
+            self.x = x = ctypes.CDLL("libX11.so.6")
+            fixes, screens = ctypes.CDLL("libXfixes.so.3"), ctypes.CDLL("libXinerama.so.1")
+            number, handle = ctypes.c_ulong, ctypes.c_void_p
+            x.XOpenDisplay.restype = handle
+            x.XDefaultRootWindow.restype = x.XCreateSimpleWindow.restype = fixes.XFixesCreateRegion.restype = number
+            self.display = display = handle(x.XOpenDisplay(None))
+            if not display:
+                return
+
+            class Screen(ctypes.Structure):
+                _fields_ = [("number", ctypes.c_int)] + [(n, ctypes.c_short) for n in ("x", "y", "width", "height")]
+
+            class Attributes(ctypes.Structure):
+                _fields_ = [("before", number * 4), ("gravity", ctypes.c_int * 3), ("planes", number * 2), ("under", ctypes.c_int), ("masks", ctypes.c_long * 2), ("unmanaged", ctypes.c_int), ("after", number * 2)]
+
+            screens.XineramaQueryScreens.restype = ctypes.POINTER(Screen)
+            count = ctypes.c_int()
+            found = screens.XineramaQueryScreens(display, ctypes.byref(count))
+            unmanaged = Attributes(unmanaged=1)
+            for s in found[: count.value]:
+                window = number(x.XCreateSimpleWindow(display, number(x.XDefaultRootWindow(display)), s.x + s.width - 1, s.y + s.height - 1, 1, 1, 0, number(0), number(0)))
+                x.XChangeWindowAttributes(display, window, number(1 << 9), ctypes.byref(unmanaged))
+                fixes.XFixesSetWindowShapeRegion(display, window, 2, 0, 0, number(fixes.XFixesCreateRegion(display, None, 0)))
+                x.XMapRaised(display, window)
+                self.windows.append(window)
+            x.XFlush(display)
+        except (OSError, AttributeError, ValueError):
+            self.windows = []
+
+    def repaint(self):
+        """Something has to change for GNOME to send a picture."""
+        self.shade ^= 1
+        for window in self.windows:
+            self.x.XRaiseWindow(self.display, window)
+            self.x.XSetWindowBackground(self.display, window, ctypes.c_ulong(0x111111 + self.shade * 0x010101))
+            self.x.XClearWindow(self.display, window)
+        if self.windows:
+            self.x.XFlush(self.display)
+
+
+class Desktop:
+'''),
+    ("            self.size = properties[\"size\"]\n            self.play()\n", "            self.size = properties[\"size\"]\n            self.corner = Corner()\n            self.play()\n"),
     # A still window sends no new picture, so ask for one. Without an answer the last one is the newest.
     ("""        def ready():
             if self.stopping:
@@ -58,6 +108,7 @@ PORTAL = [
             try:
                 if self.bar_shows():
 """, """        asked = time.monotonic()
+        self.corner.repaint()
         self.stream.refresh()
 
         def ready():
@@ -72,6 +123,7 @@ helper = open(HELPER + ".original").read()
 for old, new in PORTAL:
     if helper.count(old) != 1: raise SystemExit("gnome-portal.py looks different in this version of OpenSky, so nothing was changed.")
     helper = helper.replace(old, new)
+helper = helper.replace("import json\n", "import ctypes\nimport json\n", 1) if "import ctypes\n" not in helper else helper
 compile(helper, HELPER, "exec")
 if not os.path.exists(O): shutil.copy2(A, O)
 raw = open(O, "rb").read(); size = struct.unpack("<I", raw[4:8])[0]; n = struct.unpack("<I", raw[12:16])[0]
