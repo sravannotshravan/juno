@@ -7,8 +7,12 @@ Icon=opensky
 Terminal=false
 StartupWMClass=Opensky
 Categories=Utility;
-Actions=stop;
+Actions=stop;screen;
 
 [Desktop Action stop]
 Name=Stop now
 Exec=__HOME__/.local/opt/opensky/opensky --ozone-platform=x11 --stop
+
+[Desktop Action screen]
+Name=Choose the screen again
+Exec=sh -c "__HOME__/.local/opt/opensky/opensky --ozone-platform=x11 --stop; sleep 2; rm -f __HOME__/.config/Opensky/gnome-session"
