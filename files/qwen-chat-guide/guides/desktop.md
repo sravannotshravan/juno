@@ -17,6 +17,16 @@ Ubuntu with GNOME: black top bar (Activities at the left, clock in the middle, s
 Keys: super overview (then type an app or file name, Enter), super+up maximise, super+left / right half screen, super+shift+left / right other monitor, alt+f4 close, super+s quick settings, super+v notifications, super+d show desktop.
 Traps: do not use alt+tab, it only goes to the last used window; the top bar is on the main monitor only.
 
+## Lessons from earlier tasks: how not to get stuck
+~ mistakes lessons learned stuck cannot find click missed repeated wrong screen typed nothing happened
+- Shortcut first, then click. Tabs: ctrl+tab and ctrl+shift+tab. Address or search: ctrl+l.
+- Type with into, so that the field is clicked and emptied first. Then check that the words are in it.
+- "ok" means that a click was made, not that it had the right effect. Look for the change before you go on.
+- A button that every row has: name the row, such as: the Add button in the row Blinding Lights. One name is enough; an album or artist name in the same sentence can lead to the wrong place.
+- Not found twice: do not reword it a third time. Use screen_zoom to read what is really there, use a shortcut or the right-click menu, or how_to.
+- After moving a window to the other screen, call screen_look with that screen's number before the next click.
+- Never answer that something is done from memory. Read the final state from the screen.
+
 ## Parts of the screen
 ~ top bar layout where is system menu clock activities dock
 - Top bar: Activities (workspace dots) at the far left, clock and calendar in the middle, system menu with network, sound and battery icons at the far right.

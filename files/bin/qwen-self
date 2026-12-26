@@ -69,6 +69,13 @@ def note(text):
     os.makedirs(BASE, exist_ok=True)
     with open(BASE + "/lessons.md", "a", encoding="utf8") as f: f.write(f"- {text} ({datetime.date.today().isoformat()})\n")
     return "Saved. It is found from now on when somebody asks about this."
+def unlearn(text):
+    """Takes one lesson out again, because the user says it is wrong."""
+    p = BASE + "/lessons.md"; l = open(p, encoding="utf8").read().splitlines(True); hit = next((i for i, x in enumerate(l) if x.startswith("- ") and x[2:].strip() == str(text).strip()), None)
+    if hit is None: raise RuntimeError("That lesson is no longer there.")
+    del l[hit]
+    with open(p + ".new", "w", encoding="utf8") as f: f.writelines(l)
+    os.chmod(p + ".new", 0o600); os.replace(p + ".new", p)
 
 # ---------- live facts ----------
 def size(p):

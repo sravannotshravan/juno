@@ -136,7 +136,8 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 tile(Modifier.weight(1f), R.drawable.ic_laptop, "Laptop", all.tab == 3, null) { all.show(3) }
                 tile(Modifier.weight(1f), R.drawable.ic_folder, "Files", false, null) { all.filesOpen = true; all.look(if (all.tab == 1) all.code.folder else all.home) }
-                tile(Modifier.weight(1f), R.drawable.ic_set, "Connection", false, null) { all.hello(); about() } }
+                tile(Modifier.weight(1f), R.drawable.ic_idea, "Learned", false, null) { all.learnedOpen = true; all.learn() }
+                tile(Modifier.weight(1f), R.drawable.ic_set, "Link", false, null) { all.hello(); about() } }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 tile(Modifier.weight(1f), R.drawable.ic_chat, "Chat", all.tab == 0, all.chat) { all.show(0) }
                 tile(Modifier.weight(1f), R.drawable.ic_code, "Code", all.tab == 1, all.code) { all.show(1) }
@@ -208,7 +209,7 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
         items(m.asks, { it.id }) { AskCard(m, it) }
         items(m.forms, { it.getString("id") }) { FormCard(m, it) }
         if (m.working && m.asks.isEmpty() && m.forms.isEmpty()) item { LinearProgressIndicator(Modifier.width(80.dp).padding(vertical = 8.dp)) }
-        if (m.canRetry && !m.working) item { FilledTonalButton({ m.retry() }, enabled = !m.sending) { Icon(R.drawable.ic_refresh, null); Spacer(Modifier.width(8.dp)); Text("Try again") } }
+        if (m.canRetry && !m.working) item { FilledTonalButton({ m.retry() }, enabled = !m.sending) { Icon(R.drawable.ic_refresh, null); Spacer(Modifier.width(8.dp)); Text(if (m.more) "Continue" else "Try again") } }
         if (m.trouble.isNotEmpty()) item { Text(m.trouble, color = MaterialTheme.colorScheme.error) }
     }
 }
@@ -333,6 +334,28 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
             items(f.items, { it.first }) { (n, dir) -> ListItem({ Text(n) }, Modifier.clickable { val x = f.path.trimEnd('/') + "/" + n; if (dir) m.look(x) else m.show(x) }, leadingContent = { Icon(if (dir) R.drawable.ic_folder else R.drawable.ic_file, if (dir) "Folder" else "File") }, trailingContent = if (dir || !m.sharing) null else ({ IconButton({ m.get(f.path.trimEnd('/') + "/" + n, "save") { m.filesNote = it } }, enabled = m.moving.isEmpty()) { Icon(R.drawable.ic_save, "Save $n on this phone") } })) }
             if (f.items.isEmpty()) item { Text("This folder is empty.", Modifier.padding(16.dp), color = soft) }; if (f.more) item { Text("Only the first 1,000 are shown.", Modifier.padding(16.dp), color = soft) }
         } } }
+
+/** What the assistant keeps between chats, and what it can use. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun Learned(m: Model) { val d = m.learned; var tab by remember { mutableIntStateOf(0) }; var gone by remember { mutableStateOf<Pair<String, JSONObject>?>(null) }; val out = { m.learnedOpen = false; m.learned = null }; BackHandler { out() }
+    Scaffold(topBar = { TopAppBar({ Text("What it has learned", style = MaterialTheme.typography.titleMedium) }) },
+        bottomBar = { Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Column(Modifier.navigationBarsPadding().padding(12.dp, 6.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { listOf("Memories", "Lessons", "Tools").forEachIndexed { i, n -> FilterChip(tab == i, { tab = i }, { Text(n + when { d == null || i == 2 -> ""; i == 0 -> " " + d.getJSONArray("memories").length(); else -> " " + d.getJSONArray("lessons").length() }) }) } }
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton(out) { Icon(R.drawable.ic_close, null); Spacer(Modifier.width(6.dp)); Text("Close") }; TextButton({ m.learn() }) { Icon(R.drawable.ic_refresh, null); Spacer(Modifier.width(6.dp)); Text("Reload") } } } } }) { p ->
+        LazyColumn(Modifier.padding(p).fillMaxSize()) {
+            if (m.learnedNote.isNotEmpty()) item { Text(m.learnedNote, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
+            if (d == null) { if (m.learnedNote.isEmpty()) item { CircularProgressIndicator(Modifier.padding(24.dp).size(24.dp), strokeWidth = 2.dp) }; return@LazyColumn }
+            item { Text(listOf("Facts about you. Every chat, OpenCode and Jan use them. Newest first.", "What it found out about doing things on this laptop. Every model can look these up. Delete one if it's wrong.", if (d.getString("chat").isEmpty()) "What it can use. You switch groups on and off for each chat, next to the model's name." else "On or off is for the open chat, “${d.getString("chat")}”. Change it next to the model's name.")[tab], Modifier.padding(16.dp, 8.dp), color = soft, style = MaterialTheme.typography.bodyMedium) }
+            if (tab < 2) { val what = if (tab == 0) "memory" else "lesson"; val l = d.getJSONArray(if (tab == 0) "memories" else "lessons").objects()
+                items(l) { x -> Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp, 4.dp, 8.dp), verticalAlignment = Alignment.Top) { Column(Modifier.weight(1f)) { SelectionContainer { Text(x.getString("text")) }; if (x.getString("date").isNotEmpty()) Text(x.getString("date"), color = soft, style = MaterialTheme.typography.bodySmall) }
+                    IconButton({ gone = what to x }) { Icon(R.drawable.ic_delete, "Delete this $what") } }; HorizontalDivider() }
+                if (l.isEmpty()) item { Text("Nothing saved yet.", Modifier.padding(16.dp), color = soft) } }
+            else items(d.getJSONArray("kinds").objects()) { k -> Column(Modifier.fillMaxWidth().padding(16.dp, 8.dp)) { val on = k.getBoolean("on")
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(k.getString("name"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall); Text(if (!on) "Off" else if (k.getBoolean("always")) "Always on" else "On", color = if (on) MaterialTheme.colorScheme.primary else soft, style = MaterialTheme.typography.labelLarge) }
+                Text(k.getString("about"), color = soft, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.height(4.dp))
+                k.getJSONArray("tools").objects().forEach { t -> Text(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(t.getString("name")) }; append("  " + t.getString("about")) }, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall) } }; HorizontalDivider() }
+        } }
+    gone?.let { (w, x) -> AlertDialog({ gone = null }, { TextButton({ gone = null; m.forget(w, x.getString("id")) }) { Text("Delete") } }, dismissButton = { TextButton({ gone = null }) { Text("Cancel") } }, title = { Text("Delete this $w?") }, text = { Text(x.getString("text").take(300) + "\n\nIt won't use this any more. This can't be undone.") }) } }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun FileView(m: Model) { val f = m.file ?: return; BackHandler { m.file = null }; val lines = remember(f) { f.getString("text").lines() }

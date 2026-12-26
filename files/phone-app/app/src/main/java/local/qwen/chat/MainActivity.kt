@@ -54,7 +54,7 @@ data class Listing(val path: String, val show: String, val up: String, val items
 class Pane(val m: Model, val code: Boolean) {
     private val app get() = m.app; private val link get() = m.link; private val set get() = m.set
     var id by mutableStateOf<String?>(null); val bits = mutableStateListOf<Bit>()
-    var title by mutableStateOf(""); var working by mutableStateOf(false); var trouble by mutableStateOf(""); var canRetry by mutableStateOf(false); var loading by mutableStateOf(false); var sending by mutableStateOf(false)
+    var title by mutableStateOf(""); var working by mutableStateOf(false); var trouble by mutableStateOf(""); var canRetry by mutableStateOf(false); var more by mutableStateOf(false); var loading by mutableStateOf(false); var sending by mutableStateOf(false)
     val asks = mutableStateListOf<Ask>(); val forms = mutableStateListOf<JSONObject>(); var deciding by mutableStateOf(false)
     var model by mutableStateOf(set.getString("model", "")!!); var online by mutableStateOf(false)
     var tools by mutableStateOf(set.getStringSet("tools", ALL)!!.toSet()); var deep by mutableStateOf(set.getBoolean("deep", true))
@@ -124,7 +124,7 @@ class Pane(val m: Model, val code: Boolean) {
             "set" -> { val i = e.getInt("i"); val b = bit(e.getJSONObject("item")); if (i < bits.size) bits[i] = b else bits.add(b) }
             "more" -> { val i = e.getInt("i"); if (i < bits.size) bits[i] = bits[i].copy(text = bits[i].text + e.getString("v")) }
             "state" -> {
-                val was = working; val had = asks.size + forms.size; title = e.optString("title"); working = e.getBoolean("busy"); canRetry = e.optBoolean("retry"); model = e.getString("model"); trouble = ""
+                val was = working; val had = asks.size + forms.size; title = e.optString("title"); working = e.getBoolean("busy"); canRetry = e.optBoolean("retry"); more = e.optBoolean("more"); model = e.getString("model"); trouble = ""
                 if (e.has("tools")) { tools = e.getJSONArray("tools").strings().toSet(); deep = e.getBoolean("deep"); askFirst = e.getBoolean("ask") }
                 if (e.has("folder")) { folder = e.getString("folder"); askFirst = e.getBoolean("ask"); plan = e.getString("agent") == "plan"; online = e.getBoolean("online") }
                 val a = e.getJSONArray("asks").objects().map { Ask(it.getString("id"), it.getString("title"), it.getString("what"), it.getString("detail"), it.optBoolean("all", true), it.word("yes", "Allow"), it.word("no", "Don't allow"), it.word("more", ""), it.word("mode", "")) }; if (a != asks.toList()) { asks.clear(); asks.addAll(a) }
@@ -234,6 +234,9 @@ class Model(val app: Application) : AndroidViewModel(app) {
             laptop = when (r.getString("qwen")) { "on" -> "The model is loaded and ready."; "asleep" -> "The model is asleep. It loads when you ask something."; else -> "The model's service is not running." } + if (r.getBoolean("opencode")) "\nOpenCode is running." else "\nOpenCode is not running. It starts when you use Code mode."
         } catch (e: Throwable) { laptop = fail(e) }
     }
+    var learned by mutableStateOf<JSONObject?>(null); var learnedOpen by mutableStateOf(false); var learnedNote by mutableStateOf("")
+    fun learn() { learnedNote = ""; viewModelScope.launch { try { learned = one("learned", "id" to chat.id) } catch (e: Throwable) { learnedNote = fail(e) } } }
+    fun forget(what: String, item: String) { learnedNote = ""; viewModelScope.launch { try { one("unlearn", "what" to what, "item" to item); learned = one("learned", "id" to chat.id) } catch (e: Throwable) { learnedNote = fail(e) } } }
     fun look(path: String) { looking?.cancel(); filesNote = ""; looking = viewModelScope.launch { try { val r = one("files", "path" to path, "hidden" to hidden)
         files = Listing(r.getString("path"), r.getString("show"), r.getString("up"), r.getJSONArray("items").objects().map { it.getString("name") to it.getBoolean("dir") }, r.getBoolean("more")) } catch (e: Throwable) { filesNote = fail(e) } } }
     fun show(path: String) { looking?.cancel(); filesNote = ""; looking = viewModelScope.launch { try { file = one("file", "path" to path) } catch (e: Throwable) { val w = fail(e); if ("text file" in w && sharing) get(path, "open") { filesNote = it } else filesNote = w } } }  // not text: it opens in an app of the phone
@@ -253,7 +256,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val dark = isSystemInDarkTheme(); val c = LocalContext.current
             MaterialTheme(if (Build.VERSION.SDK_INT >= 31) (if (dark) dynamicDarkColorScheme(c) else dynamicLightColorScheme(c)) else if (dark) darkColorScheme() else lightColorScheme()) {
-                Surface(Modifier.fillMaxSize()) { when { m.locked && (m.paired || mail.paired) -> Locked(::unlock); mail.open != null && m.tab == 2 -> local.qwen.mail.Reader(mail); m.file != null -> FileView(m); m.filesOpen -> Files(m); else -> Main(m, mail) }; if (!m.locked && m.paired) Incoming(m) }
+                Surface(Modifier.fillMaxSize()) { when { m.locked && (m.paired || mail.paired) -> Locked(::unlock); mail.open != null && m.tab == 2 -> local.qwen.mail.Reader(mail); m.file != null -> FileView(m); m.filesOpen -> Files(m); m.learnedOpen -> Learned(m); else -> Main(m, mail) }; if (!m.locked && m.paired) Incoming(m) }
             }
         }
     }
