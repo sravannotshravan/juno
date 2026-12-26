@@ -79,6 +79,30 @@ def fitted(model, body):
     if "reasoning_budget_tokens" in d: d["thinking_budget_tokens"] = d.pop("reasoning_budget_tokens")
     return json.dumps(d).encode()
 
+def reread(text):
+    """Reads a list or object that a model wrote as text. The only slip it mends is a missing quote around a key, exactly where reading fails."""
+    for _ in range(100):
+        try: v = json.loads(text)
+        except json.JSONDecodeError as e:
+            m = re.compile(r'(\w+)"?(?=\s*:)').match(text, e.pos) if e.msg.startswith("Expecting property name") else None
+            if not m: return None
+            text = text[:e.pos] + '"' + m[1] + '"' + text[m.end():]
+        else: return v if isinstance(v, (list, dict)) else None
+
+def mended(body, data):
+    """Qwen sometimes gives a tool a list as text. Hand it on as the list the tool asked for; leave everything else alone."""
+    try:
+        kinds = {t["function"]["name"]: t["function"]["parameters"].get("properties", {}) for t in json.loads(body)["tools"]}
+        reply, changed = json.loads(data), False
+        for c in reply["choices"]:
+            for t in c["message"].get("tool_calls") or []:
+                f = t["function"]; args = json.loads(f["arguments"])
+                for k, v in args.items():
+                    if isinstance(v, str) and kinds.get(f["name"], {}).get(k, {}).get("type") in ("array", "object") and (new := reread(v)) is not None: args[k] = new; changed = True
+                f["arguments"] = json.dumps(args, ensure_ascii=False)
+        return json.dumps(reply, ensure_ascii=False).encode() if changed else data
+    except (ValueError, KeyError, TypeError, AttributeError): return data
+
 def holder(port):
     """The process that listens on a port."""
     r = subprocess.run(["ss", "-Hltnp", f"sport = :{port}"], capture_output=True, text=True).stdout
@@ -271,6 +295,8 @@ class H(BaseHTTPRequestHandler):
             for k, v in r.getheaders():
                 if k.lower() not in SKIP | {"date", "server"}: self.send_header(k, v)
             self.send_header("Transfer-Encoding", "chunked"); self.end_headers()
+            whole = r.status == 200 and "json" in (r.getheader("Content-Type") or "") and b'"tools"' in body
+            if whole and (data := mended(body, r.read())): self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
             while chunk := r.read1(65536): self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk)); self.wfile.flush()
             self.wfile.write(b"0\r\n\r\n")
         except (OSError, http.client.HTTPException) as e: log("connection ended early:", repr(e)); self.close_connection = True

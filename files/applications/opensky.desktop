@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=OpenSky
+Comment=Control this laptop by text, with your local models
+Exec=__HOME__/.local/opt/opensky/opensky --ozone-platform=x11
+Icon=opensky
+Terminal=false
+StartupWMClass=Opensky
+Categories=Utility;
+Actions=stop;
+
+[Desktop Action stop]
+Name=Stop now
+Exec=__HOME__/.local/opt/opensky/opensky --ozone-platform=x11 --stop

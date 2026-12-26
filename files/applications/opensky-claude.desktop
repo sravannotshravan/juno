@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=OpenSky (Claude)
+Comment=Control this laptop by text, with Claude. Sends screenshots to Anthropic
+Exec=__HOME__/.local/opt/opensky/opensky --ozone-platform=x11 --user-data-dir=__HOME__/.config/Opensky-Claude
+Icon=opensky
+Terminal=false
+Categories=Utility;
+Actions=stop;
+
+[Desktop Action stop]
+Name=Stop now
+Exec=__HOME__/.local/opt/opensky/opensky --ozone-platform=x11 --user-data-dir=__HOME__/.config/Opensky-Claude --stop
