@@ -29,8 +29,20 @@ def running():
     """Apps the desktop started that still run, from the names it gives their processes."""
     ids = {app_id(os.path.basename(d)) for d in glob.glob(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service/app.slice/*.s[ce][or][pv]*")}
     return [a.get_display_name() for a in apps() if a.get_id() in ids]
+def desktop(method, *a):
+    """Asks Juno's part of the desktop. None when it is not there."""
+    try: r = Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("org.gnome.Shell", "/local/qwen/Cursor", "local.qwen.Cursor", method, GLib.Variant("(u)", a) if a else None, None, 0, 1500, None).unpack()
+    except GLib.Error: return None
+    return r[0] if r else None
 def windows():
-    """What the accessibility service knows: [{app, title, front}]. Empty when it is not there."""
+    """The open windows, the one in front first: [{app, title, front, id, at, box}]. The desktop itself knows them all, with their places; without Juno's part of it, only what the accessibility service knows, which misses some apps."""
+    try:
+        if l := desktop("Windows"): return [w for w in json.loads(l)[::-1] if not w["hidden"] or w["front"]]
+        if l == "[]": return []
+    except (ValueError, KeyError, TypeError): pass
+    return heard()
+def heard():
+    """What the accessibility service knows: [{app, title, front}]."""
     out, frames = [], []
     try:
         gi.require_version("Atspi", "2.0"); from gi.repository import Atspi
@@ -52,6 +64,14 @@ def windows():
         for w in out:
             if f["front"] and w["title"] == f["title"]: w["front"] = True
     return out
+def same_app(a, b): a, b = a.lower().strip(), b.lower().strip(); return bool(a and b) and (a == b or a.startswith(b) or b.startswith(a))
+def browser(name=None):
+    """The browser with this name, or the user's usual one."""
+    if name:
+        w = str(name).strip().lower(); l = Gio.AppInfo.get_all_for_type("x-scheme-handler/https"); f = [a for a in l if w in (a.get_display_name() or "").lower() or w in (a.get_id() or "").lower()]
+        if not f: raise RuntimeError(f"There is no browser “{name}”. There are: " + ", ".join(sorted({a.get_display_name() for a in l})) + ".")
+        return f[0]
+    return Gio.AppInfo.get_default_for_uri_scheme("https")
 def shell(value=None):
     """Whether the desktop's overview is open; with a value, opens or closes it."""
     b = Gio.bus_get_sync(Gio.BusType.SESSION); a = ("org.gnome.Shell", "/org/gnome/Shell", "org.freedesktop.DBus.Properties")
@@ -163,7 +183,9 @@ class Screen:
         self.pipe = []
     def which(self, n):
         """The number of a screen, from 1, from a number or from what someone calls it: laptop, Acer, external, other, left, main."""
-        t = str(n).strip().lower(); s = named([v["at"] for v in self.views]); k = lambda f: next((i + 1 for i, x in enumerate(s) if f(x)), None)
+        t = str(n).strip().lower(); s = named([v["at"] for v in self.views])
+        if len(s) == 1: return 1  # the only one, whatever it is called
+        k = lambda f: next((i + 1 for i, x in enumerate(s) if f(x)), None)
         if m := re.fullmatch(r"(?:screen |display |monitor )?(\d+)", t): return int(m[1])
         if re.search(r"\bother\b|\bsecond\b", t) and len(s) == 2: return 2 - self.on
         got = k(lambda x: "built-in" in x["name"]) if re.search(r"laptop|built.?in|internal|own", t) else k(lambda x: "built-in" not in x["name"]) if re.search(r"external|monitor$", t) and len(s) == 2 else None
@@ -202,7 +224,7 @@ class Screen:
         if not v["size"]: v["size"] = (w, h)
         self.full = im; self.blind(False)
         if w > WIDE: im = im.resize((WIDE, round(h * WIDE / w)), Image.LANCZOS)
-        o = io.BytesIO(); im.save(o, "JPEG", quality=80); return {"image": base64.b64encode(o.getvalue()).decode(), "screen": self.on + 1, "name": self.name(v), "screens": len(self.views), "all": named([o["at"] for o in self.views]), "bare": bare(self.full), "menu": busy(), "overview": shell(), "windows": (w := windows()), "running": [r for r in running() if r not in {x["app"] for x in w}]}
+        o = io.BytesIO(); im.save(o, "JPEG", quality=80); return {"image": base64.b64encode(o.getvalue()).decode(), "screen": self.on + 1, "name": self.name(v), "screens": len(self.views), "all": named([o["at"] for o in self.views]), "bare": bare(self.full), "menu": busy(), "overview": shell(), "at": list(v["at"]), "windows": (w := windows()), "running": [r for r in running() if r not in {x["app"] for x in w}]}
     def fresh(self, v):
         """Has the desktop send the newest picture: it only sends one when something moves, and it can lag one behind. False when none came."""
         came = False
@@ -274,6 +296,15 @@ class Screen:
         op = q["op"]
         if op == "say": self.tag("Say", "(ss)", str(q["text"])[:90], str(q.get("kind") or "")); return {}
         if op == "app": return self.app(q["name"])
+        if op == "link" and (b := browser(q.get("browser"))):
+            n = b.get_display_name(); f = getattr(b, "get_filename", lambda: None)()
+            if not f or not apart((b.get_id() or n).removesuffix(".desktop"), "/usr/bin/gio", "launch", f, q["url"]): b.launch_uris([q["url"]], None)
+            e = time.time() + 12
+            while time.time() < e:
+                time.sleep(.4); l = [w for w in windows() if same_app(w["app"], n)]
+                if any(w["front"] for w in l): return {"name": n, "front": True}
+                if l and l[0].get("id") and time.time() > e - 10.5: desktop("Front", l[0]["id"])
+            return {"name": n, "front": False}
         if op == "link":
             if not apart("link", "/usr/bin/gio", "open", q["url"]): subprocess.Popen(["/usr/bin/gio", "open", q["url"]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)  # not waited for: it can stay for as long as the browser does
             return {}
@@ -325,7 +356,9 @@ class Screen:
         w = name.strip().lower(); l = apps(); key = lambda a: (a.get_display_name() or a.get_name() or "").lower()
         f = [a for a in l if key(a) == w] or [a for a in l if key(a).startswith(w)] or [a for a in l if w in key(a) or w in (a.get_id() or "").lower() or w == os.path.basename(a.get_executable() or "")]
         if not w or not f: raise RuntimeError("No app with that name. Installed: " + ", ".join(sorted({a.get_display_name() for a in l}))[:1500])
-        a = min(f, key=lambda a: len(key(a))); n = a.get_display_name(); there = n in running() or any(x["app"] == n for x in windows())
+        a = min(f, key=lambda a: len(key(a))); n = a.get_display_name()
+        if any(x["front"] and x["app"] == n for x in windows()) and not shell(): return {"name": n, "there": True, "front": True, "already": True}  # nothing to do: opening it again could bring up another window of it
+        there = n in running() or any(x["app"] == n for x in windows())
         if os.path.exists(TOKEN):  # like a person: super, type its name, enter. That starts it, or brings its window to the front if it is open
             self.open(); old = self.small(); self.overview()
             if shell():  # else never type: it would go to whatever has the focus
@@ -335,6 +368,11 @@ class Screen:
                     if not shell() and any(x["app"] == n and x["front"] for x in windows()): time.sleep(.7); return {"name": n, "there": there, "front": True, "came": self.follow(old)}
                     time.sleep(.15)
                 if shell(): shell(False)
+                for w in windows():  # it is open, only not in front: the desktop can bring it there
+                    if w.get("id") and w["app"] == n and desktop("Front", w["id"]):
+                        time.sleep(.7)
+                        if any(x["app"] == n and x["front"] for x in windows()): return {"name": n, "there": there, "front": True, "came": self.follow(old)}
+                        break
             if there or n in running(): return {"name": n, "there": there, "front": False}
         f = getattr(a, "get_filename", lambda: None)()
         if not f or not apart((a.get_id() or n).removesuffix(".desktop"), "/usr/bin/gio", "launch", f): a.launch([], None)

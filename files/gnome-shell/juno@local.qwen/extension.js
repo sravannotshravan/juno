@@ -1,18 +1,24 @@
 // Juno's name and a blue glow at the pointer, with a few words about the current step.
-// qwen-chat-screen talks to it over the session bus. It only draws: it can't click, type or read anything.
+// qwen-chat-screen talks to it over the session bus. It draws, says which windows are open, and brings one to the front. It can't click or type.
 //   Say(text, kind)  kind: "" a step, "click" also shows a ring, "idle" only if nothing else comes for a while, "end" the last words
 //   Blind(on)        hides it all while a picture of the screen is taken, and answers once it is off the screen
+//   Windows()        the open windows, the topmost last: app, title, place, screen, and which one has the keyboard
+//   Front(id)        brings one of them to the front
 // When the program that spoke last goes away, everything fades out.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const API = `<node><interface name="local.qwen.Cursor">
   <method name="Say"><arg type="s" direction="in" name="text"/><arg type="s" direction="in" name="kind"/></method>
+  <method name="Windows"><arg type="s" direction="out" name="list"/></method>
+  <method name="Front"><arg type="u" direction="in" name="id"/><arg type="b" direction="out" name="done"/></method>
   <method name="Blind"><arg type="b" direction="in" name="on"/></method>
 </interface></node>`;
 const GLOW = 120, RING = 64;
@@ -48,6 +54,28 @@ export default class JunoCursor extends Extension {
                 this._ring();
         }
         call.return_value(null);
+    }
+
+    Windows() {
+        const tracker = Shell.WindowTracker.get_default(), focus = global.display.focus_window;
+        const kinds = [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG, Meta.WindowType.UTILITY];
+        return JSON.stringify(global.get_window_actors().map(a => a.meta_window).filter(w => w && kinds.includes(w.get_window_type()) && !w.is_skip_taskbar()).map(w => {
+            const r = w.get_frame_rect(), m = Main.layoutManager.monitors[w.get_monitor()] ?? Main.layoutManager.primaryMonitor;
+            return {
+                id: w.get_id(), app: tracker.get_window_app(w)?.get_name() ?? w.get_wm_class() ?? '', title: (w.get_title() ?? '').slice(0, 90), front: w === focus,
+                hidden: w.minimized || !w.showing_on_its_workspace(), at: [m.x, m.y],
+                box: [(r.x - m.x) / m.width, (r.y - m.y) / m.height, (r.x + r.width - m.x) / m.width, (r.y + r.height - m.y) / m.height].map(v => Math.round(v * 1000)),
+            };
+        }));
+    }
+
+    Front(id) {
+        const w = global.get_window_actors().map(a => a.meta_window).find(k => k?.get_id() === id);
+        if (!w)
+            return false;
+        Main.overview.hide();
+        Main.activateWindow(w);
+        return true;
     }
 
     BlindAsync([on], call) {

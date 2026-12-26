@@ -39,11 +39,11 @@ fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 fun JSONArray.strings() = (0 until length()).map { getString(it) }
 
 /** One thing in a conversation, exactly as the laptop describes it. Kind is user, think, text, tool, draft or note. */
-data class Bit(val kind: String, val text: String, val title: String = "", val detail: String = "", val state: String = "", val photo: Boolean = false, val draft: JSONObject? = null, val shot: String = "", val made: Boolean = false, val video: Boolean = false, val files: List<Doc> = emptyList(), val at: Int = -1)
+data class Bit(val kind: String, val text: String, val title: String = "", val detail: String = "", val state: String = "", val photo: Boolean = false, val draft: JSONObject? = null, val shot: String = "", val made: Boolean = false, val video: Boolean = false, val files: List<Doc> = emptyList(), val at: Int = -1, val bill: JSONObject? = null, val card: JSONObject? = null)
 /** A file: on the laptop when it has a path, on the phone when it has an address. */
 data class Doc(val name: String, val size: Long, val path: String = "", val uri: Uri? = null, val up: String = "")
-fun bit(o: JSONObject) = Bit(o.getString("k"), o.optString("text"), o.optString("title"), o.optString("detail"), o.optString("state"), o.optBoolean("photo"), if (o.getString("k") == "draft") o else null, o.optString("shot"), o.optBoolean("made"), o.optBoolean("video"), o.optJSONArray("files")?.objects()?.map { Doc(it.getString("name"), it.optLong("size"), it.getString("path")) } ?: emptyList(), o.optInt("at", -1))
-data class Ask(val id: String, val title: String, val what: String, val detail: String, val all: Boolean, val yes: String = "Allow", val no: String = "Don't allow", val more: String = "", val mode: String = "")
+fun bit(o: JSONObject) = Bit(o.getString("k"), o.optString("text"), o.optString("title"), o.optString("detail"), o.optString("state"), o.optBoolean("photo"), if (o.getString("k") == "draft") o else null, o.optString("shot"), o.optBoolean("made"), o.optBoolean("video"), o.optJSONArray("files")?.objects()?.map { Doc(it.getString("name"), it.optLong("size"), it.getString("path")) } ?: emptyList(), o.optInt("at", -1), o.optJSONObject("bill"), o.optJSONObject("card"))
+data class Ask(val id: String, val title: String, val what: String, val detail: String, val all: Boolean, val yes: String = "Allow", val no: String = "Don't allow", val more: String = "", val mode: String = "", val bill: String = "")
 data class Llm(val id: String, val name: String, val photos: Boolean, val online: String = "")
 data class Past(val id: String, val title: String, val ts: Long, val folder: String, val path: String, val busy: Boolean)
 data class Listing(val path: String, val show: String, val up: String, val items: List<Pair<String, Boolean>>, val more: Boolean)
@@ -125,7 +125,7 @@ class Pane(val m: Model, val code: Boolean) {
                 val was = working; val had = asks.size + forms.size; title = e.optString("title"); working = e.getBoolean("busy"); canRetry = e.optBoolean("retry"); more = e.optBoolean("more"); model = e.getString("model"); trouble = ""
                 if (e.has("tools")) { tools = e.getJSONArray("tools").strings().toSet(); deep = e.getBoolean("deep"); askFirst = e.getBoolean("ask") }
                 if (e.has("folder")) { folder = e.getString("folder"); askFirst = e.getBoolean("ask"); plan = e.getString("agent") == "plan"; online = e.getBoolean("online") }
-                val a = e.getJSONArray("asks").objects().map { Ask(it.getString("id"), it.getString("title"), it.getString("what"), it.getString("detail"), it.optBoolean("all", true), it.word("yes", "Allow"), it.word("no", "Don't allow"), it.word("more", ""), it.word("mode", "")) }; if (a != asks.toList()) { asks.clear(); asks.addAll(a) }
+                val a = e.getJSONArray("asks").objects().map { Ask(it.getString("id"), it.getString("title"), it.getString("what"), it.getString("detail"), it.optBoolean("all", true), it.word("yes", "Allow"), it.word("no", "Don't allow"), it.word("more", ""), it.word("mode", ""), it.optJSONObject("bill")?.toString() ?: "") }; if (a != asks.toList()) { asks.clear(); asks.addAll(a) }
                 val f = e.getJSONArray("forms").objects(); if (f.map { it.getString("id") } != forms.map { it.getString("id") }) { forms.clear(); forms.addAll(f) }
                 if (working && !was && m.visible) Working.start(app)
                 if (!m.visible && asks.size + forms.size > had) Working.tell(app, "Your laptop is waiting for your OK")

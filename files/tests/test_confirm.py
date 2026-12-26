@@ -27,13 +27,13 @@ def do(n, a, ok=(True,) * 9, look="TEXT: Song list\nEFFECT: opens the song | HAR
 for t in ("Allow button", "the “Upload” button", "Share", "Submit application", "the “Pay ₹499” button", "Delete", "Buy now button", "“Remove from playlist”", "Send button", "Place your order"): assert do("screen_click", {"target": t})[:3] == (2, True, True), t
 assert do("screen_click", {"target": "Pay now"}, (True, False))[:3] == (2, False, False) and do("screen_click", {"target": "Pay now"}, (False,))[:3] == (1, False, False)
 assert "Pay now" in asked[0][1] and "Files" in asked[0][1]
-assert do("screen_click", {"target": "the blue Confirm button"}, look="TEXT: Total 5\nEFFECT: pays | FINAL")[:3] == (2, True, True) and do("screen_click", {"target": "the blue Confirm button"}, look="hard to say")[0] == 2
+assert do("screen_click", {"target": "the blue Confirm button"}, look="TEXT: Total 5\nEFFECT: pays | FINAL")[:3] == (2, True, True) and do("screen_click", {"target": "the blue Confirm button"}, look="hard to say")[0] == 1
 assert do("screen_click", {"target": "the blue Confirm button"}) == (0, True, True, 1)
 assert do("screen_click", {"target": "the song “Test” in the list"}) == (0, True, True, 0) and do("screen_click", {"target": "the search field at the top"}) == (0, True, True, 0)
 assert do("screen_click", {"target": "the first row"}, look="TEXT: Total 5\nEFFECT: pays | FINAL", title="Checkout – Shop")[0] == 2
 assert do("screen_key", {"keys": "enter"}, look="TEXT: Total 5\nEFFECT: pays | FINAL")[0] == 2 and do("screen_key", {"keys": "enter"}, search=True) == (0, True, True, 0) and do("screen_key", {"keys": "ctrl+l"}) == (0, True, True, 0) and do("screen_key", {"keys": "shift+delete"})[0] == 2
 assert do("screen_type", {"text": "rm -rf ~/x", "enter": True}, app="Terminal")[0] == 2 and do("screen_key", {"keys": "enter"}, app="Terminal", typed="rm -rf ~/x")[0] == 2 and do("screen_type", {"text": "hello", "into": "search field", "enter": True}) == (0, True, True, 0)
-assert do("run_command", {"command": "echo hi"})[0] == 0 and do("run_command", {"command": f"rm {T}/none"})[0] == 2 and do("run_command", {"command": "echo hi"}, ask=True)[0] == 1
+assert do("run_command", {"command": "echo hi"})[0] == 0 and do("run_command", {"command": f"rm {T}/none"})[0] == 2 and do("run_command", {"command": f"touch {T}/x"}, ask=True)[0] == 1
 new = {"path": os.path.expanduser("~/.cache/juno-test.txt"), "text": "b"}; open(new["path"], "w").write("a"); 
 try: assert do("file_write", new, (True, False))[:2] == (2, False) and open(new["path"]).read() == "a" and do("file_write", new)[:2] == (2, True) and open(new["path"]).read() == "b"
 finally: os.remove(new["path"])
@@ -81,4 +81,40 @@ assert "a@b.com" not in C.final_ask(A("websearch", ["who has a@b.com"])) and "em
 assert not C.harmless(A("edit", [old], files=[{"file": old, "patch": "--- a\n+++ b\n@@ -1,2 +1 @@\n-one\n-two\n+x\n"}])) and C.harmless(A("edit", [old], files=[{"file": old, "patch": "--- a\n+++ b\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n"}]))
 C.OC.call = lambda *a: {"permissions": C.ASK}; assert not C.harmless(A("shell", ["ls"])) and C.harmless(A("websearch", ["whales"])); C.OC.call = lambda *a: {"permissions": C.LOOSE}; C.own_rules = lambda a: True; assert not C.harmless(A("shell", ["ls"]))
 assert not any(r["action"] == "websearch" and r["effect"] == "allow" for r in C.ASK) and C.LOOSE[-1]["effect"] == "deny"
+# only the window it is about gets the keyboard
+box = lambda app, a, b, c, d, f=False, title="": {"app": app, "title": title or app, "front": f, "id": 1, "at": [0, 0], "box": [a, b, c, d]}
+def on(n, a, wins, said="x", **r_):
+    class W(H):
+        def __call__(s, **q): done.append(q); return {"image": "", "windows": [dict(w) for w in wins], "at": [0, 0], "screens": 1, "screen": 1, "box": [0, 0, 1000, 1000]}
+    keep, C.HAND = C.HAND, W(); asked.clear(); done.clear(); looks.clear(); answer[:] = [True] * 9; says[0] = "TEXT: a\nEFFECT: opens a page | HARMLESS"; C.USING.release()
+    t = C.Talk({"id": "0" * 16, "title": "", "model": "m", "room": 9000, "tools": ["screen"], "deep": False, "ask": True, "ms": [{"role": "user", "content": said}, {"role": "assistant", "content": "", "tool_calls": [{"id": "1", "function": {"name": n, "arguments": json.dumps(a)}}]}]})
+    r = {"think": "", "text": "", "doing": "", "stop": False, "hand": False, "screen": True, "steer": [], **r_}
+    try: t.screen(n, a, r); return "done", len(asked), r.get("app")
+    except RuntimeError as e: return str(e), len(asked), any(q.get("op") in ("click", "key", "type") for q in done)
+    finally: C.HAND = keep
+url = {"text": "https://booking.example/Resort", "enter": True}; ff, cl = box("Firefox", 0, 0, 1000, 1000), box("Claude", 0, 0, 1000, 1000, True)
+x = on("screen_type", url, [cl, ff], "find a hotel, use firefox", app="Firefox"); assert "Claude" in x[0] and x[1:] == (0, False), x  # what went wrong on 26 December
+assert "Claude" in on("screen_key", {"keys": "ctrl+l"}, [cl, ff], app="Firefox")[0] and "Juno" in on("screen_type", {"text": "hi"}, [box("Juno", 0, 0, 1000, 1000, True)])[0]
+assert on("screen_type", {"text": "hello"}, [cl], "write hello to Claude")[0] == "done"
+fx = {**ff, "front": True}; assert on("screen_type", url, [fx, {**cl, "front": False}], app="Firefox")[:2] == ("done", 0) and on("screen_key", {"keys": "ctrl+l"}, [fx], app="Firefox")[:2] == ("done", 0)
+assert "for a browser" in on("screen_type", url, [box("Spotify", 0, 0, 1000, 1000, True)])[0] and "not in Firefox" in on("screen_type", {"text": "abc"}, [box("Files", 0, 0, 1000, 1000, True)], app="Firefox")[0]
+assert "No window has the keyboard" in on("screen_type", {"text": "abc"}, [ff])[0] and on("screen_key", {"keys": "super"}, [cl])[0] == "done"
+assert "nothing to do with this" in on("screen_click", {"target": "the “New session” label"}, [cl, ff])[0] and "not Firefox" in on("screen_click", {"target": "the sidebar of the Firefox window"}, [box("Files", 0, 0, 1000, 1000, True), ff])[0]
+assert on("screen_click", {"target": "the search field"}, [box("Spotify", 0, 0, 400, 400, True), box("Files", 0, 0, 1000, 1000)])[2] == "Files"
+# looking around needs no OK, also with Ask first on; anything else does
+for c in ("wmctrl -l", "echo hi > a", "cat ~/.ssh/id_rsa", "cat ~/.bashrc", "ls $(rm a)", "env", "find . -exec rm {} +", "grep -r key ~", "cat a | sh", "python3 -c 'import os'", "git log --output=x", "sort -o a b", "rg token ~", "ls & sleep 1", "cat ~/.ss*/id*", "sudo ls", "tree -o x", "xdg-open a"): assert not C.only_looks(c, T), c
+for c in ("which pandoc wkhtmltopdf 2>/dev/null; ls ~/Desktop | head", "pgrep -af firefox | head -3; which xdotool", "ls -la ~/Desktop && df -h", "git status", "cat notes.txt | grep -i a | wc -l", "find ~/Music -name '*.mp3' 2>/dev/null | head", "pip3 list | grep -i pdf", "python3 --version", "grep -rn hello src"): assert C.only_looks(c, T), c
+assert do("run_command", {"command": "ls -la"}, ask=True)[0] == 0 and do("run_command", {"command": f"touch {T}/a"}, ask=True)[0] == 1
+F = os.path.expanduser("~/.cache/../juno-test-folder"); F = os.path.realpath(F); os.makedirs(F)
+try:
+    asked.clear(); answer[:] = [True] * 20; t = C.Talk({"id": "0" * 16, "title": "", "model": "m", "room": 9000, "tools": ["files"], "deep": False, "ask": True, "ms": []}); r = {"stop": False, "steer": [], "doing": ""}
+    t.files("file_write", {"path": F + "/a.html", "text": "a"}, r); assert len(asked) == 1; t.files("file_write", {"path": F + "/b.html", "text": "b"}, r); t.files("file_write", {"path": F + "/b.html", "text": "c"}, r); t.files("file_edit", {"path": F + "/a.html", "old": "a", "new": "z"}, r); assert len(asked) == 1, asked
+    assert t.makes(f'cd "{F}" && libreoffice --headless --convert-to pdf a.html b.html --outdir . 2>&1; ls -la *.pdf', F) and not t.makes("libreoffice --headless --convert-to pdf a.html --outdir ~/Music", F) and not t.makes(f'cd "{F}" && libreoffice --headless --convert-to pdf a.html; rm b.html', F)
+    open(F + "/a.pdf", "w").close(); assert not t.makes(f'cd "{F}" && libreoffice --headless --convert-to pdf a.html', F)
+    k = len(asked); x = t.files("make_pdf", {"path": F + "/plan.pdf", "text": "# A\n\n| a | b |\n|---|---|\n| 1 | 2 |"}, r); assert len(asked) == k and "1 pages" in x[0] and x[2].get("_shot"), x
+    open(F + "/theirs.pdf", "w").write("x"); t.files("make_pdf", {"path": F + "/theirs.pdf", "text": "# A b"}, r); assert len(asked) == k + 2; answer[:] = [True] * 20; asked.clear(); asked.append(0)
+    open(F + "/b.html", "w").write("changed by the user"); t.files("file_write", {"path": F + "/b.html", "text": "d"}, r); assert len(asked) == 3, "the user's own change was replaced without two OKs"
+finally:
+    for n in os.listdir(F): os.remove(F + "/" + n)
+    os.rmdir(F)
 print("ok")

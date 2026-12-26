@@ -63,6 +63,7 @@ A long task doesn't stop by itself after some steps: the model writes notes on w
 | `files/phone-app` | The Android app |
 | `files/juno`, `files/bin/juno` | The app on the laptop |
 | `files/gnome-shell` | Juno's name and glow at the pointer |
+| `sim` | Practice tasks on made-up websites, scored by what really happened |
 | `files/tests` | Tests, run before every change goes live |
 | `docs` | This guide, and the source of the PDF (`docs/build.sh`) |
 

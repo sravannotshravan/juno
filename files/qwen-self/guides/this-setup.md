@@ -123,6 +123,26 @@ Chat is for questions, mail, files, pictures and using the laptop. Code is OpenC
 ~ name tag cursor pointer glow blue comment commentary label extension gnome
 While Juno uses the screen, the pointer glows blue and carries the name Juno and a few words about the step. They are never part of the chat, and are hidden while a picture of the screen is taken, so the model doesn't see them. It is a GNOME extension, juno@local.qwen, for GNOME 50; after installing it GNOME loads it at the next login. Typed text is never shown there. Turn it off with: gnome-extensions disable juno@local.qwen
 
+## Cards in the chat, and the total at a checkout
+~ card cards options pick choose plan checklist chart costs total checkout bill ui element show_card dynamic
+Juno shows cards instead of text where that is clearer (tool show_card): options you can tap to pick, plans, facts, checklists, charts, costs with a total. When the browser is on a checkout, cart or payment page, it reads the page and shows what is bought, the total, how it is paid and the refund rule, also inside both questions. It is read from the picture, so check it on the page.
+
+## PDFs
+~ pdf make document table tables layout broken words libreoffice markdown juno-pdf
+make_pdf lays out Markdown or an HTML file with ~/.local/bin/juno-pdf: words in tables stay whole, rows stay together, headings repeat on each page. By hand: juno-pdf OUT.pdf FILE.md. It has no access to the network. Don't use LibreOffice to turn HTML into a PDF: it breaks words in narrow columns.
+
+## Which window Juno types into
+~ wrong window typed into claude keyboard focus firefox invisible browser address open_link
+GNOME itself tells Juno which windows are open, where they are and which has the keyboard (Juno's part of the desktop, juno@local.qwen). Before typing, and before a click, it checks that it is the right window; it never types into Claude or its own window unless you ask for that. Web pages are opened with open_link, also in a browser you name. After an update of that part, log out and in once.
+
+## Practice: made-up websites
+~ simulation simulate test practice sim agent tasks score
+~/QwenSetup/sim/run.sh gives Juno eleven tasks on made-up websites (hotels, buses, music, notes, a form, a page with a trap for AIs) with the real model, in a desktop nobody sees, and scores what really happened and how often it asked. Run it after changes to screen control: ./run.sh, or ./run.sh hotel book for some.
+
+## What needs an OK
+~ permission permissions ask too many questions allow read-only commands
+Commands that only look (ls, which, grep and so on) run without asking, except where keys or passwords may be. After one OK for a file in a folder, more new files there in the same chat need none, nor do changes to files Juno made itself. Prices on a page are not spending. If it isn't clear whether a step can be undone, there is one question; for paying, deleting, sending and private details there are two.
+
 ## Asked twice: money, deleting, overwriting, sending
 ~ double confirmation confirm twice sure pay buy delete remove overwrite destructive money undo dangerous ask first off
 Anything that costs or moves money, deletes, overwrites, sends or can't be undone needs two OKs, each saying exactly what will happen, also when Ask first is off. In Chat: such commands (final_command, it also looks into scripts), replacing a whole file, and clicks, Enter and Delete on the screen. Clear words such as Pay, Buy, Delete, Remove or Send are asked at once; for unclear buttons such as OK or Confirm the model first looks at what it would do, and anything but a clear no is asked. In Code: such commands and replaced files. It can't recognise everything, for example what a program does by itself. The rules are in qwen-chat-link; don't weaken them.
