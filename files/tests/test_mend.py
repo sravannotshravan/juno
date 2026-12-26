@@ -27,3 +27,15 @@ def aimed(steps, found):
 one = {"action": "click", "x": 1, "y": 2, "effect": "send", "target": "Send"}; bare = {k: v for k, v in one.items() if k != "target"}
 assert aimed([one], (5, 6)) == [{**bare, "x": 5, "y": 6}] and aimed([one], None) == [bare] and aimed([one], OSError()) == [bare]
 assert aimed([{"action": "type", "text": "a"}, bare], (5, 6)) == [{"action": "type", "text": "a"}, bare]
+
+# The strict form for a small model
+m.presets = lambda: {"s": {"llama": [], "small": True}, "big": {"llama": []}}
+req = {"model": "s", "messages": [{"role": "system", "content": "long"}, {"role": "user", "content": [{"type": "image_url", "image_url": {"url": pic}}]}, {"role": "assistant", "content": None, "tool_calls": [{"id": "1", "function": {"name": "desktop", "arguments": '{"steps": []}'}}]}, {"role": "tool", "tool_call_id": "1", "content": "Executed"}, {"role": "user", "content": [{"type": "image_url", "image_url": {"url": pic}}]}],
+       "tools": [{"function": {"name": "desktop", "parameters": {"properties": {"steps": {"type": "array", "items": {"properties": {"effect": {"type": "string", "enum": ["none", "send"]}}}}}}}}]}
+f = json.loads(m.steady(json.dumps(req).encode())); assert "tools" not in f and "response_format" in f and [x["role"] for x in f["messages"]] == ["system", "user", "assistant", "user"]
+assert "tools" in json.loads(m.steady(json.dumps({**req, "model": "big"}).encode()))
+def filled(content, found): m.place = lambda *a: found; return json.loads(m.unform("s", json.dumps(req).encode(), json.dumps({"choices": [{"message": {"content": content}}]}).encode()))["choices"][0]["message"]
+click = '{"steps": [{"action": "click", "target": "Send", "effect": "send"}]}'
+assert json.loads(filled(click, (5, 6))["tool_calls"][0]["function"]["arguments"]) == {"steps": [{"action": "click", "effect": "send", "x": 5, "y": 6}]}
+assert "tool_calls" not in filled(click, None) and "can't find" in filled(click, None)["content"]
+assert filled('{"answer": "Done"}', None)["content"] == "Done" and "tool_calls" not in filled('{"steps": [', (5, 6))
