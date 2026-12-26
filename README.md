@@ -20,7 +20,7 @@ A local assistant that chats, writes code, reads mail, uses the laptop's screen 
 You need Ubuntu 26.04 with GNOME, an NVIDIA card with 8 GB or more, 32 GB of memory and about 115 GB of free space, or 195 GB for everything.
 
 ```bash
-git clone https://github.com/sravannotshravan/chitti.git ~/QwenSetup
+git clone https://github.com/sravannotshravan/juno.git ~/QwenSetup
 cd ~/QwenSetup
 ./setup.sh          # shows the steps and what is done
 ./setup.sh all      # runs what is missing, asking before each step
