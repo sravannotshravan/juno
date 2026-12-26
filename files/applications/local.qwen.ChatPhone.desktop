@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Qwen Chat Phone
+Name=Chitti Phone
 Comment=Let your phone use your local AI and OpenCode
 Exec=__HOME__/.local/bin/qwen-chat-phone
-Icon=phone
+Icon=chitti
 Terminal=false
 Categories=Utility;

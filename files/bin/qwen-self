@@ -124,7 +124,7 @@ def ask(q, most=3800):
 # ---------- changing the setup ----------
 def target(rel):
     """Where a file of the repository lives, or None if it is not one that gets installed."""
-    a, _, b = rel.partition("/"); T = {"bin": BIN, "systemd": HOME + "/.config/systemd/user", "applications": HOME + "/.local/share/applications", "strata-ondemand": HOME + "/.local/share/strata-ondemand", "ai-memory": HOME + "/.local/share/ai-memory", "qwen-chat-guide": HOME + "/.local/share/qwen-chat-guide", "qwen-self": HOME + "/.local/share/qwen-self"}
+    a, _, b = rel.partition("/"); T = {"bin": BIN, "icons": HOME + "/.local/share/icons/hicolor/512x512/apps", "systemd": HOME + "/.config/systemd/user", "applications": HOME + "/.local/share/applications", "strata-ondemand": HOME + "/.local/share/strata-ondemand", "ai-memory": HOME + "/.local/share/ai-memory", "qwen-chat-guide": HOME + "/.local/share/qwen-chat-guide", "qwen-self": HOME + "/.local/share/qwen-self"}
     if a in T and b: return T[a] + "/" + b
     if rel.startswith("opencode/commands/"): return HOME + "/.config/" + rel
     if rel.startswith("comfyui/laptop_helper/"): return HOME + "/ComfyUI/custom_nodes/" + rel[8:]
@@ -161,6 +161,7 @@ def test():
     """Checks every changed file. Returns the problems it found."""
     bad = []; c = changed()
     for rel, t, new in c:
+        if rel.startswith("icons/"): continue
         try:
             s = new.decode("utf8"); first = s.split("\n", 1)[0]
             if rel.endswith(".json"): json.loads(s)
@@ -256,10 +257,16 @@ def problem(what):
         with open(p, "a", encoding="utf8") as f: f.write(json.dumps({"t": int(time.time()), "what": re.sub(r"\s+", " ", what)[:200]}, ensure_ascii=False) + "\n")
     except OSError: pass
 
+def send_file(p):
+    """Only names the file. The phone shows it with a download button, and the phone link checks again before it hands it out."""
+    p = os.path.realpath(os.path.expanduser(str(p)))
+    if not os.path.isfile(p): raise RuntimeError("There is no such file.")
+    return "On the phone now: " + p
 # ---------- tool server ----------
 S = {"type": "string"}
 TOOLS = [("about", "Everything about this AI setup itself: how it is built, which models and services there are, what is loaded or failing now, how to use, change or repair it. Use it for any question about yourself, this assistant, its models, speed, phone app, pictures, mail or settings. Do not answer such questions from memory.", {"question": S}, ["question"], lambda a: ask(a["question"])),
          ("note", "Save one lesson about this setup, such as what fixed a problem or what to avoid. Only what was found out for certain. Never anything personal.", {"text": S}, ["text"], lambda a: note(a["text"])),
+         ("send_file", "Give the user a file from this laptop on their phone, to save, open or share, when they work from the phone and ask for it. path: the full path.", {"path": S}, ["path"], lambda a: send_file(a["path"])),
          ("problems", "What failed in this setup in the last days, as kinds and counts. The starting point for improving it.", {}, [], lambda a: problems())]
 def mcp():
     for line in sys.stdin:

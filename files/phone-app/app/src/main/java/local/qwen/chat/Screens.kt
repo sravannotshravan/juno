@@ -41,7 +41,7 @@ private val soft @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 private val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp)
 
 @Composable fun Locked(unlock: () -> Unit) = Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-    Text("Qwen is locked", style = MaterialTheme.typography.titleLarge); Spacer(Modifier.height(20.dp)); Button(unlock) { Text("Unlock") }
+    Text("Chitti is locked", style = MaterialTheme.typography.titleLarge); Spacer(Modifier.height(20.dp)); Button(unlock) { Text("Unlock") }
 }
 
 @Composable fun Pairing(m: Model) {
@@ -49,7 +49,7 @@ private val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp
     val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { m.pair(it) } }
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(28.dp), Arrangement.Center) {
         Text("Connect Chat, Code and Laptop", style = MaterialTheme.typography.headlineMedium); Spacer(Modifier.height(16.dp))
-        Text("They let your phone use the laptop's files, screen and OpenCode, so they have their own connection, apart from Mail.\n\n1. On the laptop, open Qwen Chat Phone.\n2. Turn on phone access.\n3. Show a pairing code.\n4. Scan it here.", style = MaterialTheme.typography.bodyLarge); Spacer(Modifier.height(28.dp))
+        Text("They let your phone use the laptop's files, screen and OpenCode, so they have their own connection, apart from Mail.\n\n1. On the laptop, open Chitti Phone.\n2. Turn on phone access.\n3. Show a pairing code.\n4. Scan it here.", style = MaterialTheme.typography.bodyLarge); Spacer(Modifier.height(28.dp))
         Button({ scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Point at the code on your laptop").setBeepEnabled(false).setOrientationLocked(false)) }, Modifier.fillMaxWidth(), enabled = !m.busy) { Text(if (m.busy) "Connecting…" else "Scan the code") }
         TextButton({ typing = !typing }, Modifier.align(Alignment.CenterHorizontally)) { Text("Paste the code instead") }
         if (typing) { OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth(), label = { Text("Code") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions { if (!m.busy && typed.isNotBlank()) m.pair(typed) }); TextButton({ m.pair(typed) }, enabled = !m.busy && typed.isNotBlank()) { Text("Connect") } }
@@ -60,7 +60,7 @@ private val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable fun Home(all: Model) { val m = all.now
     val focus = LocalFocusManager.current; var options by remember { mutableStateOf(false) }; var add by remember { mutableStateOf(false) }
-    val pick = rememberLauncherForActivityResult(PickVisualMedia()) { it?.let(m::pick) }; val name = m.m.models.find { it.id == m.model }?.name ?: m.model
+    val pick = rememberLauncherForActivityResult(PickVisualMedia()) { it?.let(m::pick) }; val docs = rememberLauncherForActivityResult(OpenMultipleDocuments()) { l -> m.docs.addAll(l.take(20 - m.docs.size).map(all::doc)) }; val name = m.m.models.find { it.id == m.model }?.name ?: m.model
     BackHandler(m.id != null) { m.fresh() }
     Column(Modifier.statusBarsPadding().imePadding().fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(20.dp, 10.dp, 20.dp, 8.dp)) {  // only to read: nothing to tap up here
@@ -83,8 +83,9 @@ private val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp
     if (options) ModalBottomSheet({ options = false }) { Options(m) { options = false } }
     if (add) ModalBottomSheet({ add = false }, sheetState = rememberModalBottomSheetState(true)) { Column(Modifier.padding(bottom = 16.dp)) {
         val row = @Composable { icon: Int, t: String, d: String, on: Boolean, go: () -> Unit -> ListItem({ Text(t, color = if (on) Color.Unspecified else soft) }, Modifier.clickable(on) { add = false; go() }, supportingContent = { Text(d) }, leadingContent = { Icon(icon, null) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent)) }
-        row(R.drawable.ic_folder, "Files on your laptop", "Look around, or open a file to read it.", true) { all.filesOpen = true; all.look(if (m.code) m.folder else all.home) }
-        if (all.models.find { it.id == m.model }?.photos == true) row(R.drawable.ic_photo, "Add a photo", if (m.shape.isEmpty()) "From this phone, for Qwen to look at." else "From this phone, to change it or bring it to life.", true) { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
+        row(R.drawable.ic_folder, "Files on your laptop", "Look around, open files, or send and save them.", true) { all.filesOpen = true; all.look(if (m.code) m.folder else all.home) }
+        if (all.sharing) row(R.drawable.ic_file, "Add files", "Documents or anything else from this phone, up to 20.", m.shape.isEmpty()) { docs.launch(arrayOf("*/*")) }
+        if (all.models.find { it.id == m.model }?.photos == true) row(R.drawable.ic_photo, "Add a photo", if (m.shape.isEmpty()) "From this phone, for the model to look at." else "From this phone, to change it or bring it to life.", true) { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
         if (all.pictures) { val when_ = "Possible when the current answer is done."
             row(R.drawable.ic_film, "Make a video", if (m.working) when_ else if (m.code) "OpenCode makes it with the video model." else "From your words, or from a photo you add.", !m.working) { m.shape = "video" }
             row(R.drawable.ic_brush, "Make or change a picture", if (m.working) when_ else if (m.code) "OpenCode makes it with the image model." else "Your words go straight to the image model on your laptop.", !m.working) { m.shape = if (m.photo != null) "edit" else "square" } }
@@ -149,7 +150,7 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
 @Composable fun About(m: Model, close: () -> Unit) {
     val route by m.link.route.collectAsState(); var sure by remember { mutableStateOf(false) }
     AlertDialog(close, { TextButton(close) { Text("Close") } }, dismissButton = { TextButton({ if (sure) { close(); m.unpair() } else sure = true }) { Text(if (sure) "Yes, disconnect" else "Disconnect this phone") } }, title = { Text(m.link.store["name"] ?: "Your laptop") },
-        text = { Text(if (sure) "You will need a new code to connect again. Also remove this phone in Qwen Chat Phone on the laptop." else listOf(m.laptop, route, "Your laptop must be on, awake and online. Chats are kept on the laptop, not on this phone.").filter { it.isNotEmpty() }.joinToString("\n\n")) })
+        text = { Text(if (sure) "You will need a new code to connect again. Also remove this phone in Chitti Phone on the laptop." else listOf(m.laptop, route, "Your laptop must be on, awake and online. Chats are kept on the laptop, not on this phone.").filter { it.isNotEmpty() }.joinToString("\n\n")) })
 }
 
 @Composable fun Welcome(m: Pane, mod: Modifier) = Column(mod.fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true).padding(20.dp, 8.dp), Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
@@ -185,7 +186,7 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
         Toggle("Read answers aloud", "With your phone's own voice.", m.m.voice.aloud) { m.m.voice.choose("aloud", it) }
         Toggle("Send when I stop talking", "Otherwise you can check the text first.", m.m.voice.handsFree) { m.m.voice.choose("handsFree", it) }
         AskFirst(m, "It asks before each change and command, and before using the screen.", "In this chat it changes files, runs commands and uses the screen without asking. It still asks for risky things, like deleting.")
-        listOf(Triple("files", "Files and commands", "Finds, reads and changes files, and runs commands."), Triple("screen", "Screen control", "Sees the laptop's screen, clicks and types. Set it up once in Qwen Chat Phone on the laptop."), Triple("web", "Online search", "Search words go to Exa, a search service."), Triple("memory", "Memory", "Shared with Jan and OpenCode on your laptop."), Triple("mail", "Mail", "Reads your mail and writes drafts. Only you can send them.")).forEach { (k, n, d) -> Toggle(n, d, k in m.tools) { on -> m.choose("tools", if (on) m.tools + k else m.tools - k) } }
+        listOf(Triple("files", "Files and commands", "Finds, reads and changes files, and runs commands."), Triple("screen", "Screen control", "Sees the laptop's screen, clicks and types. Set it up once in Chitti Phone on the laptop."), Triple("web", "Online search", "Search words go to Exa, a search service."), Triple("memory", "Memory", "Shared with Jan and OpenCode on your laptop."), Triple("mail", "Mail", "Reads your mail and writes drafts. Only you can send them.")).forEach { (k, n, d) -> Toggle(n, d, k in m.tools) { on -> m.choose("tools", if (on) m.tools + k else m.tools - k) } }
     }
 }
 
@@ -197,10 +198,11 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
     LazyColumn(mod.fillMaxWidth(), list, PaddingValues(16.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (m.loading) item { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
         itemsIndexed(m.bits) { i, b -> when (b.kind) {
-            "user" -> Column(Modifier.fillMaxWidth().padding(start = 40.dp), horizontalAlignment = Alignment.End) { if (b.shot.isNotEmpty()) Box(Modifier.heightIn(max = 240.dp).padding(bottom = 6.dp)) { Shot(m, b.shot, "Your photo", 220.dp) }
-                if (b.text.isNotBlank() || b.shot.isEmpty()) Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primary) { SelectionContainer { Text((if (b.photo && b.shot.isEmpty()) "[Photo] " else "") + b.text, Modifier.padding(14.dp, 10.dp)) } }
-                if (b.state == "wait") Text("Qwen reads this when its current step ends", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = soft) }
-            "think" -> Think(b.text, m.working && i == n - 1); "text" -> { Answer(b.text); if (!m.working || i < n - 1) IconButton({ if (m.m.voice.speaking) m.m.voice.hush() else m.m.voice.say(b.text) }) { Icon(if (m.m.voice.speaking) R.drawable.ic_stop else R.drawable.ic_speak, if (m.m.voice.speaking) "Stop reading" else "Read aloud") } } "tool" -> if (b.made) Picture(m, b) else Tool(m, b, i == lastShot); "draft" -> b.draft?.let { DraftCard(m, it) }
+            "user" -> Column(Modifier.fillMaxWidth().padding(start = 40.dp), horizontalAlignment = Alignment.End) { b.files.forEach { FileCard(m.m, it, m) }
+                if (b.shot.isNotEmpty()) Box(Modifier.heightIn(max = 240.dp).padding(bottom = 6.dp)) { Shot(m, b.shot, "Your photo", 220.dp) }
+                if (b.text.isNotBlank() || b.shot.isEmpty() && b.files.isEmpty()) Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primary) { SelectionContainer { Text((if (b.photo && b.shot.isEmpty()) "[Photo] " else "") + b.text, Modifier.padding(14.dp, 10.dp)) } }
+                if (b.state == "wait") Text("Read as soon as the current step ends", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = soft) }
+            "think" -> Think(b.text, m.working && i == n - 1); "text" -> { Answer(b.text); if (!m.working || i < n - 1) IconButton({ if (m.m.voice.speaking) m.m.voice.hush() else m.m.voice.say(b.text) }) { Icon(if (m.m.voice.speaking) R.drawable.ic_stop else R.drawable.ic_speak, if (m.m.voice.speaking) "Stop reading" else "Read aloud") } } "tool" -> if (b.made) Picture(m, b) else if (b.files.isNotEmpty()) Column { b.files.forEach { FileCard(m.m, it, m) } } else Tool(m, b, i == lastShot); "draft" -> b.draft?.let { DraftCard(m, it) }
             else -> Text(b.text, color = if (b.text == "Stopped") soft else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         } }
         items(m.asks, { it.id }) { AskCard(m, it) }
@@ -219,17 +221,36 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
             Text(b.title, Modifier.weight(1f), maxLines = if (open) 12 else 2, overflow = TextOverflow.Ellipsis, style = if (b.title.startsWith("$ ")) mono else MaterialTheme.typography.bodyMedium, color = if (b.state == "error") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
             if (more) Text(if (open) "Hide" else "Show", style = MaterialTheme.typography.labelMedium, color = soft, modifier = Modifier.padding(start = 8.dp)) }
         if (open) { if (b.shot.isNotEmpty()) Shot(m, b.shot) else Mono(b.detail) } } } }
+/** A file on the laptop, to save, open or share from here. */
+@Composable fun FileCard(all: Model, d: Doc, m: Pane?) { val c = LocalContext.current; val wrong: (String) -> Unit = { if (m != null) m.trouble = it else all.filesNote = it }
+    Surface(Modifier.fillMaxWidth().padding(bottom = 6.dp), RoundedCornerShape(14.dp), MaterialTheme.colorScheme.surfaceContainerHigh) { Column(Modifier.padding(14.dp, 10.dp, 8.dp, 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) { Icon(R.drawable.ic_file, null); Spacer(Modifier.width(10.dp)); Column { Text(d.name, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(android.text.format.Formatter.formatShortFileSize(c, d.size), style = MaterialTheme.typography.bodySmall, color = soft) } }
+        Row { TextButton({ all.get(d.path, "save", wrong) }, enabled = all.moving.isEmpty()) { Text("Save") }; TextButton({ all.get(d.path, "open", wrong) }, enabled = all.moving.isEmpty()) { Text("Open") }; TextButton({ all.get(d.path, "share", wrong) }, enabled = all.moving.isEmpty()) { Text("Share") } }
+        if (all.moving.isNotEmpty()) Text(all.moving, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = soft) } } }
+/** What another app shared: where should it go? Slides up from the bottom, and nothing is sent before a choice. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun Incoming(all: Model) { val l = all.incoming.toList(); val t = all.incomingText; if (l.isEmpty() && t.isEmpty()) return; val drop = { all.incoming.clear(); all.incomingText = "" }
+    val chat = { fresh: Boolean -> if (all.tab != 0) all.show(0); all.filesOpen = false; all.file = null; if (fresh) all.chat.fresh(); if (t.isNotEmpty()) all.chat.text = t; val p = l.singleOrNull()?.takeIf { all.app.contentResolver.getType(it.uri!!)?.startsWith("image/") == true && all.models.find { x -> x.id == all.chat.model }?.photos == true }
+        if (p != null) all.chat.pick(p.uri!!) else all.chat.docs.addAll(l.take(20 - all.chat.docs.size)); drop() }
+    ModalBottomSheet({ if (all.moving.isEmpty()) drop() }, sheetState = rememberModalBottomSheetState(true)) { Column(Modifier.padding(bottom = 16.dp)) {
+        Text(if (t.isNotEmpty()) t.take(200) else l.joinToString("\n") { it.name }, Modifier.padding(24.dp, 0.dp, 24.dp, 8.dp), maxLines = 5, overflow = TextOverflow.Ellipsis, color = soft)
+        if (all.moving.isNotEmpty()) Text(all.moving, Modifier.padding(24.dp, 4.dp)); if (all.filesNote.isNotEmpty()) Text(all.filesNote, Modifier.padding(24.dp, 4.dp), color = MaterialTheme.colorScheme.error)
+        val row = @Composable { icon: Int, n: String, d: String, go: () -> Unit -> ListItem({ Text(n) }, Modifier.clickable(all.moving.isEmpty()) { go() }, supportingContent = { Text(d) }, leadingContent = { Icon(icon, null) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent)) }
+        if (l.isNotEmpty()) row(R.drawable.ic_laptop, "Save on your laptop", "In Downloads, From phone.") { all.give(l, null, drop) }
+        if (all.chat.id != null) row(R.drawable.ic_chat, "Add to the open chat", all.chat.title) { chat(false) }
+        row(R.drawable.ic_add, "Ask about it in a new chat", "You can write your question first.") { chat(true) } } } }
 /** A picture the laptop made for you. */
-@Composable fun Picture(m: Pane, b: Bit) = Column(Modifier.fillMaxWidth()) { if (b.video) Shot(m, b.shot, "The video. Tap to play") { m.play(b.shot) } else Shot(m, b.shot, "The picture Qwen made")
+@Composable fun Picture(m: Pane, b: Bit) = Column(Modifier.fillMaxWidth()) { if (b.video) Shot(m, b.shot, "The video. Tap to play") { m.play(b.shot) } else Shot(m, b.shot, "The picture")
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { TextButton({ m.keep(b.shot, false) }) { Icon(R.drawable.ic_save, null); Spacer(Modifier.width(6.dp)); Text("Save") }; if (b.video) TextButton({ m.play(b.shot) }) { Icon(R.drawable.ic_play, null); Spacer(Modifier.width(6.dp)); Text("Play") }; TextButton({ m.keep(b.shot, true) }) { Icon(R.drawable.ic_share, null); Spacer(Modifier.width(6.dp)); Text("Share") }; Text(m.saving, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodySmall, color = soft) } }
-@Composable fun Shot(m: Pane, id: String, what: String = "Your laptop's screen", tall: Dp = 440.dp, tap: (() -> Unit)? = null) { var im by remember(id) { mutableStateOf<ImageBitmap?>(null) }; var big by remember { mutableStateOf(false) }; var lost by remember(id) { mutableStateOf(false) }
-    LaunchedEffect(id) { im = m.shot(id)?.asImageBitmap(); lost = im == null }
-    val i = im; if (i == null) Box(Modifier.padding(top = 8.dp).fillMaxWidth().aspectRatio(1.6f).background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp)), Alignment.Center) { if (lost) Text("The picture could not be loaded.", color = soft) }
+@Composable fun Shot(m: Pane, id: String, what: String = "Your laptop's screen", tall: Dp = 440.dp, tap: (() -> Unit)? = null) { var im by remember(id) { mutableStateOf<ImageBitmap?>(null) }; var big by remember { mutableStateOf(false) }; var lost by remember(id) { mutableStateOf(false) }; var again by remember(id) { mutableIntStateOf(0) }
+    LaunchedEffect(id, again, if (im == null) m.m.online else 0) { if (im == null || again > 0) { lost = false; m.shot(id, again > 0)?.asImageBitmap()?.let { im = it }; lost = im == null } }  // tries again by itself when the laptop is reached again
+    val i = im; if (i == null) Box(Modifier.padding(top = 8.dp).fillMaxWidth().aspectRatio(1.6f).background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp)), Alignment.Center) { if (lost) Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("The picture could not be loaded.", color = soft); Spacer(Modifier.height(6.dp)); FilledTonalButton({ again++ }) { Icon(R.drawable.ic_refresh, null); Spacer(Modifier.width(8.dp)); Text("Reload") } } else CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
     else Image(i, if (tap != null) what else "$what. Tap to enlarge", Modifier.padding(top = 8.dp).heightIn(max = tall).aspectRatio(i.width.toFloat() / i.height).clip(RoundedCornerShape(8.dp)).clickable { if (tap != null) tap() else big = true }, contentScale = ContentScale.FillWidth)
     if (big && i != null) Dialog({ big = false }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { var zoom by remember { mutableStateOf(1f) }; var at by remember { mutableStateOf(Offset.Zero) }
         Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTransformGestures { _, pan, z, _ -> zoom = (zoom * z).coerceIn(1f, 6f); val x = size.width * (zoom - 1) / 2; val y = size.height * (zoom - 1) / 2; at = Offset((at.x + pan.x).coerceIn(-x, x), (at.y + pan.y).coerceIn(-y, y)) } }, Alignment.Center) {
             Image(i, what, Modifier.fillMaxWidth().graphicsLayer(zoom, zoom, translationX = at.x, translationY = at.y), contentScale = ContentScale.FillWidth)
-            IconButton({ big = false }, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 16.dp).size(56.dp), colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = .6f), contentColor = Color.White)) { Icon(R.drawable.ic_close, "Close") } } } }
+            Row(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 16.dp), Arrangement.spacedBy(20.dp)) { val look = IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = .6f), contentColor = Color.White)
+                IconButton({ again++ }, Modifier.size(56.dp), colors = look) { Icon(R.drawable.ic_refresh, "Reload") }; IconButton({ big = false }, Modifier.size(56.dp), colors = look) { Icon(R.drawable.ic_close, "Close") } } } } }
 @Composable fun Mono(t: String) = SelectionContainer { Text(diff(t), Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), style = mono, softWrap = false) }
 @Composable fun diff(t: String): AnnotatedString { val dark = isSystemInDarkTheme(); val add = if (dark) Color(0xFF7EE787) else Color(0xFF116329); val cut = if (dark) Color(0xFFFFA198) else Color(0xFFA40E26)
     if ("\n@@ " !in "\n$t") return AnnotatedString(t.trimEnd())
@@ -277,28 +298,31 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
     if (sure) AlertDialog({ sure = false }, { TextButton({ sure = false; m.sendDraft(d, t.trim()) }) { Text("Send") } }, dismissButton = { TextButton({ sure = false }) { Text("Cancel") } }, title = { Text("Send this reply?") }, text = { Text("To $to, from ${d.getString("account")}." + if (to != from) "\n\nThis is not the sender's address." else "") }) }
 
 @Composable fun Composer(m: Pane) { val focus = LocalFocusManager.current; val tell = rememberLauncherForActivityResult(RequestPermission()) { }
-    val go = { focus.clearFocus(); if (Build.VERSION.SDK_INT >= 33) tell.launch(Manifest.permission.POST_NOTIFICATIONS); m.send() }; val draw = m.shape.isNotEmpty(); val v = m.m.voice; val ask = rememberLauncherForActivityResult(RequestPermission()) { if (it) v.listen(m) else v.note = "Allow the microphone to talk to Qwen." }
+    val go = { focus.clearFocus(); if (Build.VERSION.SDK_INT >= 33) tell.launch(Manifest.permission.POST_NOTIFICATIONS); m.send() }; val draw = m.shape.isNotEmpty(); val v = m.m.voice; val ask = rememberLauncherForActivityResult(RequestPermission()) { if (it) v.listen(m) else v.note = "Allow the microphone to talk instead of typing." }
     Column(Modifier.padding(12.dp, 4.dp, 8.dp, 4.dp)) {
         if (v.note.isNotEmpty()) Text(v.note, Modifier.padding(8.dp, 4.dp).clickable { v.note = "" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         if (v.speaking) InputChip(true, { v.hush() }, { Text("Reading aloud") }, trailingIcon = { Icon(R.drawable.ic_close, "Stop reading") })
+        m.docs.toList().forEach { d -> InputChip(true, { if (!m.sending) m.docs.remove(d) }, { Text(if (m.progress.startsWith("Sending ${d.name}")) m.progress else d.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) }, trailingIcon = { Icon(R.drawable.ic_close, "Remove ${d.name}") }, leadingIcon = { Icon(R.drawable.ic_file, null) }) }
         if (m.photo != null) InputChip(true, { if (!m.sending) m.photo = null }, { Text(m.progress.ifEmpty { m.photoInfo }) }, trailingIcon = { Icon(R.drawable.ic_close, "Remove photo") })
         if (draw) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 (if (m.shape.startsWith("video")) listOf("video" to "Quick, 2 min", "video-full" to "Full, 16 min") else listOf("square" to "Square", "wide" to "Wide", "tall" to "Tall").filter { m.photo == null } + ("edit" to if (m.photo != null) "Change this photo" else "Change last")).forEach { (k, n) -> FilterChip(m.shape == k, { m.shape = k }, { Text(n) }) } }
             IconButton({ m.shape = "" }) { Icon(R.drawable.ic_close, "Leave this mode") } }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(m.text, { m.text = it }, Modifier.weight(1f), placeholder = { Text(if (v.hearing) "Listening…" else if (m.shape == "edit") "What should change?" else if (m.shape.startsWith("video")) "Describe the video" else if (draw) "Describe the picture" else if (m.working) "Steer it while it works" else if (m.code) "Describe the task" else "Message Qwen") }, shape = RoundedCornerShape(24.dp), maxLines = 6)
+            OutlinedTextField(m.text, { m.text = it }, Modifier.weight(1f), placeholder = { Text(if (v.hearing) "Listening…" else if (m.shape == "edit") "What should change?" else if (m.shape.startsWith("video")) "Describe the video" else if (draw) "Describe the picture" else if (m.working) "Steer it while it works" else if (m.code) "Describe the task" else "Ask anything") }, shape = RoundedCornerShape(24.dp), maxLines = 6)
             if (m.working) IconButton({ m.stop() }) { Icon(R.drawable.ic_stop, "Stop") }
             if (v.hearing || m.text.isBlank()) Box(contentAlignment = Alignment.Center) {
                 if (v.hearing) Box(Modifier.size((40 + 16 * v.loud).dp).background(MaterialTheme.colorScheme.primary.copy(alpha = .25f), CircleShape))
                 IconButton({ focus.clearFocus(); if (v.hearing) v.listen(m) else ask.launch(Manifest.permission.RECORD_AUDIO) }) { androidx.compose.material3.Icon(painterResource(R.drawable.ic_mic), if (v.hearing) "Done talking" else "Talk", tint = if (v.hearing) MaterialTheme.colorScheme.primary else LocalContentColor.current) } }
-            if (!v.hearing && (m.text.isNotBlank() || m.photo != null) && (!m.working || !draw)) IconButton(go, enabled = (m.text.isNotBlank() || m.photo != null) && !m.sending) { if (m.sending) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Icon(R.drawable.ic_send, if (draw) "Make it" else "Send") }
+            if (!v.hearing && (m.text.isNotBlank() || m.photo != null || m.docs.isNotEmpty()) && (!m.working || !draw)) IconButton(go, enabled = (m.text.isNotBlank() || m.photo != null || m.docs.isNotEmpty()) && !m.sending) { if (m.sending) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Icon(R.drawable.ic_send, if (draw) "Make it" else "Send") }
         } } }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun Files(m: Model) { val f = m.files; val out = { m.filesOpen = false; m.files = null }; BackHandler { if (f != null && f.up.isNotEmpty() && f.path != m.home) m.look(f.up) else out() }
+@Composable fun Files(m: Model) { val f = m.files; val send = rememberLauncherForActivityResult(OpenMultipleDocuments()) { l -> if (l.isNotEmpty()) m.give(l.take(20).map(m::doc), m.files?.path) { } }; val out = { m.filesOpen = false; m.files = null }; BackHandler { if (f != null && f.up.isNotEmpty() && f.path != m.home) m.look(f.up) else out() }
     Scaffold(topBar = { TopAppBar({ Text(f?.show ?: "Files", maxLines = 1, overflow = TextOverflow.StartEllipsis, style = MaterialTheme.typography.titleMedium) }) },
         bottomBar = { Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Column(Modifier.navigationBarsPadding().padding(8.dp, 4.dp)) {
+            if (m.moving.isNotEmpty()) Text(m.moving, Modifier.padding(12.dp, 6.dp), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            if (f != null && m.sharing) FilledTonalButton({ send.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth().padding(8.dp, 4.dp), enabled = m.moving.isEmpty()) { Icon(R.drawable.ic_add, null); Spacer(Modifier.width(8.dp)); Text("Send files from this phone here") }
             if (f != null && m.tab == 1 && m.code.id == null) Button({ m.code.choose("folder", f.path); out() }, Modifier.fillMaxWidth().padding(8.dp, 4.dp)) { Text("Work in this folder") }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton(out) { Icon(R.drawable.ic_close, null); Spacer(Modifier.width(6.dp)); Text("Close") }
                 TextButton({ m.look(f!!.up) }, enabled = f?.up?.isNotEmpty() == true) { Icon(R.drawable.ic_back, null); Spacer(Modifier.width(6.dp)); Text("Up") }
@@ -306,13 +330,13 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
         LazyColumn(Modifier.padding(p).fillMaxSize()) {
             if (m.filesNote.isNotEmpty()) item { Text(m.filesNote, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
             if (f == null) { if (m.filesNote.isEmpty()) item { CircularProgressIndicator(Modifier.padding(24.dp).size(24.dp), strokeWidth = 2.dp) }; return@LazyColumn }
-            items(f.items, { it.first }) { (n, dir) -> ListItem({ Text(n) }, Modifier.clickable { val x = f.path.trimEnd('/') + "/" + n; if (dir) m.look(x) else m.show(x) }, leadingContent = { Icon(if (dir) R.drawable.ic_folder else R.drawable.ic_file, if (dir) "Folder" else "File") }) }
+            items(f.items, { it.first }) { (n, dir) -> ListItem({ Text(n) }, Modifier.clickable { val x = f.path.trimEnd('/') + "/" + n; if (dir) m.look(x) else m.show(x) }, leadingContent = { Icon(if (dir) R.drawable.ic_folder else R.drawable.ic_file, if (dir) "Folder" else "File") }, trailingContent = if (dir || !m.sharing) null else ({ IconButton({ m.get(f.path.trimEnd('/') + "/" + n, "save") { m.filesNote = it } }, enabled = m.moving.isEmpty()) { Icon(R.drawable.ic_save, "Save $n on this phone") } })) }
             if (f.items.isEmpty()) item { Text("This folder is empty.", Modifier.padding(16.dp), color = soft) }; if (f.more) item { Text("Only the first 1,000 are shown.", Modifier.padding(16.dp), color = soft) }
         } } }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun FileView(m: Model) { val f = m.file ?: return; BackHandler { m.file = null }; val lines = remember(f) { f.getString("text").lines() }
-    Scaffold(topBar = { TopAppBar({ Text(f.getString("show"), maxLines = 1, overflow = TextOverflow.StartEllipsis, style = MaterialTheme.typography.titleMedium) }) }, bottomBar = { Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp, 4.dp)) { TextButton({ m.file = null }) { Icon(R.drawable.ic_back, null); Spacer(Modifier.width(6.dp)); Text("Back") } } } }) { p ->
+    Scaffold(topBar = { TopAppBar({ Text(f.getString("show"), maxLines = 1, overflow = TextOverflow.StartEllipsis, style = MaterialTheme.typography.titleMedium) }) }, bottomBar = { Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp, 4.dp)) { TextButton({ m.file = null }) { Icon(R.drawable.ic_back, null); Spacer(Modifier.width(6.dp)); Text("Back") }; Spacer(Modifier.weight(1f)); if (m.sharing) { TextButton({ m.get(f.getString("path"), "save") { w -> m.file = null; m.filesNote = w } }, enabled = m.moving.isEmpty()) { Text("Save") }; TextButton({ m.get(f.getString("path"), "share") { w -> m.file = null; m.filesNote = w } }, enabled = m.moving.isEmpty()) { Text("Share") } } } } }) { p ->
         SelectionContainer(Modifier.padding(p)) { LazyColumn(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(16.dp, 0.dp)) { items(lines) { Text(it, style = mono, softWrap = false) }; if (f.getBoolean("more")) item { Text("… only the first part is shown", color = soft) } } } } }
 
 /** Bold, code, headings and bullets from the model's simple Markdown. Nothing in it can become a link. */

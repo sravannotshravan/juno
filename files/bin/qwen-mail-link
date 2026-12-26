@@ -67,9 +67,9 @@ def qwen_state():
 
 def ready(out):
     s = qwen_state()
-    if s == "off": raise RuntimeError("Qwen's service is not running on the laptop.")
+    if s == "off": raise RuntimeError("The model's service is not running on the laptop.")
     if s == "asleep":
-        out.put({"t": "step", "v": "Waking Qwen up. This can take a minute."})
+        out.put({"t": "step", "v": "Waking the model up. This can take a minute."})
 
 def think(ms, out, **kw):
     """One answer from Qwen, streamed. Returns the message."""
@@ -108,7 +108,7 @@ def op_summarise(q, dev, out):
 def op_draft(q, dev, out):
     name = qm.account(q["account"]).get("name") or "the user"
     one_shot(q, out, f"Write one email reply on behalf of {name}, in the language of the email unless told otherwise. Output only the reply text: no subject line, no notes. Keep it short and say only what the user wants to say: do not add offers, promises, facts or dates of your own.",
-             "\n\n---\nThe user wants to say: " + (qm.one_line(q.get("want"), 4000) or "suggest a short, suitable reply"))
+             "\n\n---\nNever write placeholders in brackets, such as [name]: leave out what you do not know.\nThe user wants to say: " + (qm.one_line(q.get("want"), 4000) or "suggest a short, suitable reply"))
 
 TOOLS = [{"type": "function", "function": {"name": n, "description": qm.TOOLS[n][1], "parameters": {"type": "object", "properties": qm.TOOLS[n][2], "required": qm.TOOLS[n][3]}}} for n in ("search", "read")]
 TOOLS.append({"type": "function", "function": {"name": "draft_reply", "description": "Put a reply to one email in the reply box, for the user to check and send.",

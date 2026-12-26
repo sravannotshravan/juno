@@ -25,7 +25,7 @@ files() {
   put "$F/opencode/opencode.json" "$HOME/.config/opencode/opencode.json" 600; put "$F/opencode/cli.json" "$HOME/.config/opencode/cli.json" 644
   put "$F/opencode/plugins/memory.ts" "$HOME/.config/opencode/plugins/memory.ts" 644; put "$F/opencode/mail-folder/opencode.json" "$HOME/QwenMail/opencode.json" 644
   [ -e "$HOME/.config/opencode/AGENTS.md" ] || put "$F/opencode/AGENTS.md" "$HOME/.config/opencode/AGENTS.md" 600   # holds your saved memories: never replaced
-  mkdir -p "$HOME/.local/share/icons/hicolor/512x512/apps"; cp "$F/icons/comfyui.png" "$HOME/.local/share/icons/hicolor/512x512/apps/"
+  mkdir -p "$HOME/.local/share/icons/hicolor/512x512/apps"; cp "$F"/icons/*.png "$HOME/.local/share/icons/hicolor/512x512/apps/"
   python3 -m pip install -q --disable-pip-version-check --upgrade --target "$HOME/.local/share/qwen-mail-link/lib" iroh==2.0.0 segno==1.6.6
   if [ -d "$HOME/ComfyUI" ]; then helper; fi
   echo "Files are in place."; }

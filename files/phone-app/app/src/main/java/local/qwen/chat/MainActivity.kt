@@ -12,6 +12,7 @@ import android.net.Network
 import android.net.Uri
 import android.os.*
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.util.Base64
 import android.webkit.MimeTypeMap
 import android.widget.Toast
@@ -40,8 +41,10 @@ fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 fun JSONArray.strings() = (0 until length()).map { getString(it) }
 
 /** One thing in a conversation, exactly as the laptop describes it. Kind is user, think, text, tool, draft or note. */
-data class Bit(val kind: String, val text: String, val title: String = "", val detail: String = "", val state: String = "", val photo: Boolean = false, val draft: JSONObject? = null, val shot: String = "", val made: Boolean = false, val video: Boolean = false)
-fun bit(o: JSONObject) = Bit(o.getString("k"), o.optString("text"), o.optString("title"), o.optString("detail"), o.optString("state"), o.optBoolean("photo"), if (o.getString("k") == "draft") o else null, o.optString("shot"), o.optBoolean("made"), o.optBoolean("video"))
+data class Bit(val kind: String, val text: String, val title: String = "", val detail: String = "", val state: String = "", val photo: Boolean = false, val draft: JSONObject? = null, val shot: String = "", val made: Boolean = false, val video: Boolean = false, val files: List<Doc> = emptyList())
+/** A file: on the laptop when it has a path, on the phone when it has an address. */
+data class Doc(val name: String, val size: Long, val path: String = "", val uri: Uri? = null, val up: String = "")
+fun bit(o: JSONObject) = Bit(o.getString("k"), o.optString("text"), o.optString("title"), o.optString("detail"), o.optString("state"), o.optBoolean("photo"), if (o.getString("k") == "draft") o else null, o.optString("shot"), o.optBoolean("made"), o.optBoolean("video"), o.optJSONArray("files")?.objects()?.map { Doc(it.getString("name"), it.optLong("size"), it.getString("path")) } ?: emptyList())
 data class Ask(val id: String, val title: String, val what: String, val detail: String, val all: Boolean, val yes: String = "Allow", val no: String = "Don't allow", val more: String = "", val mode: String = "")
 data class Llm(val id: String, val name: String, val photos: Boolean)
 data class Past(val id: String, val title: String, val ts: Long, val folder: String, val path: String, val busy: Boolean)
@@ -58,6 +61,7 @@ class Pane(val m: Model, val code: Boolean) {
     var folder by mutableStateOf(set.getString("folder", "")!!); var askFirst by mutableStateOf(true); var plan by mutableStateOf(false)
     var past by mutableStateOf(listOf<Past>()); var search by mutableStateOf(""); var pastNote by mutableStateOf("")
     var text by mutableStateOf(""); var photo by mutableStateOf<ByteArray?>(null); private var original: Uri? = null; private var up = ""; private var ext = ""; var photoInfo by mutableStateOf(""); var progress by mutableStateOf(""); var saving by mutableStateOf(""); var shape by mutableStateOf("")  // not empty: what you write is a picture to make
+    val docs = mutableStateListOf<Doc>()  // files from this phone that go with the next message
     val waiting get() = asks.size + forms.size > 0
     private var following: Job? = null; private var listing: Job? = null; private val shots = android.util.LruCache<String, Bitmap>(12)
     private val mode = if (code) "code" else "chat"
@@ -66,7 +70,7 @@ class Pane(val m: Model, val code: Boolean) {
     private fun run(done: () -> Unit = {}, work: suspend () -> Unit) = m.viewModelScope.launch { try { work() } catch (e: Throwable) { trouble = fail(e) } finally { done() } }
     fun forget() { fresh(); past = emptyList(); text = ""; trouble = "" }
     fun again() { if (id != null && !working && !sending) follow() }
-    suspend fun shot(i: String): Bitmap? { shots.get(i)?.let { return it }; val c = id ?: return null
+    suspend fun shot(i: String, again: Boolean = false): Bitmap? { if (again) shots.remove(i); shots.get(i)?.let { return it }; val c = id ?: return null
         return try { val b = Base64.decode(one("shot", "mode" to mode, "id" to c, "shot" to i).getString("image"), Base64.DEFAULT); BitmapFactory.decodeByteArray(b, 0, b.size)?.also { shots.put(i, it) } } catch (e: CancellationException) { throw e } catch (e: Throwable) { null } }
     /** Copies the exact file from the laptop, piece by piece, and checks it. */
     private suspend fun fetch(c: String, i: String, first: JSONObject, o: java.io.OutputStream) { val size = first.getLong("size"); val sum = MessageDigest.getInstance("SHA-256"); var got = 0L; var x = first
@@ -83,18 +87,18 @@ class Pane(val m: Model, val code: Boolean) {
         var u = kept[i]?.takeIf { withContext(Dispatchers.IO) { try { r.openInputStream(it)?.close(); true } catch (e: Exception) { false } } }
         if (u == null) {  // the exact file the laptop has, checked before it shows up among your pictures
             val first = one("original", "mode" to mode, "id" to c, "shot" to i, "at" to 0); val ext = first.getString("ext"); val film = ext == "mp4"; saving = "Saving…"
-            val v = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, "qwen-$i.$ext"); put(MediaStore.Images.Media.MIME_TYPE, mime(ext)); put(MediaStore.Images.Media.RELATIVE_PATH, if (film) "Movies/Qwen" else "Pictures/Qwen"); put(MediaStore.Images.Media.IS_PENDING, 1) }
+            val v = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, "qwen-$i.$ext"); put(MediaStore.Images.Media.MIME_TYPE, mime(ext)); put(MediaStore.Images.Media.RELATIVE_PATH, if (film) "Movies/Chitti" else "Pictures/Chitti"); put(MediaStore.Images.Media.IS_PENDING, 1) }
             u = withContext(Dispatchers.IO) { val n = r.insert(if (film) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v) ?: throw LinkError("It could not be saved.")
                 try { r.openOutputStream(n)!!.use { fetch(c, i, first, it) }; r.update(n, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null); n
                 } catch (e: Throwable) { r.delete(n, null, null); throw e } }
             kept[i] = u
         }
         if (share) app.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = app.contentResolver.getType(u) ?: "image/*"; putExtra(Intent.EXTRA_STREAM, u as Parcelable); clipData = ClipData.newRawUri("", u); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        else Toast.makeText(app, if (app.contentResolver.getType(u)?.startsWith("video") == true) "Saved in Movies/Qwen" else "Saved in Pictures/Qwen", Toast.LENGTH_SHORT).show() }
+        else Toast.makeText(app, if (app.contentResolver.getType(u)?.startsWith("video") == true) "Saved in Movies/Chitti" else "Saved in Pictures/Chitti", Toast.LENGTH_SHORT).show() }
     fun history() { listing?.cancel(); listing = m.viewModelScope.launch { try { val r = one("history", "mode" to mode, "text" to search.trim()); pastNote = ""
         past = r.getJSONArray("items").objects().map { Past(it.getString("id"), it.getString("title"), it.getLong("ts"), it.getString("folder"), it.getString("path"), it.getBoolean("busy")) } } catch (e: Throwable) { pastNote = fail(e) } } }
     /** An empty screen for a new conversation. */
-    fun fresh() { following?.cancel(); id = null; shots.evictAll(); bits.clear(); asks.clear(); forms.clear(); title = ""; trouble = ""; working = false; canRetry = false; loading = false; online = false; askFirst = true; plan = false; photo = null; shape = ""; m.voice.quiet(); m.rest()
+    fun fresh() { following?.cancel(); id = null; shots.evictAll(); bits.clear(); asks.clear(); forms.clear(); title = ""; trouble = ""; working = false; canRetry = false; loading = false; online = false; askFirst = true; plan = false; photo = null; docs.clear(); shape = ""; m.voice.quiet(); m.rest()
         set.getString("model", "")!!.let { x -> if (m.models.any { it.id == x }) model = x }; tools = set.getStringSet("tools", ALL)!!.toSet(); deep = set.getBoolean("deep", true); set.getString("folder", "")!!.let { if (it.isNotEmpty()) folder = it } }
     fun open(p: Past) { fresh(); id = p.id; title = p.title; if (code) folder = p.path; follow() }
     fun delete(p: Past) = run({ history() }) { one("delete", "mode" to mode, "id" to p.id); if (id == p.id) fresh() }
@@ -116,7 +120,7 @@ class Pane(val m: Model, val code: Boolean) {
     }
     private fun event(e: JSONObject) {
         when (e.getString("t")) {
-            "all" -> { val n = e.getJSONArray("items").objects().map(::bit); bits.clear(); bits.addAll(n); loading = false; trouble = "" }
+            "all" -> { m.online++; val n = e.getJSONArray("items").objects().map(::bit); bits.clear(); bits.addAll(n); loading = false; trouble = "" }
             "set" -> { val i = e.getInt("i"); val b = bit(e.getJSONObject("item")); if (i < bits.size) bits[i] = b else bits.add(b) }
             "more" -> { val i = e.getInt("i"); if (i < bits.size) bits[i] = bits[i].copy(text = bits[i].text + e.getString("v")) }
             "state" -> {
@@ -132,25 +136,18 @@ class Pane(val m: Model, val code: Boolean) {
         }
     }
     fun send() {
-        val t = text.trim(); val p = photo; if (t.isEmpty() && p == null || sending) return
+        val t = text.trim(); val p = photo; if (t.isEmpty() && p == null && docs.isEmpty() || sending) return; val d = docs.toList()
         val my = id; val nonce = UUID.randomUUID().toString(); sending = true; trouble = ""; Working.start(app); m.viewModelScope.launch { delay(20_000); if (!working && !sending) m.rest() }
         run({ sending = false; progress = "" }) {
             val q = mutableListOf<Pair<String, Any?>>("mode" to mode, "id" to my, "text" to t, "photo" to p?.let { Base64.encodeToString(it, Base64.NO_WRAP) }, "model" to model, "nonce" to nonce); if (shape.isNotEmpty()) q += "picture" to shape
             if (my == null) q += if (code) listOf("folder" to folder, "ask" to askFirst, "agent" to if (plan) "plan" else "build") else listOf("tools" to JSONArray(tools.toList()), "deep" to deep, "ask" to askFirst)
-            m.voice.hush(); if (p != null) q += "original" to upload(); val r = one("say", *q.toTypedArray()); text = ""; photo = null
+            m.voice.hush(); if (p != null) q += "original" to upload()
+            if (d.isNotEmpty()) q += "files" to JSONArray(d.map { x -> m.upload(x.uri!!, x.up, x.name) { progress = it }.put("name", x.name) })
+            val r = one("say", *q.toTypedArray()); text = ""; photo = null; docs.removeAll(d)
             if (my == null && id == null) { id = r.getString("id"); follow() }
         }
     }
-    /** Sends the photo exactly as it is on the phone, piece by piece. After a broken connection it goes on where it stopped. */
-    private suspend fun upload(): JSONObject = withContext(Dispatchers.IO) {
-        val u = original ?: throw LinkError("Add the photo again."); var have = one("put", "up" to up, "at" to -1).getLong("have"); val sum = MessageDigest.getInstance("SHA-256"); val b = ByteArray(1536 * 1024); var at = 0L
-        val size = app.contentResolver.openAssetFileDescriptor(u, "r")?.use { it.length } ?: -1
-        (app.contentResolver.openInputStream(u) ?: throw LinkError("That photo could not be opened.")).use { f -> while (true) {
-            var n = 0; while (n < b.size) { val k = f.read(b, n, b.size - n); if (k < 0) break; n += k }
-            if (n == 0) break; sum.update(b, 0, n)
-            if (at + n > have) { val from = maxOf(0, have - at).toInt(); have = one("put", "up" to up, "at" to at + from, "data" to Base64.encodeToString(b, from, n - from, Base64.NO_WRAP)).getLong("have"); if (have != at + n) throw LinkError("The photo could not be sent. Try again.") }
-            at += n; progress = "Sending the photo" + if (size > 0) ", ${at * 100 / size}%" else "…" } }
-        JSONObject().put("up", up).put("sha", sum.digest().hex()).put("ext", ext) }
+    private suspend fun upload(): JSONObject = m.upload(original ?: throw LinkError("Add the photo again."), up, "the photo") { progress = it }.put("ext", ext)
     fun retry() { if (sending || working) return; sending = true; canRetry = false; trouble = ""; m.voice.hush(); Working.start(app); m.viewModelScope.launch { delay(20_000); if (!working && !sending) m.rest() }
         run({ sending = false }) { try { one("retry", "mode" to mode, "id" to id) } catch (e: Throwable) { canRetry = true; throw e } } }
     fun stop() = run { one("stop", "mode" to mode, "id" to id) }
@@ -183,7 +180,7 @@ class Model(val app: Application) : AndroidViewModel(app) {
     var files by mutableStateOf<Listing?>(null); var filesOpen by mutableStateOf(false); var hidden by mutableStateOf(false); var file by mutableStateOf<JSONObject?>(null); var filesNote by mutableStateOf("")
     private var looking: Job? = null; var visible = false; var menu by mutableStateOf(false); var pictures by mutableStateOf(false)
     fun show(t: Int) { if (t != tab) { tab = t; set.edit().putInt("tab", t).apply(); if (t < 2 && paired && now.past.isEmpty()) now.history() } }
-    fun rest() { if (!chat.working && !code.working) Working.stop(app) }
+    fun rest() { if (!chat.working && !code.working && moving.isEmpty()) Working.stop(app) }
 
     fun fail(e: Throwable): String {
         if (e is CancellationException) throw e
@@ -194,37 +191,77 @@ class Model(val app: Application) : AndroidViewModel(app) {
 
     fun pair(c: String) = viewModelScope.launch { busy = true; note = ""; try { link.pair(c, Build.MODEL); paired = true; locked = false; chat.forget(); code.forget(); hello() } catch (e: Throwable) { note = fail(e) } finally { busy = false } }
     fun unpair() { link.forget(); paired = false; chat.forget(); code.forget() }
+    var sharing by mutableStateOf(false); var online by mutableIntStateOf(0)  // counts up whenever the laptop is reached again: pictures that failed then load by themselves
+    var moving by mutableStateOf("")  // a file on its way, for the screens to show
+    val incoming = mutableStateListOf<Doc>(); var incomingText by mutableStateOf("")  // shared from another app, waiting for the user to say where to
+    fun doc(u: Uri): Doc { var n = ""; var z = 0L; try { app.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst()) { n = it.getString(0) ?: ""; z = if (it.isNull(1)) 0 else it.getLong(1) } } } catch (e: Exception) { }
+        if (n.isEmpty()) n = "file." + (MimeTypeMap.getSingleton().getExtensionFromMimeType(app.contentResolver.getType(u)) ?: "bin"); return Doc(n, z, "", u, UUID.randomUUID().toString().replace("-", "")) }
+    /** Sends a file exactly as it is on the phone, piece by piece. After a broken connection it goes on where it stopped. */
+    suspend fun upload(u: Uri, up: String, name: String, tell: (String) -> Unit): JSONObject = withContext(Dispatchers.IO) {
+        var have = one("put", "up" to up, "at" to -1).getLong("have"); val sum = MessageDigest.getInstance("SHA-256"); val b = ByteArray(1536 * 1024); var at = 0L
+        val size = try { app.contentResolver.openAssetFileDescriptor(u, "r")?.use { it.length } ?: -1 } catch (e: Exception) { -1 }
+        (try { app.contentResolver.openInputStream(u) } catch (e: Exception) { null } ?: throw LinkError("$name could not be opened. Add it again.")).use { f -> while (true) {
+            var n = 0; while (n < b.size) { val k = f.read(b, n, b.size - n); if (k < 0) break; n += k }
+            if (n == 0) break; sum.update(b, 0, n)
+            if (at + n > have) { val from = maxOf(0, have - at).toInt(); have = one("put", "up" to up, "at" to at + from, "data" to Base64.encodeToString(b, from, n - from, Base64.NO_WRAP)).getLong("have"); if (have != at + n) throw LinkError("$name could not be sent. Try again.") }
+            at += n; tell("Sending $name" + if (size > 0) ", ${at * 100 / size}%" else "…") } }
+        JSONObject().put("up", up).put("sha", sum.digest().hex()).put("size", at) }
+    /** Files for a folder of the laptop, without a chat. */
+    fun give(d: List<Doc>, folder: String?, done: () -> Unit) { if (moving.isNotEmpty()) return; val nonce = UUID.randomUUID().toString(); moving = "Sending…"; filesNote = ""; Working.start(app)
+        viewModelScope.launch { try { val l = JSONArray(d.map { x -> upload(x.uri!!, x.up, x.name) { moving = it }.put("name", x.name) }); val r = one("receive", "files" to l, "folder" to folder, "nonce" to nonce)
+            Toast.makeText(app, "On your laptop, in " + r.getString("folder"), Toast.LENGTH_LONG).show(); done(); files?.let { look(it.path) } } catch (e: Throwable) { filesNote = fail(e) } finally { moving = ""; rest() } } }
+    /** Gets a file from the laptop into Downloads/Chitti, exactly as it is there, and then opens or shares it if asked. */
+    fun get(path: String, then: String, wrong: (String) -> Unit) { if (moving.isNotEmpty()) return; moving = "Getting the file…"; Working.start(app)
+        viewModelScope.launch { val r = app.contentResolver; try {
+            var x = one("fetch", "path" to path, "at" to 0); val first = x; val size = x.getLong("size"); val name = x.getString("name"); val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+            val v = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, type); put(MediaStore.Downloads.RELATIVE_PATH, "Download/Chitti"); put(MediaStore.Downloads.IS_PENDING, 1) }
+            val u = withContext(Dispatchers.IO) { val n = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw LinkError("The file could not be saved.")
+                try { val sum = MessageDigest.getInstance("SHA-256"); var got = 0L; r.openOutputStream(n)!!.use { o -> while (true) {
+                        val b = Base64.decode(x.getString("data"), Base64.DEFAULT); o.write(b); sum.update(b); got += b.size; if (size > 0) moving = "Getting $name, ${got * 100 / size}%"; if (got >= size || b.isEmpty()) break
+                        var tries = 0; while (true) try { x = one("fetch", "path" to path, "at" to got); break } catch (e: LinkError) { if (e.unpaired || ++tries > 5) throw e; delay(2000L * tries) }  // a short break in the connection
+                        if (x.getLong("stamp") != first.getLong("stamp")) throw LinkError("The file changed on the laptop while it was being sent. Try again.") } }
+                    if (got != size || sum.digest().hex() != first.getString("sha")) throw LinkError("The file did not arrive in one piece. Try again."); r.update(n, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null); n
+                } catch (e: Throwable) { r.delete(n, null, null); throw e } }
+            val go = when (then) { "open" -> Intent(Intent.ACTION_VIEW).setDataAndType(u, type); "share" -> Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, u as Parcelable); else -> null }
+            if (go == null) Toast.makeText(app, "Saved in Download/Chitti", Toast.LENGTH_SHORT).show() else { go.clipData = ClipData.newRawUri("", u); go.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                try { app.startActivity(Intent.createChooser(go, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: ActivityNotFoundException) { Toast.makeText(app, "Saved in Download/Chitti. No app here opens it.", Toast.LENGTH_LONG).show() } }
+        } catch (e: Throwable) { wrong(fail(e)) } finally { moving = ""; rest() } } }
     fun hello() = viewModelScope.launch {
         try {
             val r = one("status"); models = r.getJSONArray("models").objects().map { Llm(it.getString("id"), it.getString("name"), it.getBoolean("photos")) }
             for (x in listOf(chat, code)) if (x.id == null && models.none { it.id == x.model }) x.model = models.firstOrNull()?.id ?: ""
-            pictures = r.optBoolean("pictures"); home = r.getString("home"); if (code.folder.isEmpty()) code.folder = home; set.edit().putString("home", home).apply()
+            pictures = r.optBoolean("pictures"); sharing = r.optBoolean("sharing"); home = r.getString("home"); if (code.folder.isEmpty()) code.folder = home; set.edit().putString("home", home).apply()
             laptop = when (r.getString("qwen")) { "on" -> "The model is loaded and ready."; "asleep" -> "The model is asleep. It loads when you ask something."; else -> "The model's service is not running." } + if (r.getBoolean("opencode")) "\nOpenCode is running." else "\nOpenCode is not running. It starts when you use Code mode."
         } catch (e: Throwable) { laptop = fail(e) }
     }
     fun look(path: String) { looking?.cancel(); filesNote = ""; looking = viewModelScope.launch { try { val r = one("files", "path" to path, "hidden" to hidden)
         files = Listing(r.getString("path"), r.getString("show"), r.getString("up"), r.getJSONArray("items").objects().map { it.getString("name") to it.getBoolean("dir") }, r.getBoolean("more")) } catch (e: Throwable) { filesNote = fail(e) } } }
-    fun show(path: String) { looking?.cancel(); filesNote = ""; looking = viewModelScope.launch { try { file = one("file", "path" to path) } catch (e: Throwable) { filesNote = fail(e) } } }
+    fun show(path: String) { looking?.cancel(); filesNote = ""; looking = viewModelScope.launch { try { file = one("file", "path" to path) } catch (e: Throwable) { val w = fail(e); if ("text file" in w && sharing) get(path, "open") { filesNote = it } else filesNote = w } } }  // not text: it opens in an app of the phone
     private var left = 0L
     fun away() { visible = false; voice.quiet(); left = SystemClock.elapsedRealtime() }
     fun back() { visible = true; Working.clear(app); if (chat.working || code.working) Working.start(app); val gone = if (left > 0) SystemClock.elapsedRealtime() - left else 0; left = 0  // counted once: turning the phone starts the screen again without having left
         if (gone > 60_000) locked = true
-        if (gone > 20_000 && !chat.working && !code.working && !chat.sending && !code.sending) { link.drop(); chat.again(); code.again() } }
+        if (gone > 20_000 && !chat.working && !code.working && !chat.sending && !code.sending && moving.isEmpty()) { link.drop(); chat.again(); code.again() } }
 }
 
 class MainActivity : ComponentActivity() {
     private val m: Model by viewModels(); private val mail: local.qwen.mail.Model by viewModels(); private var asking = false
-    private val net = object : ConnectivityManager.NetworkCallback() { override fun onAvailable(n: Network) { m.viewModelScope.launch(Dispatchers.IO) { m.link.networkChanged(); mail.link.networkChanged() } } }
+    private val net = object : ConnectivityManager.NetworkCallback() { override fun onAvailable(n: Network) { m.viewModelScope.launch(Dispatchers.IO) { m.link.networkChanged(); mail.link.networkChanged(); withContext(Dispatchers.Main) { m.online++ } } } }
     override fun onCreate(b: Bundle?) {
-        super.onCreate(b); enableEdgeToEdge(); if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        super.onCreate(b); if (b == null) take(intent); enableEdgeToEdge(); if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net)
         setContent {
             val dark = isSystemInDarkTheme(); val c = LocalContext.current
             MaterialTheme(if (Build.VERSION.SDK_INT >= 31) (if (dark) dynamicDarkColorScheme(c) else dynamicLightColorScheme(c)) else if (dark) darkColorScheme() else lightColorScheme()) {
-                Surface(Modifier.fillMaxSize()) { when { m.locked && (m.paired || mail.paired) -> Locked(::unlock); mail.open != null && m.tab == 2 -> local.qwen.mail.Reader(mail); m.file != null -> FileView(m); m.filesOpen -> Files(m); else -> Main(m, mail) } }
+                Surface(Modifier.fillMaxSize()) { when { m.locked && (m.paired || mail.paired) -> Locked(::unlock); mail.open != null && m.tab == 2 -> local.qwen.mail.Reader(mail); m.file != null -> FileView(m); m.filesOpen -> Files(m); else -> Main(m, mail) }; if (!m.locked && m.paired) Incoming(m) }
             }
         }
     }
+    /** Something shared from another app. Nothing is sent until the user picks where it goes. */
+    private fun take(i: Intent?) { if (i == null || i.action != Intent.ACTION_SEND && i.action != Intent.ACTION_SEND_MULTIPLE) return
+        @Suppress("DEPRECATION") val u = (if (i.action == Intent.ACTION_SEND_MULTIPLE) i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) else i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { arrayListOf(it) })?.filterNotNull()?.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }?.take(20) ?: emptyList()
+        m.incoming.clear(); m.incoming.addAll(u.map(m::doc)); m.incomingText = if (u.isEmpty()) i.getStringExtra(Intent.EXTRA_TEXT)?.take(50_000) ?: "" else ""; i.action = null }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); take(i) }
     override fun onDestroy() { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(net); super.onDestroy() }
     override fun onStop() { super.onStop(); if (!isChangingConfigurations) { m.away(); mail.away() } }
     override fun onStart() { super.onStart(); m.back(); mail.back() }
@@ -233,7 +270,7 @@ class MainActivity : ComponentActivity() {
         if (asking) return
         val done = { m.locked = false; if (m.paired) { if (m.models.isEmpty()) m.hello(); m.now.history() } }
         if (!getSystemService(KeyguardManager::class.java).isDeviceSecure) { done(); return }
-        asking = true; val p = BiometricPrompt.Builder(this).setTitle("Unlock Qwen")
+        asking = true; val p = BiometricPrompt.Builder(this).setTitle("Unlock Chitti")
         if (Build.VERSION.SDK_INT >= 30) p.setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL) else @Suppress("DEPRECATION") p.setDeviceCredentialAllowed(true)
         p.build().authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) { asking = false; done() }

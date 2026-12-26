@@ -33,7 +33,7 @@ class App(Adw.Application):
     def __init__(self): super().__init__(application_id="local.qwen.ChatPhone"); self.win = self.mine = self.key = None; self.rows = []
     def do_activate(self):
         if self.win: self.win.present(); return
-        w = self.win = Adw.ApplicationWindow(application=self, title="Qwen Chat Phone", default_width=500, default_height=740); w.connect("close-request", lambda *_: (self.drop(), False)[1])
+        w = self.win = Adw.ApplicationWindow(application=self, title="Chitti Phone", default_width=500, default_height=740); w.connect("close-request", lambda *_: (self.drop(), False)[1])
         self.sw = Adw.SwitchRow(title="Phone access", subtitle="Paired phones can chat with your AI, look at your files, and have it change files, run commands and use the screen of this laptop. Pair only your own phone."); self.sw.set_active(access(None)); self.sw.connect("notify::active", self.flip)
         self.ctl = Adw.ActionRow(title="Screen control", subtitle="Lets Chat see and use your screen, after you allow it on the phone. In the window that opens: pick your screens, turn on “Allow Remote Interaction”, then click Share."); self.set = Gtk.Button(valign=Gtk.Align.CENTER); self.set.connect("clicked", self.setup); self.ctl.add_suffix(self.set); self.shown()
         g = Adw.PreferencesGroup(); g.add(self.sw); g.add(self.ctl); self.phones = Adw.PreferencesGroup(title="Phones"); self.info = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, css_classes=["dim-label"])
@@ -75,7 +75,7 @@ class App(Adw.Application):
             done = not p and st; self.drop()
             if done: self.toast("Phone connected")
         self.new.set_visible(bool(st) and not self.mine)
-        self.info.set_label("" if not on else "Starting…" if not st else "Scan this in the Qwen app on your phone, in Chat. It works once, for 5 minutes." if self.mine else "Ready" if st["online"] else "Waiting for the internet…")
+        self.info.set_label("" if not on else "Starting…" if not st else "Scan this in the Chitti app on your phone, in Chat. It works once, for 5 minutes." if self.mine else "Ready" if st["online"] else "Waiting for the internet…")
         key = [(x["id"], (st or {}).get("seen", {}).get(x["id"])) for x in l]
         if key != self.key:
             self.key = key

@@ -155,7 +155,7 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
 @Composable fun Home(m: Model, menu: () -> Unit) {
     BackHandler(m.tab != 0) { m.tab = 0 }
     Scaffold(bottomBar = { NavigationBar { NavigationBarItem(false, menu, { Icon(R.drawable.ic_menu, null) }, label = { Text("Menu") })
-        listOf(R.drawable.ic_mail to "Inbox", R.drawable.ic_ask to "Ask Qwen", R.drawable.ic_set to "Laptop").forEachIndexed { i, (icon, name) -> NavigationBarItem(m.tab == i, { m.tab = i }, { Icon(icon, null) }, label = { Text(name) }) }
+        listOf(R.drawable.ic_mail to "Inbox", R.drawable.ic_ask to "Ask", R.drawable.ic_set to "Laptop").forEachIndexed { i, (icon, name) -> NavigationBarItem(m.tab == i, { m.tab = i }, { Icon(icon, null) }, label = { Text(name) }) }
     } }) { p -> Box(Modifier.padding(p).consumeWindowInsets(p).imePadding().fillMaxSize()) { when (m.tab) { 0 -> Inbox(m); 1 -> Ask(m); else -> Laptop(m) } } }
 }
 
@@ -204,8 +204,8 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
             SelectionContainer { Text(mail.body, style = MaterialTheme.typography.bodyLarge) }
             HorizontalDivider()
             if (mail.replyTo.isEmpty()) { Text("This email has no address to reply to."); return@Column }
-            OutlinedTextField(m.want, { m.want = it }, Modifier.fillMaxWidth(), label = { Text("Tell Qwen what to say") }, placeholder = { Text("Or leave empty for a suggestion") })
-            FilledTonalButton({ focus.clearFocus(); m.help("draft") }, enabled = m.side?.busy != true && !m.sending) { Text(if (m.writing) "Writing…" else "Write with Qwen") }
+            OutlinedTextField(m.want, { m.want = it }, Modifier.fillMaxWidth(), label = { Text("What should it say?") }, placeholder = { Text("Or leave empty for a suggestion") })
+            FilledTonalButton({ focus.clearFocus(); m.help("draft") }, enabled = m.side?.busy != true && !m.sending) { Text(if (m.writing) "Writing…" else "Write it for me") }
             m.side?.takeIf { it.question == "draft" }?.let { Thinking(it, false) }
             OutlinedTextField(m.reply, { if (!m.writing && !m.sending) m.reply = it }, Modifier.fillMaxWidth(), label = { Text("Your reply") }, minLines = 4, readOnly = m.writing || m.sending)
             Text("To: ${mail.replyTo}\nFrom: ${m.open?.account}", style = MaterialTheme.typography.bodySmall)
@@ -233,7 +233,7 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
     LaunchedEffect(m.turns.size) { scroll.animateScrollTo(scroll.maxValue) }
     LaunchedEffect(last?.answer?.length, last?.trail?.size, last?.trail?.lastOrNull()?.second?.length, last?.draft) { if (scroll.maxValue - scroll.value < 500) scroll.scrollTo(scroll.maxValue) }
     Column(Modifier.weight(1f).verticalScroll(scroll).padding(16.dp), Arrangement.spacedBy(14.dp)) {
-        if (m.turns.isEmpty()) { Text("Ask about your mail", style = MaterialTheme.typography.headlineSmall); Text("Qwen runs on your laptop. It can search and read your mail and write replies for you to check.")
+        if (m.turns.isEmpty()) { Text("Ask about your mail", style = MaterialTheme.typography.headlineSmall); Text("The model runs on your laptop. It can search and read your mail and write replies for you to check.")
             listOf("What needs my attention?", "Summarise today's emails", "Who is waiting for a reply from me?").forEach { SuggestionChip({ m.ask(it) }, { Text(it) }) } }
         m.turns.forEach { t ->
             Surface(Modifier.align(Alignment.End).padding(start = 40.dp), RoundedCornerShape(16.dp), MaterialTheme.colorScheme.primary) { Text(t.question, Modifier.padding(14.dp, 10.dp)) }
@@ -242,7 +242,7 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
     }
     Row(Modifier.padding(12.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
         val go = { if (last?.busy != true) { focus.clearFocus(); m.ask(q); q = "" } }
-        OutlinedTextField(q, { q = it }, Modifier.weight(1f), placeholder = { Text("Ask Qwen…") }, shape = RoundedCornerShape(24.dp), maxLines = 4, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions { go() })
+        OutlinedTextField(q, { q = it }, Modifier.weight(1f), placeholder = { Text("Ask about your mail") }, shape = RoundedCornerShape(24.dp), maxLines = 4, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions { go() })
         IconButton(go, enabled = q.isNotBlank() && last?.busy != true) { Icon(R.drawable.ic_send, "Ask") }
     }
     if (m.turns.isNotEmpty() && last?.busy != true) TextButton({ m.turns.clear() }, Modifier.align(Alignment.CenterHorizontally)) { Text("New conversation") }
@@ -250,7 +250,7 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
 
 @Composable fun Laptop(m: Model) = Column(Modifier.fillMaxSize().padding(20.dp), Arrangement.spacedBy(12.dp)) {
     val route by m.link.route.collectAsState(); var sure by remember { mutableStateOf(false) }; var qwen by remember { mutableStateOf("Checking…") }
-    LaunchedEffect(Unit) { qwen = try { var s = ""; m.link.call("status").collect { s = it.getString("qwen") }; when (s) { "on" -> "Qwen is awake"; "asleep" -> "Qwen is asleep. It wakes up when you ask something."; else -> "Qwen's service is not running" } } catch (e: LinkError) { e.message ?: "" } }
+    LaunchedEffect(Unit) { qwen = try { var s = ""; m.link.call("status").collect { s = it.getString("qwen") }; when (s) { "on" -> "The model is awake"; "asleep" -> "The model is asleep. It wakes up when you ask something."; else -> "The model's service is not running" } } catch (e: LinkError) { e.message ?: "" } }
     Text(m.link.store["name"] ?: "Your laptop", style = MaterialTheme.typography.headlineSmall)
     Text(qwen); if (route.isNotEmpty()) Text(route, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text("Your laptop must be on, awake and online. Email is read from it each time and is not saved on this phone.", color = MaterialTheme.colorScheme.onSurfaceVariant)

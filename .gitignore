@@ -3,3 +3,7 @@
 *.deb
 __pycache__/
 *.new
+local.properties
+.gradle/
+.kotlin/
+build/

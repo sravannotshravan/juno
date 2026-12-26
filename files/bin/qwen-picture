@@ -105,7 +105,7 @@ def run(steps, doing, stopped, say):
             done = comfy("/history/" + job).get(job)
             if done: break
             used = comfy("/laptop/card")["turn"] == "used"
-            if used or time.time() - begun > 1.5: say(doing if used else "Waiting for the graphics card. Qwen unloads first…")
+            if used or time.time() - begun > 1.5: say(doing if used else "Waiting for the graphics card. The other model unloads first…")
             time.sleep(.3)
         job = None
         if done["status"]["status_str"] != "success": raise RuntimeError(next((m[1].get("exception_message") for m in done["status"]["messages"] if m[0] == "execution_error"), None) or "It could not be made.")

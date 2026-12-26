@@ -60,7 +60,13 @@ When a message clearly asks for a picture or video, the app asks before any mode
 
 ## The phone app
 ~ android app update version apk install pair pairing phone features
-Name: Qwen, version 2.4. Parts: Chat, Code, Mail, Laptop, Files; also pictures, videos, voice. The laptop decides which models and tools there are, so most changes need no app update. Source: ~/QwenSetup/files/phone-app. Updates must be signed with the key in ~/.local/share/qwen-mail-link/android-signing, or they won't install over the old app. Pair a phone in Qwen Chat Phone (Chat, Code, Laptop) and in Qwen Mail, menu, Phone (Mail).
+Name: Chitti (it was called Qwen until version 2.4), now version 2.5. Parts: Chat, Code, Mail, Laptop, Files; also pictures, videos, voice, and sharing files in both directions. The laptop decides which models and tools there are, so most changes need no app update. Source: ~/QwenSetup/files/phone-app. Updates must be signed with the key in ~/.local/share/qwen-mail-link/android-signing, or they won't install over the old app. Pair a phone in Chitti Phone on the laptop (Chat, Code, Laptop) and in Qwen Mail, menu, Phone (Mail).
+
+## Share files between phone and laptop
+~ send document pdf upload download transfer share save attach file phone laptop both ways
+Phone to laptop: + then Add files puts files in the chat, and the model gets their text (text, PDF, Word, Excel, PowerPoint, OpenDocument). In any other app: Share, then Chitti, then "Save on your laptop" or a chat. In Files: "Send files from this phone here" puts them in the open folder. Files from the phone land in ~/Downloads/From phone, never replacing one that is there.
+Laptop to phone: in Files, tap the save button next to a file; or ask the model to send a file (the send_file tool), then tap Save, Open or Share. They land in Download/Chitti on the phone. Every file is checked byte for byte. Up to 20 files at once, 1 GB each. Folders have to be packed first. Files that hold keys or passwords are never sent.
+Pictures that did not load have a Reload button, and load by themselves when the laptop is reached again.
 
 ## Voice
 ~ microphone speech talk read aloud listen

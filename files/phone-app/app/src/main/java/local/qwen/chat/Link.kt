@@ -106,7 +106,7 @@ class Link(private val context: Context, val store: Store) {
 
     suspend fun pair(code: String, name: String) {
         val p = code.trim().split("|")
-        if (p.size != 4 || p[0] != "QWENCHAT1") throw LinkError("That isn't a Qwen Chat code.")
+        if (p.size != 4 || p[0] != "QWENCHAT1") throw LinkError("That isn't a Chitti code.")
         drop(); val relay = p[3].ifEmpty { null }
         val r = call("pair", "secret" to p[2], "name" to name, to = p[1] to relay).last()
         store["relay"] = relay; store["name"] = r.optString("laptop", "your laptop"); store["laptop"] = p[1]
