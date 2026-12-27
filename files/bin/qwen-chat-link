@@ -298,16 +298,28 @@ def text_of(p, most=2_000_000):
     except UnicodeDecodeError: raise RuntimeError("That is not a text file.")
 def difference(old, new, p): return "".join(l if l.endswith("\n") else l + "\n" for l in difflib.unified_diff(old.splitlines(True), new.splitlines(True), p, p))
 
+TOOK = "The user took over the mouse or keyboard, so screen control stopped. Do not go on. Wait until they ask for it."
 class Hand:
     """The screen helper, running only while an answer is using the screen."""
-    def __init__(self): self.p = None; self.lock = threading.Lock()
+    TAKEN = 7  # how the helper ends when the user touched the mouse or keyboard
+    def __init__(self): self.p = None; self.lock = threading.Lock(); self.taken = lambda: None
+    def watch(self, p):
+        """Also while the model is thinking and nobody asks the helper anything."""
+        if p.wait() == self.TAKEN: self.taken()
     def __call__(self, **q):
         with self.lock:
             if not self.p or self.p.poll() is not None:
                 self.p = subprocess.Popen([HOME + "/.local/bin/qwen-chat-screen"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env={"XDG_CURRENT_DESKTOP": "GNOME", **qm.desktop_env()}, start_new_session=True)
+                threading.Thread(target=self.watch, args=(self.p,), daemon=True).start()
+            p = self.p
             try: self.p.stdin.write(json.dumps(q) + "\n"); self.p.stdin.flush(); l = self.p.stdout.readline()
             except OSError: l = ""
-            if not l: self.p = None; raise RuntimeError("Screen control stopped.")
+            if not l:
+                self.p = None
+                try: over = p.wait(2) == self.TAKEN
+                except subprocess.TimeoutExpired: over = False
+                if over: self.taken(); raise RuntimeError(TOOK)  # before anything can start the helper again
+                raise RuntimeError("Screen control stopped.")
             r = json.loads(l)
             if not r["ok"]: raise RuntimeError(r["error"])
             return r
@@ -334,6 +346,7 @@ class OneUser:
         try: i = os.stat(CONF + "/screen.lock").st_ino; return any(l.split()[1] == "FLOCK" and l.split()[-3].endswith(f":{i}") for l in open("/proc/locks") if "->" not in l)
         except OSError: return False
 HAND, USING = Hand(), OneUser()
+HAND.taken = lambda: (lambda t: t and t.took())(USING.by)
 
 def memory(name, text=""):
     if name == "list" and os.environ.get("QWEN_CHAT_DIR") and not os.environ.get("AI_MEMORY_FILE"): return "No saved memories."
@@ -513,7 +526,7 @@ class Talk:
         a = {"id": "c" + secrets.token_hex(12), "talk": self, "title": title, "what": cut(what, 6000), "detail": cut(detail, 60000), "event": threading.Event(), "yes": False, "risky": risky, "words": words or {}}
         if words and words.get("yes") in ("Allow", "Yes, do it") and r.get("bill"): a["bill"] = r["bill"]["card"]
         ASKED[a["id"]] = a; r["doing"] = "Waiting for your OK…"; changed(); end = time.time() + 3600
-        if r["hand"]: HAND.tell("Waiting for your OK in Juno")
+        if r["hand"]: HAND.tell("Waiting for your OK in Juno", "wait")
         try:
             while not a["event"].wait(.3):
                 if r["stop"]: raise Stopped
@@ -605,14 +618,17 @@ class Talk:
             if r["think"] or r["text"]: self.d["ms"].append({"role": "assistant", "content": r["text"], "_think": r["think"].strip(), **({} if r["text"].strip() else {"_cut": True})})
             self.d["ms"] += r["steer"]; r["steer"] = []; r.update(think="", text="", doing=""); self.save()
         changed()
-    def stop(self):
+    def took(self):
+        """The user touched the mouse or keyboard while Juno was using the screen: the whole answer ends, not only this step."""
+        self.stop("Stopped: you took over the mouse or keyboard. Write “continue” to let Juno go on.")
+    def stop(self, why="Stopped"):
         with self.lock:
             r, self.run = self.run, None
             if not r: return
             r["stop"] = True
             if r["hand"]: HAND.close()
             if r["think"] or r["text"]: self.d["ms"].append({"role": "assistant", "content": r["text"], "_think": r["think"]})
-            self.d["ms"] += [{k: v for k, v in m.items() if k != "_steer"} for m in r["steer"]]; self.d["ms"].append({"role": "note", "content": "Stopped"}); self.save()
+            self.d["ms"] += [{k: v for k, v in m.items() if k != "_steer"} for m in r["steer"]]; self.d["ms"].append({"role": "note", "content": why}); self.save()
         changed()
     def add(self, r, m):
         with self.lock:
@@ -1283,7 +1299,7 @@ def planned(x):
         for a in list(ASKED.values()):
             if a["talk"] is t and a["id"] not in told: told.add(a["id"]); say("Juno needs your OK for a planned task: " + a["title"])
     if t.run is r: t.stop(); say("A planned task took too long and was stopped: " + qm.one_line(x["text"], 80)); return
-    say("Done: " + qm.one_line(x["text"], 80))
+    say(("Stopped, because you took over: " if t.d["ms"][-1]["role"] == "note" and t.d["ms"][-1]["content"].startswith("Stopped: you took over") else "Done: ") + qm.one_line(x["text"], 80))
 def keep_plans():
     while True:
         try: KIT.due(lambda t: KIT.tell(t, qm.desktop_env()), lambda x: "model" in x["task"] and threading.Thread(target=planned, args=(x,), daemon=True).start())

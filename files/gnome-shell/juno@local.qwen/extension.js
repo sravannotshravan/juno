@@ -1,10 +1,11 @@
 // Juno's name and a blue glow at the pointer, with a few words about the current step.
 // qwen-chat-screen talks to it over the session bus. It draws, says which windows are open, and brings one to the front. It can't click or type.
-//   Say(text, kind)  kind: "" a step, "idle" only if nothing else comes for a while, "end" the last words
+//   Say(text, kind)  kind: "" a step, "idle" only if nothing else comes for a while, "wait" it is the user's turn, "end" the last words
 //   Click(times)     plays the click at the pointer, once for each press. Only while the name is there
 //   Blind(on)        hides it all while a picture of the screen is taken, and answers once it is off the screen
 //   Windows()        the open windows, the topmost last: app, title, place, screen, and which one has the keyboard
 //   Front(id)        brings one of them to the front
+//   Takeover         a signal: the user has touched the real mouse, touchpad or keyboard. Whoever controls the screen has to let go
 // When the program that spoke last goes away, everything fades out.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -21,19 +22,29 @@ const API = `<node><interface name="local.qwen.Cursor">
   <method name="Click"><arg type="u" direction="in" name="times"/></method>
   <method name="Windows"><arg type="s" direction="out" name="list"/></method>
   <method name="Front"><arg type="u" direction="in" name="id"/><arg type="b" direction="out" name="done"/></method>
+  <signal name="Takeover"/>
   <method name="Blind"><arg type="b" direction="in" name="on"/></method>
 </interface></node>`;
 const GLOW = 120, RING = 100, DOT = 26, SPARKS = 8;   // nothing of the click goes further than 70 from the pointer: qwen-chat-screen leaves out that spot when it waits for the page
 const NAME = 'color: #ffffff; font-weight: 700; font-size: 13px; padding: 4px 11px 5px 9px; background-color: #2f7bff; box-shadow: 0 0 16px 3px rgba(58,134,255,0.75);';
+const YOURS = 'color: #241500; font-weight: 700; font-size: 13px; padding: 4px 11px 5px 9px; background-color: #ffb02e; box-shadow: 0 0 16px 3px rgba(255,176,46,0.7);';
+const GRACE = 1500, NUDGE = 12;   // ms after a question or the start, when the hand is still on the mouse; and how far the mouse has to go, so that a shaking table is not a takeover
 
 export default class JunoCursor extends Extension {
     enable() {
         this._timers = {};
+        this._over = this._turnUser = false;
+        this._hand = null;
+        this._moves = [];
+        this._movedAt = this._seen = 0;
+        this._used_ = global.backend.connect('last-device-changed', (_, d) => this._used(d));
         this._bus = Gio.DBusExportedObject.wrapJSObject(API, this);
         this._bus.export(Gio.DBus.session, '/local/qwen/Cursor');
     }
 
     disable() {
+        global.backend.disconnect(this._used_);
+        this._hand = null;
         this._bus?.unexport();
         this._bus = null;
         this._drop();
@@ -43,8 +54,16 @@ export default class JunoCursor extends Extension {
     // ---- what others may ask for ----
     SayAsync([text, kind], call) {
         const who = call.get_sender();
+        if (this._over && who === this._who) {   // it was told to let go
+            call.return_value(null);
+            return;
+        }
         if (who !== this._who)
             this._watch(who);
+        const turn = kind === 'wait';
+        if (this._turnUser && !turn)
+            this._from = this._now() + GRACE;
+        this._turnUser = turn;
         this._ending = kind === 'end';
         this._stop('idle');
         const words = text.replace(/\s+/g, ' ').trim().slice(0, 90);
@@ -159,11 +178,101 @@ export default class JunoCursor extends Extension {
         this._blind = false;
         this._leaving = false;
         this._side = null;
+        this._from = this._now() + GRACE;
+        this._moves = [];
+        this._at = null;
+        if (this._hand)
+            this._look();
         Main.uiGroup.add_child(this._root);
         this._tracker = global.backend.get_cursor_tracker();
-        this._moved = this._tracker.connect('position-invalidated', () => this._follow(true));
+        this._moved = this._tracker.connect('position-invalidated', () => {
+            const [x, y] = global.get_pointer(), now = this._now();
+            this._moves = this._moves.filter(m => now - m.at < 400);
+            this._moves.push({at: now, far: this._at ? Math.hypot(x - this._at[0], y - this._at[1]) : 0, yours: !!this._hand});
+            this._at = [x, y];
+            this._movedAt = now;
+            this._follow(true);
+        });
         this._follow(false);
         this._root.ease({opacity: 255, duration: 220, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+    }
+
+    // ---- the user's own hand ----
+    _now() {
+        return GLib.get_monotonic_time() / 1000;
+    }
+
+    // Real devices have a place under /dev/input. What Juno and other programs send comes from a virtual one.
+    _real(d) {
+        return !!d && (!!d.get_device_node() || !/^virtual /i.test(d.get_device_name() ?? ''));
+    }
+
+    _inControl() {
+        return !!this._root && !this._over && !this._leaving && !this._ending && !this._turnUser && this._now() >= this._from;
+    }
+
+    // GNOME says which device was used last, also over the windows of apps, where an extension sees no events.
+    _used(d) {
+        const now = this._now();
+        this._hand = this._real(d) ? d : null;
+        if (this._hand) {
+            // The movement comes a moment before GNOME says whose it was. While Juno types, the two take turns.
+            for (const m of this._moves)
+                m.yours ||= now - m.at < 60;
+            this._seen = this._now();
+            this._judge(true);
+            this._look();
+        } else {
+            for (const m of this._moves)
+                m.yours &&= now - m.at > 30;
+            this._stop('look');
+        }
+    }
+
+    // As long as the user's device is the last one used: whether it is still being used.
+    _look() {
+        if (!this._root || this._over)
+            return;
+        this._after('look', 40, () => {
+            // Only once GNOME had the chance to say that it was Juno's device.
+            this._after('judge', 0, () => {
+                if (!this._hand)
+                    return;
+                const now = this._now(), busy = now - global.backend.get_core_idle_monitor().get_idletime() > this._seen;
+                this._judge(busy);
+                this._seen = now;
+                this._look();
+            }, GLib.PRIORITY_DEFAULT_IDLE + 50);
+        });
+    }
+
+    _judge(busy) {
+        const far = this._moves.reduce((a, m) => a + (m.yours && this._now() - m.at < 400 ? m.far : 0), 0), moved = this._movedAt > this._seen - 60;
+        if (!this._inControl()) {
+            this._moves = [];
+            return;
+        }
+        if (!busy)
+            return;
+        // The mouse has to go some way. A click, a scroll, a key or a touch counts at once.
+        if (this._hand.get_device_type() === Clutter.InputDeviceType.KEYBOARD_DEVICE || !moved || far >= NUDGE)
+            this._takeover();
+    }
+
+    _takeover() {
+        this._over = true;
+        this._bus.emit_signal('Takeover', null);
+        for (const k of ['idle', 'press', 'blind', 'look', 'judge'])
+            this._stop(k);
+        this._answer?.();
+        this._blind = false;
+        this._root.visible = true;
+        this._glow.hide();
+        Main.uiGroup.set_child_above_sibling(this._root, null);   // also over an open menu
+        this._side = null;   // the name in the other colour
+        this._words('Manual takeover');
+        this._follow(true);
+        this._leave(3000);
     }
 
     _follow(glide) {
@@ -197,7 +306,7 @@ export default class JunoCursor extends Extension {
         this._name.x_align = this._note.x_align = left ? Clutter.ActorAlign.END : Clutter.ActorAlign.START;
         this._tag.set_child_at_index(this._name, above ? 1 : 0);
         const c = [[false, false], [true, false], [true, true], [false, true]].map(([l, a]) => l === left && a === above ? '4px' : '14px').join(' ');
-        this._name.style = `${NAME} border-radius: ${c};`;
+        this._name.style = `${this._over ? YOURS : NAME} border-radius: ${c};`;
     }
 
     _words(text) {
@@ -260,6 +369,7 @@ export default class JunoCursor extends Extension {
         for (const k of Object.keys(this._timers ?? {}))
             this._stop(k);
         this._answer?.();
+        this._over = this._turnUser = false;
         if (this._moved)
             this._tracker.disconnect(this._moved);
         this._moved = 0;
@@ -278,8 +388,20 @@ export default class JunoCursor extends Extension {
         if (this._watching)
             Gio.bus_unwatch_name(this._watching);
         this._stop('leave');
+        if (this._over) {   // it may go on: a new start
+            this._over = false;
+            this._side = null;
+            this._from = this._now() + GRACE;
+            this._glow?.show();
+            if (this._hand)
+                this._look();
+            this._follow(false);
+        }
+        this._turnUser = false;
         this._who = who;
         this._watching = Gio.bus_watch_name(Gio.BusType.SESSION, who, Gio.BusNameWatcherFlags.NONE, null, () => {
+            if (this._over)   // the words about it stay for their time
+                return;
             this._stop('idle');
             this._blind = false;
             if (this._root)
@@ -289,9 +411,9 @@ export default class JunoCursor extends Extension {
     }
 
     // ---- one timer for each purpose ----
-    _after(k, ms, go) {
+    _after(k, ms, go, when = GLib.PRIORITY_DEFAULT) {
         this._stop(k);
-        this._timers[k] = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+        this._timers[k] = GLib.timeout_add(when, ms, () => {
             delete this._timers[k];
             go();
             return GLib.SOURCE_REMOVE;

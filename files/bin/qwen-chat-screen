@@ -13,6 +13,7 @@ from gi.repository import Gio, GioUnix, GLib, Gst, GstApp
 from PIL import Image
 CONF = os.environ.get("QWEN_CHAT_DIR") or os.path.expanduser("~/.config/qwen-chat"); TOKEN = CONF + "/screen-token"; APP = "local.qwen.ChatPhone"
 DEST, PATH, RD, SC = "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.RemoteDesktop", "org.freedesktop.portal.ScreenCast"
+TAKEN = 7  # how it ends when the user takes over
 WIDE = 1280; PAUSE = .08  # seconds for the desktop to follow the pointer
 try: VERSION = Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("org.gnome.Shell", "/org/gnome/Shell", "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", ("org.gnome.Shell", "ShellVersion")), None, 0, 3000, None).unpack()[0]
 except GLib.Error: VERSION = "?"
@@ -125,6 +126,7 @@ def apart(name, *cmd):
 class Screen:
     def __init__(self):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION); self.session = None; self.views = []; self.on = 0; self.pipe = []; self.tune = None; self.at = None; self.dark = False
+        self.bus.signal_subscribe("org.gnome.Shell", "local.qwen.Cursor", "Takeover", "/local/qwen/Cursor", None, 0, lambda *_: os._exit(TAKEN))  # the user took the mouse or keyboard: ends in the middle of whatever it is doing, and with it goes the desktop's permission to control anything
         threading.Thread(target=GLib.MainLoop().run, daemon=True).start()
         try: self.call("org.freedesktop.host.portal.Registry", "Register", "(sa{sv})", (APP, {}))  # so the desktop can say who is asking
         except GLib.Error: pass

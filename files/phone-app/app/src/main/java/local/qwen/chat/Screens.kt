@@ -246,7 +246,7 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
                 x.kind == "text" -> { Answer(x.text, live); if (!live) Under(m, x, last && !m.working && !used) }
                 x.kind == "tool" -> if (x.made) Picture(m, x) else Column { x.files.forEach { FileCard(m.m, it, m) } }
                 x.kind == "draft" -> x.draft?.let { DraftCard(m, it) }; x.kind == "card" -> x.card?.let { CardView(m, it) }; x.kind == "bill" -> x.bill?.let { b -> Slab { Column(Modifier.padding(18.dp)) { Bill(b) } } }
-                else -> Text(x.text, color = if (x.text == "Stopped" || x.text.startsWith("Summed up")) soft else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } } }
+                else -> Text(x.text, color = if (x.text.startsWith("Stopped") || x.text.startsWith("Summed up")) soft else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } } }
         items(m.asks, { it.id }) { Column(Modifier.animateItem().padding(bottom = 12.dp)) { AskCard(m, it) } }
         items(m.forms, { it.getString("id") }) { Column(Modifier.animateItem().padding(bottom = 12.dp)) { FormCard(m, it) } }
         if (m.working && m.asks.isEmpty() && m.forms.isEmpty()) item(key = "now") { val x = m.bits.lastOrNull(); if (packing(x)) Compacting() else Now(if (x?.kind == "tool" && x.state == "run") x.title.trimEnd('…') else if (x?.kind == "text") "Writing" else "Thinking") }
