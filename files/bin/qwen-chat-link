@@ -42,7 +42,7 @@ def local_models():
     ids = [i for i, p in json.load(open(HOME + "/.local/share/strata-ondemand/models.json")).items() if isinstance(p, str) or all(os.path.exists(os.path.expanduser(x)) for x in p["llama"] if x.endswith(".gguf"))]  # not the ones still being downloaded
     try: c = json.load(open(HOME + "/.config/opencode/opencode.json"))["providers"]["strata"]["models"]
     except Exception: c = {}
-    more = [{"id": i, "name": p["name"], "photos": p["photos"], "room": p["room"], "added": True} for i, p in LLM.own().items() if all(os.path.exists(os.path.expanduser(x)) for x in p.get("llama", []) if x.endswith(".gguf"))]  # the ones the user added; OpenCode doesn't know them
+    more = [{"id": i, "name": p["name"], "photos": p["photos"], "room": p["room"], "added": True} for i, p in LLM.own().items() if i not in ids and all(os.path.exists(os.path.expanduser(x)) for x in p.get("llama", []) if x.endswith(".gguf"))]  # the ones the user added; OpenCode doesn't know them
     return [{"id": i, "name": re.sub(r" \(.*\)$", "", c.get(i, {}).get("name", i)), "photos": "image" in c.get(i, {}).get("capabilities", {}).get("input", []), "room": c.get(i, {}).get("limit", {}).get("input", 24000)} for i in ids] + more
 def model(i): l = local_models(); return next((m for m in l + online_models() if m["id"] == i), l[0])
 # With the user's own key. The key is in the login keyring, never in a file, an answer or a log. Nothing goes online unless the user picks such a model and confirms it twice for that chat.
@@ -1513,10 +1513,10 @@ def op_status(q, dev, out):
 
 def op_models(q, dev, out):
     """The models page: what is here, what is loaded, and how a download is going."""
-    o = LLM.own(); out.put({"t": "ok", **LLM.state(), "models": [{"id": m["id"], "name": m["name"], "photos": m["photos"], "added": m.get("added", False), "gone": "llama" in o.get(m["id"], {}), "size": o.get(m["id"], {}).get("size", 0)} for m in local_models()]})
+    o = LLM.own(); out.put({"t": "ok", **LLM.state(), "models": [{"id": m["id"], "name": m["name"], "photos": m["photos"], "added": m.get("added", False), "gone": m.get("added", False) and "llama" in o.get(m["id"], {}), "strata": m.get("added", False) and "strata" in o.get(m["id"], {}), "size": o.get(m["id"], {}).get("size", 0)} for m in local_models()]})
 def op_model_do(q, dev, out):
-    """Load, unload, which one to load at the start, delete one the user added, or stop a download."""
-    {"load": lambda: LLM.switch(q.get("model")), "unload": LLM.unload, "boot": lambda: LLM.boot(q.get("model")), "remove": lambda: LLM.remove(q.get("model")), "stop": LLM.stop}[q.get("do")](); changed(); out.put({"t": "ok"})
+    """Load, unload, which one to load at the start, delete one the user added, or stop a download, go on with it, or put it away."""
+    {"load": lambda: LLM.switch(q.get("model")), "unload": LLM.unload, "boot": lambda: LLM.boot(q.get("model")), "remove": lambda: LLM.remove(q.get("model")), "stop": LLM.stop, "resume": LLM.resume, "drop": LLM.drop}[q.get("do")](); changed(); out.put({"t": "ok"})
 def op_hub(q, dev, out):
     if q.get("kind") == "strata": out.put({"t": "ok", "strata": LLM.strata()}); return
     out.put({"t": "ok", "list": LLM.listed(q.get("kind") if q.get("kind") in ("recommended", "trending", "search") else "trending", str(q.get("words") or "").strip())})
@@ -1916,7 +1916,7 @@ def desk_key():
     k = qm.load("desk-key.json", None)
     if not k: k = secrets.token_urlsafe(32); qm.save("desk-key.json", k)
     return k
-LOOK_ONLY = {"status", "follow", "stats", "put", "history", "learned", "guide", "files", "file", "shot", "fetch", "original", "stop", "info", "hear", "keys"}
+LOOK_ONLY = {"status", "models", "follow", "stats", "put", "history", "learned", "guide", "files", "file", "shot", "fetch", "original", "stop", "info", "hear", "keys"}
 def at_desk(op, q):
     """While an AI has the pointer, it could click in this window too, and allow itself things. So then the window only shows and stops, and says no.
     One exception: the answer that has the screen is waiting for exactly this OK, so it can't be the one that clicks."""

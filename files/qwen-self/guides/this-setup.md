@@ -14,7 +14,7 @@ Phone app -> encrypted link (iroh) -> qwen-chat-link on the laptop -> the lock a
 
 ## The lock: one model at a time
 ~ mutex lock queue waiting turn exclusive graphics card gpu both models same time strata-ondemand 8090
-Every prompt, whether text, picture or video, waits in one line. The first in line starts when the prompt before it has finished and the model before it is confirmed gone: port closed, process ended, graphics memory freed. If that can't be confirmed, the prompt is refused. An unused language model is unloaded after 15 minutes. Source: ~/.local/share/strata-ondemand/ondemand.py. GET /state shows the line.
+Every prompt, whether text, picture or video, waits in one line. The first in line starts when the prompt before it has finished and the model before it is confirmed gone: port closed, process ended, graphics memory freed. If that can't be confirmed, the prompt is refused. An unused language model is unloaded after 15 minutes. One that the user chose to load when the laptop starts stays until its first use, then the same 15 minutes count. Source: ~/.local/share/strata-ondemand/ondemand.py. GET /state shows the line.
 Not covered: models loaded in the Strata app, with strata launch, or Jan's own models.
 
 ## Staying awake while a model works
@@ -23,15 +23,25 @@ While a prompt waits or runs, and for 10 minutes after the last one, the lock ke
 
 ## Choose or switch the model
 ~ change model pick select another which model use gemma nemotron nemochonk qwen
-On the phone: tap the model's name at the bottom, then pick one. In OpenCode: the model picker. The first message then loads it; the one before is unloaded first. Every model has the same tools for the setup, pictures, files and search. LIVE FACTS list the models there are.
+On the phone: tap the model's name at the bottom, then pick one. In OpenCode: the model picker. The first message then loads it; the one before is unloaded first. Every model has the same tools for the setup, pictures, files and search. LIVE FACTS list the models there are. The Models page can also load and unload one by hand.
+OpenCode (Code mode) has its own list in opencode.json: models added on the Models page are not in it.
+
+## The Models page: load, unload, get and delete models
+~ models page settings loaded status idle working unload load start boot preload hugging face strata unsloth trending search get download model juno-models own.json
+In Juno, on the laptop and the phone: Settings, Models. The card at the top says which model is loaded and whether it is loading, working or waiting, and when it unloads by itself. Load and Unload work only while nothing is being answered. Everything goes through the lock, so there is still only one model at a time.
+Load when the laptop starts: off unless the user picks a model. It then loads once after signing in, not after every restart of a service, and stays until its first use. This is the only way a model starts without being asked for. The choice is in ~/.local/share/strata-ondemand/boot.json.
+Get another model: For Strata lists what Strata supports and says this laptop can run, Unsloth and ISTA DASLab first; Strata's own installer gets those. Recommended, Trending and Search are GGUF models from Hugging Face, which run through llama.cpp. Before each download Juno shows the size and the free room and asks. One download at a time, and 25 GB of the disk stay free. A model from Hugging Face is used only after its files match the fingerprint there.
+A download that was stopped, broke off or was cut off by a restart: Go on continues it, the bin deletes what has arrived. Models that need an account on Hugging Face can't be downloaded here.
+Files: GGUF models in ~/.local/share/llama/models/hf, one folder each; Strata's in its own data folder. The list is ~/.local/share/strata-ondemand/own.json, not in ~/QwenSetup. Program: ~/.local/bin/juno-models.
 
 ## Which model is best for what
 ~ best model recommend compare quality speed coding photos quick smart
 Qwen4-35B-A3B: the best all-rounder here, for coding, tools, photos and using the screen, about 92 tokens a second. Gemma 4 26B A4B: harder questions and photos, about 47 to 60 a second; it needs roughly 10 GB of ordinary memory, which Ubuntu shows as cache. Gemma 4 E2B: the quickest, about 170 a second for text and 280 for code, for simple questions and photos. Gemma 4 E4B: about 100 a second for text and 180 for code, sees photos. Nemotron 3.5 Bolt E4B: 81 a second, quick chat and tool use, text only, made by NVIDIA from Gemma 4 E4B. NemoChonk 95B: large, about 39 tokens a second, fills almost all memory; it can see photos, but reads them slowly, on the processor.
 For improving this setup, use Qwen4-35B or Gemma 4 26B: the small ones make more mistakes in code.
 
-## Add a new language model
+## Add a new language model by hand
 ~ install new model download gguf add llama.cpp strata preset models.json
+The easy way is the Models page in Juno. By hand, for special options or to have it in OpenCode too:
 1. Put the file in ~/.local/share/llama/models (GGUF), or make a Strata preset with strata launch --save-preset NAME.
 2. In ~/QwenSetup/files/strata-ondemand/models.json add a line: "my-model": {"llama": ["-m", "~/.local/share/llama/models/FILE.gguf", "-c", "32768", "-ngl", "999", "-np", "1", "--jinja"]} or "my-model": "PRESET".
 3. In ~/QwenSetup/files/opencode/opencode.json copy an entry under providers > strata > models, with the same id. "input" lists text, and image if it can see photos.
@@ -40,11 +50,12 @@ A dense model above about 7 GB does not fit the graphics card; leave out -ngl an
 
 ## Remove a model
 ~ delete model free space uninstall
-Take its lines out of files/strata-ondemand/models.json and files/opencode/opencode.json, run qwen-self test and qwen-self apply, then delete its file. Deleting can't be undone, so ask the user first. NemoChonk (~/Documents/Strata/models/nemochonk) frees 36 GB.
+Added on the Models page: press the bin next to it there. A model from Hugging Face goes with its files, which can't be undone. One from Strata only leaves the list, because Strata shares files between models; delete it in the Strata app to free the room.
+One that came with the setup: take its lines out of files/strata-ondemand/models.json and files/opencode/opencode.json, run qwen-self test and qwen-self apply, then delete its file. Deleting can't be undone, so ask the user first. NemoChonk (~/Documents/Strata/models/nemochonk) frees 36 GB.
 
 ## Disk space and memory
 ~ storage full room free space how much space left ram vram size big enough
-LIVE FACTS show the free space. Keep at least 25 GB free: Strata, OpenCode and Ubuntu update themselves, and videos need room. Big folders: ~/.local/share/strata (Qwen, about 56 GB), ~/ComfyUI/models (42 GB), ~/.local/share/llama/models (33 GB), ~/Documents/Strata/models/nemochonk (36 GB). Pictures and videos collect in ~/ComfyUI/output.
+LIVE FACTS show the free space. Keep at least 25 GB free: Strata, OpenCode and Ubuntu update themselves, and videos need room. Big folders: ~/.local/share/strata (Qwen, about 56 GB), ~/ComfyUI/models (42 GB), ~/.local/share/llama/models (33 GB, and more with models added on the Models page), ~/Documents/Strata/models/nemochonk (36 GB). Pictures and videos collect in ~/ComfyUI/output.
 
 ## Pictures: how they are made
 ~ image generation picture z-image prompt pipeline understand small qwen workflow
@@ -110,9 +121,9 @@ It starts only with the AppArmor rule /etc/apparmor.d/opensky (source: ~/QwenSet
 ~ opensky calibrate calibration clicks wrong place paused could not confirm pointer position screen scaling laptop monitor
 OpenSky needs no calibration file: it reads where the pointer is before each click, and clicks only if that is right. files/opensky/patch.py mends three things in its gnome-portal.py: rounding on scaled screens, giving up when GNOME is silent for a moment after a jump, and old pictures. What fills a whole screen goes straight to the monitor and GNOME then sends no pictures of it, so while OpenSky uses the screen one click-through pixel lies in the bottom right corner of every screen (class Corner). opensky-calibrate checks it with OpenSky's own code: 25 targets and 8 labelled buttons on each screen (right-click OpenSky, Check the clicks on every screen). GNOME asks once for each screen; Allow Remote Interaction must be on. On 26 December 2026, laptop screen at 167%: first 17 of 25 clicks, now 25 of 25, at most 0.4 points off; Qwen4-35B 7 of 8 buttons. Acer: 25 of 25, 8 of 8 buttons. Before the picture fix 0 buttons on both. About 6 to 7 s per button. After an update of OpenSky run patch.py again.
 
-## Long tasks in Chat: summing up, going on, Continue
-~ too many steps limit 60 steps context full compact summary summarise stuck continue long task stops
-Chat doesn't stop after 60 steps any more. Every 60 steps, or when the conversation fills about 70% of what the model can hold, the model writes notes on the older part (goal, done, did not work, now, left) and goes on from them. The user's own words stay exact, and the phone still shows everything. It stops only when it is stuck (6 times the same step with the same result, or 8 failures in a row) or after 300 steps: then it says what is done and what is in the way, and the app shows Continue. In qwen-chat-link: compact, Same, report. OpenCode compacts by itself.
+## Long tasks in Chat: compacting, going on, Continue
+~ compacting the chat summing up star animation too many steps limit 60 steps context full compact summary summarise stuck continue long task stops
+Chat doesn't stop after 60 steps any more. Every 60 steps, or when the conversation fills about 70% of what the model can hold, the model writes notes on the older part (goal, done, did not work, now, left) and goes on from them. While it does that, the app shows "Compacting the chat" with a star that pulls the lines in; a click or tap on it explains it. The user's own words stay exact, and the app still shows everything. It stops only when it is stuck (6 times the same step with the same result, or 8 failures in a row) or after 300 steps: then it says what is done and what is in the way, and the app shows Continue. In qwen-chat-link: compact, Same, report. OpenCode compacts by itself.
 
 ## Juno on the laptop
 ~ laptop app window desktop chats sync synced phone same history open juno chitti name renamed

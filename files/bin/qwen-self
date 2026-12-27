@@ -91,6 +91,9 @@ def models():
     for i, p in ids.items():
         c = info.get(i, {}); s = "" if isinstance(p, str) else f", {sum(size(x) for x in p['llama'] if x.endswith('.gguf')):.1f} GB on disk"
         out.append(f"- {re.sub(r' [(].*[)]$', '', c.get('name', i))} (id {i}): run by {'Strata, preset ' + p if isinstance(p, str) else 'llama.cpp'}{s}; {'sees photos' if 'image' in c.get('capabilities', {}).get('input', []) else 'text only'}; context {c.get('limit', {}).get('context', '?')} tokens; {'LOADED NOW' if i in on else 'not loaded' if isinstance(p, str) or all(os.path.exists(os.path.expanduser(x)) for x in p['llama'] if x.endswith('.gguf')) else 'STILL BEING DOWNLOADED, not usable yet'}")
+    try: own = json.load(open(HOME + "/.local/share/strata-ondemand/own.json")).items()
+    except (OSError, ValueError, AttributeError): own = ()
+    out += [f"- {p.get('name', i)} (id {i}): added by the user on the Models page, run by {'Strata' if 'strata' in p else 'llama.cpp'}; {'sees photos' if p.get('photos') else 'text only'}; {'LOADED NOW' if i in on else 'not loaded'}" for i, p in own if i not in ids]
     d = HOME + "/ComfyUI/models/diffusion_models"
     if os.path.isdir(d): out += [f"- image or video model {n.removesuffix('.safetensors')}: run by ComfyUI, {size(d + '/' + n):.1f} GB" for n in sorted(os.listdir(d)) if n.endswith(".safetensors")]
     return out
@@ -208,7 +211,7 @@ def restart(rels):
     if any(r.startswith("systemd/") for r in rels): sh("systemctl", "--user", "daemon-reload")
     need = {s for s in SERVICES if any(r == f"systemd/{s}.service" for r in rels)}
     if any(r.startswith("strata-ondemand/ondemand") for r in rels): need.add("strata-ondemand")
-    if any(r in ("bin/qwen-chat-link", "bin/qwen-chat-guide", "bin/qwen-chat-stats", "bin/qwen-picture", "bin/qwen-self", "bin/qwen-mail-link", "bin/qwen-mail") for r in rels): need.add("qwen-chat-link")
+    if any(r in ("bin/qwen-chat-link", "bin/qwen-chat-guide", "bin/qwen-chat-stats", "bin/qwen-picture", "bin/qwen-self", "bin/juno-models", "bin/qwen-mail-link", "bin/qwen-mail") for r in rels): need.add("qwen-chat-link")
     if any(r in ("bin/qwen-mail-link", "bin/qwen-mail") for r in rels): need.add("qwen-mail-link")
     if need:  # a moment later, so that an answer that is being given over the phone can still arrive
         time.sleep(1); sh("systemctl", "--user", "restart", *sorted(need), timeout=90)

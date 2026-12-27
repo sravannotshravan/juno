@@ -24,7 +24,7 @@ If hardware or Ubuntu version differ from the README, say so first. With less th
 
 ## Things that break easily
 
-- **One model at a time.** Everything talks to port 8090. Nothing may start a model by itself or use 8080 directly.
+- **One model at a time.** Everything talks to port 8090. Nothing may start a model by itself, except the one the user picked under "Load when the laptop starts", or use 8080 directly.
 - **Applying restarts services**, which cuts off an answer that is being given. Look at `curl -s 127.0.0.1:8090/state` first, and wait while `answers`, `pictures` or `waiting` is above 0.
 - **Memory.** Qwen takes about 14 GB of ordinary memory. Don't run an Android emulator or a big build next to it: unload the model first if it is idle, use `nice`, and do one heavy thing at a time.
 - **Screen control.** GNOME ends a pointer jump too early on scaled screens. `qwen-chat-screen` corrects it; test with `qwen-chat-calibrate --test`, which takes over the screen, so ask first.

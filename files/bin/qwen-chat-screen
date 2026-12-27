@@ -243,6 +243,24 @@ class Screen:
             time.sleep(.1); new = self.small()
             if new == old: break
             old = new
+    def answered(self, was, most=.9, still=.3):
+        """Waits for what a click or key brings up: until much of the screen has changed and then stands still. When little changes, as long as before: something may still be loading."""
+        t = time.time(); old = self.small(); since = t
+        while time.time() - t < most:
+            time.sleep(.06); new = self.small()
+            if new != old: old, since = new, time.time()
+            elif time.time() - since >= still and any(a and b and sum(abs(i - j) > 8 for i, j in zip(a, b)) > 250 for a, b in zip(was, new)): return
+    def ready(self, least=.9, most=2.5, still=.5):
+        """Waits until a page or app that was just opened is there: it has its title, is not empty, and stands still. Otherwise as long as before."""
+        import collections
+        t = since = time.time(); old = self.small()
+        while time.time() - t < most:
+            time.sleep(.08); new = self.small()
+            if new != old: old, since = new, time.time(); continue
+            if time.time() - t < least or time.time() - since < still or not (b := new[self.on]): continue
+            f = next((w for w in windows() if w["front"]), None)
+            if f and f["title"] and not re.search(r"^(?:untitled|new tab|about:|loading|https?:)|^[\w.-]+\.[a-z]{2,}(?:/\S*)? [-–—] ", f["title"], re.I) and collections.Counter(i // 8 for i in b[96 * 8:]).most_common(1)[0][1] < .93 * len(b[96 * 8:]): return
+            since = time.time()  # not yet: look again in a moment
     def follow(self, old):
         """Goes to the screen that changed most since: that is where the window came up."""
         c = [sum(abs(a - b) > 8 for a, b in zip(x, y)) if x and y else 0 for x, y in zip(old, self.small())]; k = max(range(len(c)), key=lambda i: c[i])
@@ -317,10 +335,12 @@ class Screen:
             if not apart("link", "/usr/bin/gio", "open", q["url"]): subprocess.Popen(["/usr/bin/gio", "open", q["url"]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)  # not waited for: it can stay for as long as the browser does
             return {}
         self.open()
+        if op == "ready": self.ready(); return {}
         if op == "part": return self.part(q["x"], q["y"], q["share"], q.get("tall"))
         if op == "look": return self.shot(q.get("screen"))
         if op == "scroll" and q.get("x") is None and (w := next((w for w in windows() if w["front"] and w.get("box") and self.views and w.get("at") == list(self.views[self.on]["at"])), None)): a, b, c, d = w["box"]; q = {**q, "x": min(max((a + c) / 2, 5), 995), "y": min(max((b + d) / 2, 60), 940)}  # not where the pointer was left, such as on a list at the side
         if op in ("click", "scroll") and q.get("x") is not None: self.move(q["x"], q["y"])
+        was = self.small() if op in ("click", "key", "type") and "wait" not in q else None
         if op == "click":
             b = {"left": 0x110, "right": 0x111, "middle": 0x112, "none": 0}[q.get("button") or "left"]; hold = KEYS.get(q.get("hold") or "")
             if hold: self.key(hold, 1); time.sleep(.05)
@@ -350,6 +370,7 @@ class Screen:
                 if len(moved) > 1: self.on = (max if d in ("right", "down") else min)(moved, key=lambda k: self.views[k]["at"][i]); self.move(995, 500)
         elif op == "bring": self.bring(q["screen"])
         if op == "scroll" and "wait" not in q: self.settle()
+        elif op in ("click", "key", "type") and "wait" not in q and q.get("button") != "none": self.answered(was)
         else: time.sleep(q.get("wait", .9))
         return {} if q.get("quick") else self.shot()  # quick: for calibrating, which doesn't need a picture after each click
     def overview(self):

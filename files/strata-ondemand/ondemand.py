@@ -19,7 +19,8 @@ IDLE = float(os.environ.get("ONDEMAND_IDLE_MINUTES", "15")) * 60
 STRATA = os.path.expanduser("~/.local/bin/strata")
 LLAMA, UNIT = os.path.expanduser("~/.local/share/llama/current/llama-server"), "llama-ondemand.service"
 HERE = os.path.dirname(os.path.abspath(__file__)); MODELS, OWN, BOOT = (os.path.join(HERE, f) for f in ("models.json", "own.json", "boot.json"))  # own.json: models the user added in Juno. boot.json: the one to load when the laptop starts
-loading, kept = None, False  # the model that is being loaded now, and whether one loaded at the start still waits for its first prompt: until then it stays
+PRESETS = os.path.expanduser("~/.config/strata/launch-presets")
+loading, leaving, kept = None, False, False  # the model that is being loaded now, whether the user is unloading one, and whether one loaded at the start still waits for its first prompt: until then it stays
 SKIP = {"connection", "keep-alive", "transfer-encoding", "content-length", "host", "te", "trailer", "upgrade", "proxy-authorization", "accept-encoding"}
 cv = threading.Condition()
 used, active, images, owned, last_use, line = False, 0, 0, None, time.monotonic(), []  # answers and pictures being made, and who waits, in order
@@ -30,12 +31,13 @@ class Refused(Exception):
 class Gone(Exception): pass
 
 def log(*a): print(*a, flush=True)
+def own():
+    try:
+        with open(OWN) as f: return {i: p for i, p in json.load(f).items() if isinstance(p, dict)}
+    except (OSError, ValueError, AttributeError): return {}
 def presets():
     """The models that can be used now. One whose files are still being downloaded is left out until they are all there."""
-    l = {}
-    try:
-        with open(OWN) as f: l = {i: p["strata"] if "strata" in p else {"llama": p["llama"]} for i, p in json.load(f).items()}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
+    l = {i: p["strata"] if "strata" in p else {"llama": p["llama"]} for i, p in own().items() if "strata" in p or "llama" in p}
     with open(MODELS) as f: return {i: p for i, p in {**l, **json.load(f)}.items() if isinstance(p, str) or os.path.exists(LLAMA) and all(os.path.exists(os.path.expanduser(x)) for x in p["llama"] if x.endswith(".gguf"))}
 
 def get_ids(port):
@@ -55,7 +57,7 @@ def strata(*a, timeout):
 def start(model):
     """Starts a model with the program it belongs to. Returns whether it worked, and what the program said."""
     p = presets()[model]
-    if isinstance(p, str): return strata("--preset", p, "--yes", "--no-tui", timeout=900)  # Strata may update itself first
+    if isinstance(p, str): restore(model, p); return strata("--preset", p, "--yes", "--no-tui", timeout=900)  # Strata may update itself first
     subprocess.run(["systemctl", "--user", "reset-failed", UNIT], capture_output=True)
     r = subprocess.run(["systemd-run", "--user", "-q", "--collect", "--unit", UNIT, LLAMA, "--alias", model, "--host", UPSTREAM[0], "--port", str(UPSTREAM[1]), *(os.path.expanduser(a) for a in p["llama"])], capture_output=True, text=True)
     end = time.monotonic() + 180
@@ -65,6 +67,15 @@ def start(model):
         time.sleep(.3)
     subprocess.run(["systemctl", "--user", "stop", UNIT], capture_output=True)
     return False, r.stderr or subprocess.run(["journalctl", "--user", "-u", UNIT, "-n", "5", "-o", "cat", "--no-pager"], capture_output=True, text=True).stdout
+
+def restore(model, preset):
+    """Strata's settings for a model the user added, written again if somebody deleted them."""
+    d = own().get(model, {}).get("launch"); f = f"{PRESETS}/{preset}.json"
+    if not d or os.path.exists(f): return
+    try:
+        os.makedirs(PRESETS, exist_ok=True)
+        with open(os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as o: json.dump(d, o, indent=1)
+    except OSError as e: log("could not restore the preset:", e)
 
 def stop(model):
     p = presets()[model]
@@ -266,10 +277,9 @@ def unload():
 def load(model):
     """Makes `model` the loaded one. Runs with no other prompt active."""
     global owned, loading
-    empty_comfy()
-    if model in get_ids(UPSTREAM[1]): return
-    unload(); t = time.monotonic(); log("loading", model); loading = model
-    try: ok, out = start(model)
+    if model in get_ids(UPSTREAM[1]): empty_comfy(); return
+    loading = model
+    try: empty_comfy(); unload(); t = time.monotonic(); log("loading", model); ok, out = start(model)
     finally: loading = None
     if not ok or model not in get_ids(UPSTREAM[1]):
         log("failed:", out); raise Refused(503, f"{model} could not be loaded: {out[-300:]}")
@@ -316,12 +326,12 @@ def release(picture=False):
 
 def free_up():
     """Unloads the model because the user said so. Never while something is being made or waits."""
-    global images
+    global images, leaving, kept
     with cv:
         if active or images or line: raise Refused(409, "A model is working now. Try again when it is done.")
-        images += 1  # nobody else starts anything until this is over
-    try: unload()
-    finally: release(True)
+        images += 1; leaving = True  # nobody else starts anything until this is over
+    try: unload(); kept = False
+    finally: leaving = False; release(True)
 
 def preload():
     """Loads the model the user picked for the start of the laptop. Only once after signing in, not each time this service restarts."""
@@ -335,7 +345,7 @@ def preload():
         try: open(mark, "w").close()
         except OSError: pass
     log("preloading", model); a, b = socket.socketpair()  # stands for an app that waits for it
-    try: acquire(model, a); release(); kept = True
+    try: acquire(model, a); kept = True; release()
     except (Refused, Gone) as e: log("could not preload:", e)
     finally: a.close(); b.close()
 
@@ -393,7 +403,7 @@ class H(BaseHTTPRequestHandler):
         if self.path.rstrip("/") in ("/v1/models", "/models"):
             up = get_ids(UPSTREAM[1])
             return self.send(200, {"object": "list", "data": [{"id": m, "object": "model", "owned_by": "strata", "status": {"value": "loaded" if m in up else "unloaded"}} for m in presets()]})
-        if self.path == "/state": return self.send(200, {"answers": active, "pictures": images, "waiting": len(line), "loaded": get_ids(UPSTREAM[1]), "loading": loading, "goes": max(0, round(IDLE - (time.monotonic() - last_use))) if owned and not kept and not active and not images and not line else None})
+        if self.path == "/state": return self.send(200, {"answers": active, "pictures": images, "waiting": len(line), "loaded": get_ids(UPSTREAM[1]), "loading": loading, "unloading": leaving, "stays": kept, "goes": max(0, round(IDLE - (time.monotonic() - last_use))) if owned and not kept and not active and not images and not line else None})
         self.send(404, {"error": {"message": "Not found."}})
 
     def picture(self):

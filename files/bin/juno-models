@@ -4,20 +4,24 @@
 Everything that loads or unloads goes through the lock (strata-ondemand, port 8090), so there is still only one model at a time. Asking the user is the job of the apps.
   juno-models state   juno-models strata   juno-models trending   juno-models search "gemma 4"   juno-models files unsloth/NAME-GGUF
 """
-import glob, hashlib, json, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import contextlib, glob, hashlib, json, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 HOME = os.path.expanduser("~"); LOCK = "http://127.0.0.1:8090"; HUB = "https://huggingface.co"
 DIR = os.environ.get("JUNO_MODELS_DIR") or HOME + "/.local/share/strata-ondemand"; FILES = os.environ.get("JUNO_MODELS_FILES") or HOME + "/.local/share/llama/models/hf"
-OWN, BOOT = DIR + "/own.json", DIR + "/boot.json"  # models the user added, and the one to load when the laptop starts
+OWN, BOOT, LAST = (DIR + "/" + n for n in ("own.json", "boot.json", "download.json"))  # models the user added, the one to load when the laptop starts, and a download that is not finished
 PRE = os.environ.get("JUNO_MODELS_PRESETS") or HOME + "/.config/strata/launch-presets"  # how Strata starts each of its models
+PROTO = "=https"  # nothing is fetched over an open line
 SPARE = 25e9  # bytes that stay free on the disk
-GOOD = [("unsloth/gemma-4-E2B-it-GGUF", "Quick answers and photos."), ("unsloth/gemma-4-E4B-it-GGUF", "A little slower and a little better. Sees photos.")]
+GOOD = [("unsloth/gemma-4-E2B-it-GGUF", "Quick answers."), ("unsloth/gemma-4-E4B-it-GGUF", "A little slower and a little better.")]
+TRIES, PAUSE = 8, 8  # how often in a row a download may break off without getting any further, and the seconds between
 CV = threading.RLock(); JOB, BAD = {}, {}  # the one download, and why the last loading failed
 
 def load(f, d):
     try:
-        with open(f) as x: return json.load(x)
+        with open(f) as x: v = json.load(x)
     except (OSError, ValueError): return d
+    return v if isinstance(v, type(d)) else d
 def save(f, d):
+    os.makedirs(os.path.dirname(f), exist_ok=True)
     with open(f + ".tmp", "w") as x: json.dump(d, x, indent=1, ensure_ascii=False)
     os.replace(f + ".tmp", f)
 def own(): return load(OWN, {})
@@ -33,8 +37,9 @@ def ask(path, body=None, timeout=20):
 # ---------- what is here ----------
 def state():
     """What the lock is doing: the loaded model, whether it works or waits, and when it goes."""
-    s = ask("/state", timeout=6); up = (s.get("loaded") or [None])[0]; busy = bool(s.get("answers") or s.get("pictures"))
-    return {"loaded": up, "loading": s.get("loading"), "now": "loading" if s.get("loading") else "picture" if s.get("pictures") else "working" if busy else "idle" if up else "none", "waiting": s.get("waiting", 0), "goes": s.get("goes"), "boot": (load(BOOT, {}) or {}).get("model"), "job": job(), "trouble": BAD.get("load"), "free": shutil.disk_usage(HOME).free}
+    s = ask("/state", timeout=6); up = (s.get("loaded") or [None])[0]; new = s.get("loading")
+    return {"loaded": up, "loading": new, "now": "loading" if new else "unloading" if s.get("unloading") else "picture" if s.get("pictures") else "working" if s.get("answers") else "idle" if up else "none", "waiting": max(0, s.get("waiting", 0) - bool(new)), "goes": s.get("goes"), "stays": bool(s.get("stays")),  # the one that loads is still in the line itself
+            "boot": load(BOOT, {}).get("model"), "job": job(), "trouble": None if up or new else BAD.get("load"), "free": shutil.disk_usage(HOME).free}
 def switch(model):
     """Loads a model in the background: it takes up to a minute, and the page shows how it is going."""
     s = ask("/state", timeout=6)
@@ -43,18 +48,21 @@ def switch(model):
     BAD.clear()
     def go():
         try: ask("/load", {"model": model}, 900)
-        except RuntimeError as e: BAD["load"] = str(e)[:300]
+        except RuntimeError as e: BAD["load"] = str(e).replace(model, own().get(model, {}).get("name", model))[:300]
     threading.Thread(target=go, daemon=True).start(); time.sleep(.4)
-def unload(): ask("/unload", {}, 120)
+def unload(): BAD.clear(); ask("/unload", {}, 200)
 def boot(model):
     if model and model not in [m["id"] for m in ask("/v1/models")["data"]]: raise RuntimeError("That model is not here.")
     save(BOOT, {"model": model or None})
+def builtin():
+    """The models that came with the setup. Nothing that is added may take one of their names."""
+    return load(DIR + "/models.json", {})
 
 # ---------- Hugging Face ----------
 def hub(path):
     try:
         with urllib.request.urlopen(urllib.request.Request(HUB + path, headers={"User-Agent": "Juno"}), timeout=25) as r: return json.load(r)
-    except urllib.error.HTTPError as e: raise RuntimeError("That is not on Hugging Face, or it needs an account there." if e.code in (401, 403, 404) else f"Hugging Face answered with error {e.code}.")
+    except urllib.error.HTTPError as e: raise RuntimeError("That is not on Hugging Face, or it needs an account there." if e.code in (401, 403, 404) else "Hugging Face wants a pause. Try again in a few minutes." if e.code == 429 else f"Hugging Face answered with error {e.code}.")
     except (OSError, ValueError): raise RuntimeError("Hugging Face could not be reached.")
 ENGINE = {}
 def knows(arch):
@@ -65,7 +73,7 @@ def knows(arch):
         if l:
             with open(l[0], "rb") as f: ENGINE[arch] = b"\0" + arch.encode() + b"\0" in f.read()
     return ENGINE[arch]
-def tidy(name): return re.sub(r"[-_ ]?GGUF$", "", name.split("/")[-1], flags=re.I).replace("-", " ").replace("_", " ")
+def tidy(name): n = re.sub(r"[-_ ]?GGUF$", "", name.split("/")[-1], flags=re.I).replace("-", " ").replace("_", " "); return n[:1].upper() + n[1:]
 # ---------- Strata's own list ----------
 STRATA = {"at": 0, "rows": []}
 ROWS = """import json, sys
@@ -78,17 +86,16 @@ def strata():
     """The models Strata itself supports and says this laptop can run, each with what it takes. Strata looks at the graphics card, the memory and the disk."""
     if time.time() - STRATA["at"] > 600:
         d = home_of_strata()
-        if not d: return []
-        r = subprocess.run([d + "/python/bin/python3", "-c", ROWS], cwd=d, capture_output=True, text=True, timeout=60)
-        try: STRATA.update(at=time.time(), rows=json.loads(r.stdout.strip().splitlines()[-1]))
-        except (ValueError, IndexError): return []
+        if not d: raise RuntimeError("Strata is not installed on this laptop.")
+        try: r = subprocess.run([d + "/python/bin/python3", "-c", ROWS], cwd=d, capture_output=True, text=True, timeout=60); STRATA.update(rows=json.loads(r.stdout.strip().splitlines()[-1]), at=time.time())
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError): raise RuntimeError("Strata did not say which models it supports. Try again.")
     here = {m["id"] for m in ask("/v1/models")["data"]}; room = shutil.disk_usage(HOME).free - SPARE; out = []
     for r in STRATA["rows"]:
         if r["custom"] or not r["offered"] or r["verdict"] not in ("fits", "tight", "slower", "disk"): continue
         size = r["download_gb"] * 1e9; full = r["verdict"] == "disk" or size > room and not r["installed"]
         if r["verdict"] == "disk" and size > 60e9: continue  # never on this disk
         maker = "Unsloth" if r["model"].startswith("UD-") or "Unsloth" in r["credit"] else "ISTA DASLab" if "GSQ-RCO" in r["model"] and "abliterated" not in r["model"] and "UkisAI" not in r["model"] else ""
-        out.append({"id": r["id"], "family": r["family"], "model": r["model"], "name": f"{r['family_title']} {r['model']}", "about": r["about"][:200], "by": maker, "photos": r["images"], "size": round(size), "here": r["id"] in here, "fit": "no" if full else "quick" if r["verdict"] == "fits" else "ok", "fits": "Not enough room on the disk" if full else {"fits": "Fits this laptop", "tight": "Fits when other programs are closed", "slower": "Runs, but may be slow"}[r["verdict"]], "best": r["recommended"]})
+        out.append({"id": r["id"], "family": r["family"], "model": r["model"], "name": re.sub(r"^(\w+) (?=\1)", "", f"{r['family_title']} {r['model']}"), "about": r["about"][:200], "by": maker, "photos": r["images"] or r["family"] == "qwen4-35b-a3b", "size": round(size), "here": r["id"] in here, "fit": "no" if full else "quick" if r["verdict"] == "fits" else "ok", "fits": "Not enough room on the disk" if full else {"fits": "Fits this laptop", "tight": "Fits when other programs are closed", "slower": "Runs, but may be slow"}[r["verdict"]], "best": r["recommended"]})
     return sorted(out, key=lambda x: ({"quick": 0, "ok": 1, "no": 2}[x["fit"]], not x["by"], x["family"], x["size"]))
 def fetch_strata(i):
     """Has Strata's own installer get a model, without starting it. The lock starts it later like the others."""
@@ -97,8 +104,7 @@ def fetch_strata(i):
     if r["here"]: raise RuntimeError("That model is already here.")
     if r["fit"] == "no": raise RuntimeError(f"Not enough room on the disk: it needs up to {r['size'] / 1e9:.0f} GB, and 25 GB have to stay free.")
     with CV:
-        if JOB.get("state") in ("running", "checking"): raise RuntimeError("Another model is being downloaded. Wait until it is done, or stop it.")
-        JOB.clear(); JOB.update(name=r["name"], id=i, size=r["size"], done=0, state="running", stop=False)
+        begin(name=r["name"], id=i, size=r["size"], source={"id": i})
     threading.Thread(target=get_strata, args=(r,), daemon=True).start()
 def get_strata(r):
     try:
@@ -106,17 +112,29 @@ def get_strata(r):
         with open(log, "w") as f: p = subprocess.Popen([HOME + "/.local/bin/strata", "install", "--family", r["family"], "--model", r["model"], "--yes", "--no-start", "--output", "jsonl"], stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
         while p.poll() is None:
             JOB["done"] = min(r["size"], max(JOB["done"], free - shutil.disk_usage(HOME).free))  # what the disk has less of now
-            if JOB["stop"]: os.killpg(p.pid, 15); p.wait(30); raise InterruptedError
+            if JOB["stop"]:
+                for sig in (15, 9):
+                    with contextlib.suppress(OSError): os.killpg(p.pid, sig)
+                    with contextlib.suppress(subprocess.TimeoutExpired): p.wait(20); break
+                raise InterruptedError
             time.sleep(1)
-        if p.returncode:
-            with open(log, errors="replace") as f: said = [x for x in f.read().splitlines() if x.strip()][-1:]
-            raise RuntimeError("Strata's installer stopped: " + re.sub(r"\s+", " ", said[0] if said else "no reason given")[:220])
-        old = load(PRE + "/qwen.json", {}); name = "juno-" + re.sub(r"[^a-z0-9-]+", "-", r["id"].lower()); alike = r["family"] == "qwen4-35b-a3b"
-        save(f"{PRE}/{name}.json", {"schema": "strata.launch/1", "name": name, "family": r["family"], "model": r["model"], "access": "local", "port": 8080, "tune": "skip", "context": 131072 if alike else 32768, **({k: old.get(k) for k in ("vision", "kv", "drafting", "extra") if old.get(k)} if alike else {})}); os.chmod(f"{PRE}/{name}.json", 0o600)
-        with CV: o = own(); o[r["id"]] = {"name": r["name"], "size": r["size"], "photos": r["photos"], "room": 60000 if alike else 24000, "strata": name}; save(OWN, o)
-        JOB.update(state="done", done=r["size"])
-    except InterruptedError: JOB.update(state="stopped")
-    except Exception as e: JOB.update(state="failed", trouble=str(e)[:300] if isinstance(e, RuntimeError) else "The download did not work.")
+        if p.returncode: raise RuntimeError("Strata's installer stopped: " + reason(log))
+        old = load(PRE + "/qwen.json", {}); name = re.sub(r"-{2,}", "-", re.sub(r"[^a-z0-9-]+", "-", "juno-" + r["id"].lower())).strip("-"); alike = r["family"] == "qwen4-35b-a3b"
+        if len(name) > 48: name = name[:41] + "-" + hashlib.sha256(name.encode()).hexdigest()[:6]  # Strata cuts longer names
+        how = {"schema": "strata.launch/1", "name": name, "family": r["family"], "model": r["model"], "access": "local", "port": 8080, "tune": "skip", "context": 131072 if alike else 32768, **({"vision": "gpu", **{k: old[k] for k in ("vision", "kv", "drafting", "extra") if old.get(k)}} if alike else {})}
+        save(f"{PRE}/{name}.json", how); os.chmod(f"{PRE}/{name}.json", 0o600)
+        with CV: o = own(); o[r["id"]] = {"name": r["name"], "size": r["size"], "photos": r["photos"], "room": 60000 if alike else 24000, "strata": name, "launch": how}; save(OWN, o)
+        STRATA["at"] = 0; finish("done")
+    except InterruptedError: finish("stopped")
+    except Exception as e: finish("failed", e)
+def reason(log):
+    """What the installer said last: each line it writes is one JSON object."""
+    with open(log, errors="replace") as f: l = [x for x in f.read().splitlines() if x.strip()]
+    for x in reversed(l):
+        with contextlib.suppress(ValueError, AttributeError, TypeError):
+            d = json.loads(x)
+            if d.get("event") == "error" and d.get("message"): return re.sub(r"\s+", " ", f"{d['message']} {d.get('hint') or ''}").strip()[:220]
+    return re.sub(r"\s+", " ", next((x for x in reversed(l) if not x.startswith("{")), "it gave no reason."))[:220]
 
 def listed(kind, words=""):
     """recommended, trending or search: [{repo, name, by, about, photos, likes, downloads, runs}]."""
@@ -133,30 +151,68 @@ def listed(kind, words=""):
     l = [m for m in hub("/api/models?" + q + "".join(f"&expand[]={x}" for x in ("likes", "downloads", "pipeline_tag", "gated", "gguf"))) if m.get("pipeline_tag") in ("text-generation", "image-text-to-text", "any-to-any", None)]
     return [entry(m) for m in l if not m.get("gated")][:24]
 def entry(m): r = m["id"]; return {"repo": r, "name": tidy(r), "by": r.split("/")[0], "about": "", "photos": m.get("pipeline_tag") in ("image-text-to-text", "any-to-any"), "likes": m.get("likes") or 0, "downloads": m.get("downloads") or 0, "runs": knows((m.get("gguf") or {}).get("architecture"))}
-REPO = re.compile(r"[\w.-]{1,96}/[\w.-]{1,96}")
+REPO = re.compile(r"[\w-][\w.-]{0,95}/[\w-][\w.-]{0,95}")
 def fit(size):
     """How a file of this size runs here: 8 GB on the graphics card, 32 GB of memory."""
     return ("quick", "Fits the graphics card: quick") if size <= 6.2e9 else ("ok", "Partly in ordinary memory: slower") if size <= 17e9 else ("no", "Too large for this laptop")
 def files(repo):
     """The versions of a model: one line for each file, with its size, and the best one for this laptop marked."""
     if not REPO.fullmatch(repo or ""): raise RuntimeError("That is not a model on Hugging Face.")
-    m = hub(f"/api/models/{repo}?blobs=true"); sib = [s for s in m.get("siblings") or [] if s["rfilename"].lower().endswith(".gguf") and s.get("lfs")]; see = [s for s in sib if "mmproj" in s["rfilename"].lower()]; out = []
+    m = hub(f"/api/models/{repo}?blobs=true"); sib = [s for s in m.get("siblings") or [] if s["rfilename"].lower().endswith(".gguf") and s.get("lfs") and ".." not in s["rfilename"]]; see = [s for s in sib if "mmproj" in s["rfilename"].lower()]; out = []
     for s in sib:
         n = s["rfilename"]
         if s in see or re.search(r"imatrix|(?:^|/)mtp[-_]|dflash|draft", n, re.I) or re.search(r"-0*[2-9]\d*-of-\d+\.gguf$|-0*1\d+-of-\d+\.gguf$", n): continue
         rest = [n]
-        if k := re.search(r"-(\d+)-of-(\d+)\.gguf$", n): rest = sorted(x["rfilename"] for x in sib if x["rfilename"].startswith(n[:k.start()] + "-") and x["rfilename"].endswith(f"-of-{k[2]}.gguf"))
+        if k := re.search(r"-(\d+)-of-(\d+)\.gguf$", n):
+            rest = sorted(x["rfilename"] for x in sib if re.fullmatch(re.escape(n[:k.start()]) + rf"-\d+-of-{k[2]}\.gguf", x["rfilename"]))
+            if len(rest) != int(k[2]): continue  # a part is missing
         size = sum(x["lfs"]["size"] for x in sib if x["rfilename"] in rest); f = fit(size); v = re.search(r"((?:UD-)?(?:IQ|Q|TQ)\d\w*|BF16|F16|F32)(?:-\d+-of-\d+)?\.gguf$", n, re.I)
         out.append({"file": n, "all": rest, "size": size, "label": v[1].upper() if v else os.path.basename(n)[:-5], "fit": f[0], "fits": f[1], "best": False})
     out.sort(key=lambda x: x["size"]); good = [x for x in out if x["fit"] == "quick"] or [x for x in out if x["fit"] == "ok"][:1]
     if good: (next((x for x in good if re.search(r"Q4_K_M", x["label"])), None) or good[-1])["best"] = True
-    eye = min((s for s in see), key=lambda s: ("f16" not in s["rfilename"].lower(), s["lfs"]["size"]), default=None)
+    out.sort(key=lambda x: not x["best"]); eye = min((s for s in see), key=lambda s: ("f16" not in s["rfilename"].lower(), s["lfs"]["size"]), default=None)
     return {"repo": repo, "name": tidy(repo), "page": f"{HUB}/{repo}", "gated": bool(m.get("gated")), "licence": (m.get("cardData") or {}).get("license") or "", "runs": knows((m.get("gguf") or {}).get("architecture")), "files": out[:40], "eye": eye and {"file": eye["rfilename"], "size": eye["lfs"]["size"]}, "sums": {s["rfilename"]: s["lfs"]["sha256"] for s in sib}, "sizes": {s["rfilename"]: s["lfs"]["size"] for s in sib}}
 
 # ---------- downloading ----------
 def job():
     with CV: j = {k: JOB[k] for k in ("name", "id", "size", "done", "state", "trouble") if k in JOB}
+    if j: j["part"] = j["state"] in ("stopped", "failed") and left(j["id"])  # whether something of it lies on the disk that can be deleted
     return j or None
+def folder(i):
+    """Where the files of a model from Hugging Face are. Nothing outside of this may ever be deleted."""
+    to = f"{FILES}/{i}"
+    if not re.fullmatch(r"hf-[a-z0-9.-]+", str(i)) or os.path.realpath(to) != os.path.realpath(FILES) + "/" + i: raise RuntimeError("Its files are somewhere else, so nothing was deleted.")
+    return to
+def left(i): return str(i).startswith("hf-") and i not in own() and os.path.isdir(f"{FILES}/{i}") and bool(os.listdir(f"{FILES}/{i}"))
+def begin(**j):
+    """Marks a download as running. One at a time, and none is left lying about half done."""
+    with CV:
+        if JOB.get("state") in ("running", "checking"): raise RuntimeError("Another model is being downloaded. Wait until it is done, or stop it.")
+        if JOB.get("id") not in (None, j["id"]) and left(JOB["id"]): raise RuntimeError(f"{JOB['name']} is only partly here. Go on with it, or delete it first.")
+        JOB.clear(); JOB.update(j, done=0, state="running", stop=False); save(LAST, JOB)
+def finish(state, e=None):
+    with CV:
+        JOB.update(state=state)
+        if e: JOB["trouble"] = str(e)[:300] if isinstance(e, RuntimeError) else "The disk is full, or its files can't be written." if isinstance(e, OSError) else "The download did not work."
+        if state == "done": JOB["done"] = JOB["size"]
+        with contextlib.suppress(OSError):
+            if state == "done": os.remove(LAST)
+            else: save(LAST, JOB)
+def recall():
+    """After a restart: a download that was cut off can go on."""
+    j = load(LAST, {})
+    if not JOB and all(k in j for k in ("name", "id", "size", "done", "state", "source")): JOB.update(j, state="stopped" if j["state"] in ("running", "checking") else j["state"], stop=False)
+def resume():
+    w = JOB.get("source") if JOB.get("state") in ("stopped", "failed") else None
+    if not w: raise RuntimeError("There is no download to go on with.")
+    fetch_strata(w["id"]) if "id" in w else fetch(w["repo"], w["file"])
+def drop():
+    """Puts the last download away, with what has arrived of it. A model that is ready stays."""
+    with CV:
+        if JOB.get("state") in ("running", "checking"): raise RuntimeError("Stop the download first.")
+        if JOB and str(JOB["id"]).startswith("hf-") and JOB["id"] not in own(): shutil.rmtree(folder(JOB["id"]), ignore_errors=True)
+        JOB.clear()
+        with contextlib.suppress(OSError): os.remove(LAST)
 def fetch(repo, file):
     """Starts a download. One at a time; every file is checked against its fingerprint on Hugging Face before it is used."""
     d = files(repo); f = next((x for x in d["files"] if x["file"] == file), None)
@@ -164,49 +220,72 @@ def fetch(repo, file):
     if d["gated"]: raise RuntimeError("Its makers want you to accept their terms on Hugging Face first, with an account. Juno can't do that for you.")
     if not d["runs"]: raise RuntimeError("The program that runs models on this laptop doesn't know this kind of model yet.")
     if f["fit"] == "no": raise RuntimeError("That version is too large for this laptop. Pick a smaller one.")
-    todo = [*f["all"], *([d["eye"]["file"]] if d["eye"] else [])]; size = sum(d["sizes"][x] for x in todo); i = re.sub(r"[^a-z0-9.]+", "-", f"{d['name']} {f['label']}".lower()).strip("-.")
-    if i in own(): raise RuntimeError("That model is already here.")
-    if shutil.disk_usage(HOME).free - size < SPARE: raise RuntimeError(f"Not enough room on the disk: it needs {size / 1e9:.0f} GB, and 25 GB have to stay free.")
-    with CV:
-        if JOB.get("state") in ("running", "checking"): raise RuntimeError("Another model is being downloaded. Wait until it is done, or stop it.")
-        JOB.clear(); JOB.update(name=f"{d['name']} {f['label']}", id=i, size=size, done=0, state="running", stop=False)
+    todo = [*f["all"], *([d["eye"]["file"]] if d["eye"] else [])]; size = sum(d["sizes"][x] for x in todo)
+    i = "hf-" + re.sub(r"[^a-z0-9.]+", "-", f"{repo.split('/')[0]} {d['name']} {f['label']}".lower()).strip("-.")[:80] + "-" + hashlib.sha256(f"{repo}/{file}".encode()).hexdigest()[:6]  # the same name from two makers is two models
+    if i in builtin() or all(os.path.exists(os.path.expanduser(x)) for x in own().get(i, {"llama": ["/none.gguf"]})["llama"] if x.endswith(".gguf")): raise RuntimeError("That model is already here.")
+    to = folder(i); have = sum(os.path.getsize(f"{to}/{x}") for x in os.listdir(to)) if os.path.isdir(to) else 0
+    if shutil.disk_usage(HOME).free - max(0, size - have) < SPARE: raise RuntimeError(f"Not enough room on the disk: it needs {(size - have) / 1e9:.0f} GB, and 25 GB have to stay free.")
+    begin(name=f"{d['name']} {f['label']}", id=i, size=size, source={"repo": repo, "file": file})
     threading.Thread(target=get, args=(d, f, todo, i), daemon=True).start()
+def halt():
+    if JOB["stop"]: raise InterruptedError
+def pull(url, part, size, before):
+    """One file, going on where it broke off."""
+    n, tries = -1, 0
+    while (have := os.path.getsize(part) if os.path.exists(part) else 0) != size:
+        if have > size: os.remove(part); have = 0
+        tries = 0 if have > n else tries + 1; n = have
+        if tries:
+            if tries > TRIES: raise RuntimeError("The download broke off. Go on with it when you are online: it starts where it stopped.")
+            end = time.time() + PAUSE
+            while time.time() < end: halt(); time.sleep(.1)
+        p = subprocess.Popen(["curl", "-fsSL", "--proto", PROTO, "--proto-redir", PROTO, "--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "60", "-C", "-", "-A", "Juno", "-w", "%{http_code}", "-o", part, url], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        while p.poll() is None:
+            JOB["done"] = before + (os.path.getsize(part) if os.path.exists(part) else 0)
+            if JOB["stop"] or shutil.disk_usage(HOME).free < SPARE / 5: p.kill(); p.wait(); halt(); raise RuntimeError("The disk is almost full, so the download was stopped.")
+            time.sleep(.5)
+        if p.stdout.read().strip()[-3:] in ("401", "403", "404"): raise RuntimeError("Hugging Face doesn't give out this file any more.")
+def sound(part, want):
+    """Whether a file is exactly the one that Hugging Face names."""
+    x = hashlib.sha256()
+    with open(part, "rb") as f:
+        while b := f.read(1 << 24): halt(); x.update(b)
+    return x.hexdigest() == want
 def get(d, f, todo, i):
-    to = f"{FILES}/{i}"
+    to = folder(i); clean = lambda n: re.sub(r"[^\w.-]+", "-", os.path.basename(n)); eye = d["eye"] and d["eye"]["file"]; at = {n: f"{to}/{'eye-' if n == eye else ''}{clean(n)}" for n in todo}
     try:
         os.makedirs(to, exist_ok=True); before = 0
         for n in todo:
-            out = f"{to}/{'eye-' if d['eye'] and n == d['eye']['file'] else ''}{os.path.basename(n)}"; part = out + ".part"
+            halt(); out = at[n]; part = out + ".part"
             if not os.path.exists(out):
-                p = subprocess.Popen(["curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "-C", "-", "--retry", "8", "--retry-all-errors", "-A", "Juno", "-o", part, f"{HUB}/{d['repo']}/resolve/main/{urllib.parse.quote(n)}"], stderr=subprocess.PIPE, text=True)
-                while p.poll() is None:
-                    JOB["done"] = before + (os.path.getsize(part) if os.path.exists(part) else 0)
-                    if JOB["stop"]: p.kill(); p.wait(); raise InterruptedError
-                    time.sleep(.5)
-                if p.returncode: raise RuntimeError("The download broke off. Start it again: it goes on where it stopped.")
-                JOB["state"] = "checking"
-                with open(part, "rb") as h: good = hashlib.file_digest(h, "sha256").hexdigest() == d["sums"][n]
-                if not good: os.remove(part); raise RuntimeError("The file arrived damaged and was thrown away. Start it again.")
+                pull(f"{HUB}/{d['repo']}/resolve/main/{urllib.parse.quote(n)}", part, d["sizes"][n], before); JOB.update(state="checking", done=before + d["sizes"][n])
+                if not sound(part, d["sums"][n]): os.remove(part); raise RuntimeError("The file arrived damaged and was thrown away. Start it again.")
                 os.replace(part, out); JOB["state"] = "running"
             before += d["sizes"][n]; JOB["done"] = before
-        main = f"{to}/{os.path.basename(f['all'][0])}"; eye = f"{to}/eye-{os.path.basename(d['eye']['file'])}" if d["eye"] else None; short = main.replace(HOME, "~", 1)
-        a = ["-m", short, *(["--mmproj", eye.replace(HOME, "~", 1), "--image-max-tokens", "1024"] if eye else []), "-c", "32768", "-np", "1", *(["-ngl", "999"] if f["fit"] == "quick" else []), "--jinja"]
-        with CV: o = own(); o[i] = {"name": f"{d['name']} {f['label']}", "repo": d["repo"], "size": JOB["size"], "photos": bool(eye), "room": 24000, "llama": a}; save(OWN, o)
-        JOB["state"] = "done"
-    except InterruptedError: JOB.update(state="stopped")
-    except Exception as e: JOB.update(state="failed", trouble=str(e)[:300] if isinstance(e, RuntimeError) else "The download did not work.")
-def stop(): JOB["stop"] = True
+        near = lambda p: p.replace(HOME, "~", 1) if p.startswith(HOME + "/") else p
+        a = ["-m", near(at[f["all"][0]]), *(["--mmproj", near(at[eye]), "--image-max-tokens", "1024"] if eye else []), "-c", "32768", "-np", "1", "--jinja"]  # llama.cpp itself finds out how much of it fits the graphics card
+        with CV: o = own(); o[i] = {"name": JOB["name"], "repo": d["repo"], "size": JOB["size"], "photos": bool(eye), "room": 24000, "llama": a}; save(OWN, o)
+        finish("done")
+    except InterruptedError: finish("stopped")
+    except Exception as e: finish("failed", e)
+def stop():
+    if JOB.get("state") in ("running", "checking"): JOB["stop"] = True
 def remove(i):
     """Deletes a model the user added, with its files. The ones that came with the setup stay."""
-    o = own()
-    if i not in o: raise RuntimeError("Only models you added here can be deleted.")
-    if i in (ask("/state").get("loaded") or []): raise RuntimeError("That model is loaded. Unload it first.")
-    if "strata" in o[i]:  # its files can be shared with other models of Strata, so only Strata may touch them
-        raise RuntimeError("Strata keeps this one's files together with other models. Delete it in the Strata app.")
-    to = os.path.realpath(f"{FILES}/{i}")
-    if os.path.dirname(to) != os.path.realpath(FILES): raise RuntimeError("Its files are somewhere else, so nothing was deleted.")
-    del o[i]; save(OWN, o); shutil.rmtree(to, ignore_errors=True)
-    if (load(BOOT, {}) or {}).get("model") == i: save(BOOT, {"model": None})
+    if i not in own() or i in builtin(): raise RuntimeError("Only models you added here can be deleted.")
+    s = ask("/state")
+    if i in (s.get("loaded") or []) or s.get("loading") == i: raise RuntimeError("That model is loaded. Unload it first.")
+    with CV:
+        o = own(); p = o.pop(i)
+        if "strata" in p:  # its files can be shared with other models of Strata, so only Strata may touch them
+            with contextlib.suppress(OSError):
+                if re.fullmatch(r"juno-[a-z0-9-]+", p["strata"]): os.remove(f"{PRE}/{p['strata']}.json")
+        else: to = folder(i)
+        save(OWN, o); STRATA["at"] = 0
+        if "strata" not in p: shutil.rmtree(to, ignore_errors=True)
+        if load(BOOT, {}).get("model") == i: save(BOOT, {"model": None})
+        if JOB.get("id") == i: JOB.clear()
+recall()
 
 if __name__ == "__main__":
     a = sys.argv[1:] or ["state"]

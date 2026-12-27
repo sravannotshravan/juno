@@ -177,7 +177,7 @@ class Pane(val m: Model, val code: Boolean) {
 class Model(val app: Application) : AndroidViewModel(app) {
     val link = Link(app, Store(app)); val set = app.getSharedPreferences("choices", 0)
     var paired by mutableStateOf(link.laptop != null); var locked by mutableStateOf(true); var busy by mutableStateOf(false); var note by mutableStateOf("")
-    val chat = Pane(this, false); val code = Pane(this, true); val watch = Watch(this); val voice = Voice(this); var tab by mutableIntStateOf(set.getInt("tab", 0)); val now get() = if (tab == 1) code else chat
+    val chat = Pane(this, false); val code = Pane(this, true); val watch = Watch(this); val brains = Brains(this); val voice = Voice(this); var tab by mutableIntStateOf(set.getInt("tab", 0)); val now get() = if (tab == 1) code else chat
     var models by mutableStateOf(listOf<Llm>()); var home by mutableStateOf(set.getString("home", "")!!); var laptop by mutableStateOf("")
     var files by mutableStateOf<Listing?>(null); var filesOpen by mutableStateOf(false); var hidden by mutableStateOf(false); var file by mutableStateOf<JSONObject?>(null); var filesNote by mutableStateOf("")
     private var looking: Job? = null; var visible = false; var menu by mutableStateOf(false); var pictures by mutableStateOf(false)
