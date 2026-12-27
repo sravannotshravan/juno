@@ -35,4 +35,14 @@ check("both agree on the opposite", aim("Subscribe button", (400, 300), (400, 30
 check("only a part of the screen shows something like it", aim("Dark mode switch", "[]", (200, 300), (200, 300), "Switch in the row Night light | NO", "[]"), (None, 5, 0))
 check("not there", aim("Mushroom", "[]", "[]", "[]"), (None, 3, 0))
 Hand.blank = True; check("nothing is drawn there", aim("Next button", (400, 300), "[]"), (None, 2, 0)); Hand.blank = False
+# how many pictures of the screen stay in the chat
+import json
+C.CHATS = tempfile.mkdtemp(); C.memory = lambda *a: ""; C.installed = lambda: ""; os.makedirs(C.CHATS + "/" + "0" * 16)
+def kept(model, n):
+    C.local_models = lambda: [{"id": model, "name": "x", "photos": True, "room": 60000}]; ms = [{"role": "user", "content": "go"}]
+    for i in range(n):
+        open(f"{C.CHATS}/{'0' * 16}/{i:012x}.jpg", "wb").write(b"x"); ms += [{"role": "assistant", "content": "", "tool_calls": [{"id": str(i), "type": "function", "function": {"name": "screen_look", "arguments": "{}"}}]}, {"role": "tool", "tool_call_id": str(i), "content": f"step {i}", "_shot": f"{i:012x}", "_ok": True}]
+    t = C.Talk({"id": "0" * 16, "title": "", "model": model, "room": 60000, "tools": ["screen"], "ms": ms}); return [m["content"][0]["text"] for m in t.context() if m["role"] == "tool" and not isinstance(m["content"], str)]
+for n in range(1, 24): k = kept("qwen4-35b", n); check(f"pictures after {n} steps", (3 <= len(k) <= 6 or len(k) == n, k and k[-1]), (True, f"step {n - 1}"))
+check("a small model gets one picture", len(kept("gemma-4-e2b", 9)), 1)
 sys.exit("\n".join(bad) if bad else 0)

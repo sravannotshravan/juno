@@ -180,6 +180,13 @@ After a click, a key or opening a page, Juno goes on as soon as the screen has c
 ~ aim aiming locate wrong click misses button icon accuracy close look frame picture detail tokens vision
 qwen-chat-link (locate) asks the model twice, apart from the chat: once with the whole screen, once from close up. If both agree, it clicks. If not, a red frame is drawn around each place and the model says what is in it, with the name of its row, before it says yes or no. Words such as Subscribe, Follow and Save are read out once more, because Subscribed or Unsubscribe would do the opposite. If nothing fits, nothing is clicked.
 Three settings of Strata decide how good and how quick this is; all are in setup/02-strata-qwen.sh. Pictures are read on the graphics card (--vision gpu), with up to 1024 tokens: on the processor Strata shrinks them to 300, and small buttons blur. tail-role-token=13766 (Qwen's token "tool") saves Strata's place before the newest tool result: the screen picture in it is put away at the next step, and without this the whole chat is read again each time. Measured on 27 December 2026 in a chat of 8,000 to 10,000 tokens: 1.7 s instead of 4 to 5 s for each step. conversation-cache-min-tokens=1024 keeps small prompts, such as the looks for a click, from pushing chats out of memory. To check: vision and args in ~/.local/state/strata/launch/qwen.json.
+## Several steps in one go, and what Juno still sees
+~ steps form forms dropdown batch faster fields remember pictures facts compare wrong price rating
+With screen_steps Juno does 2 to 6 safe steps without thinking in between, such as the fields of a form. Each one goes through every check of a single step. Clicks that pay, send, delete or are unclear, and Enter, are refused there: Juno does them alone, and asks twice as always. It stops when a step fails or another page comes up.
+Qwen4-35B keeps the last 3 to 6 pictures of the screen in a task, so that it can read prices or ratings on pages it has left; other models get only the newest one. Check important details yourself: on 27 December 2026 it had 35 of 36 details right in four comparisons.
+
+## Measure Juno's clicks
+~ test aim practice benchmark
 To measure: python3 sim/aimpages.py FOLDER draws made-up pages with known places, and python3 sim/aim.py FOLDER/a clicks on them with the real model.
 
 ## Memory between chats

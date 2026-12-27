@@ -22,7 +22,7 @@ def do(n, a, ok=(True,) * 9, look="TEXT: Song list\nEFFECT: opens the song | HAR
     asked.clear(); done.clear(); looks.clear(); answer[:] = ok; says[0] = look; front.update(app=app, title=title); C.USING.release()
     t = C.Talk({"id": "0" * 16, "title": "", "model": "m", "room": 9000, "tools": ["screen", "files"], "deep": False, "ask": ask, "ms": [{"role": "user", "content": "x"}, {"role": "assistant", "content": "", "tool_calls": [{"id": "1", "function": {"name": n, "arguments": json.dumps(a)}}]}]})
     r = {"think": "", "text": "", "doing": "", "stop": False, "hand": False, "screen": True, "steer": [], **r_}
-    try: (t.screen if n.startswith("screen") else t.files)(n, a, r); return len(asked), True, any(q.get("op") in ("click", "key", "type", "drag") for q in done), len(looks)
+    try: t.tool(n, a, r) if n == "screen_steps" else (t.screen if n.startswith("screen") else t.files)(n, a, r); return len(asked), True, any(q.get("op") in ("click", "key", "type", "drag") for q in done), len(looks)
     except C.Refused: return len(asked), False, any(q.get("op") in ("click", "key", "type", "drag") for q in done), len(looks)
 for t in ("Allow button", "the “Upload” button", "Share", "Submit application", "the “Pay ₹499” button", "Delete", "Buy now button", "“Remove from playlist”", "Send button", "Place your order"): assert do("screen_click", {"target": t})[:3] == (2, True, True), t
 assert do("screen_click", {"target": "Pay now"}, (True, False))[:3] == (2, False, False) and do("screen_click", {"target": "Pay now"}, (False,))[:3] == (1, False, False)
@@ -33,6 +33,20 @@ assert do("screen_click", {"target": "the song “Test” in the list"}) == (0, 
 assert do("screen_click", {"target": "the first row"}, look="TEXT: Total 5\nEFFECT: pays | FINAL", title="Checkout – Shop")[0] == 2
 assert do("screen_key", {"keys": "enter"}, look="TEXT: Total 5\nEFFECT: pays | FINAL")[0] == 2 and do("screen_key", {"keys": "enter"}, search=True) == (0, True, True, 0) and do("screen_key", {"keys": "ctrl+l"}) == (0, True, True, 0) and do("screen_key", {"keys": "shift+delete"})[0] == 2
 assert do("screen_type", {"text": "rm -rf ~/x", "enter": True}, app="Terminal")[0] == 2 and do("screen_key", {"keys": "enter"}, app="Terminal", typed="rm -rf ~/x")[0] == 2 and do("screen_type", {"text": "hello", "into": "search field", "enter": True}) == (0, True, True, 0)
+# several steps in one go: nothing final is ever among them, private text is still asked about, and another page stops the rest
+def steps(*l, **k):
+    try: return do("screen_steps", {"steps": list(l)}, **k)
+    except RuntimeError: return "refused", any(q.get("op") in ("click", "key", "type") for q in done)
+name, size = {"do": "type", "text": "Asha", "into": "Name field"}, {"do": "click", "target": "the option “M” in the size list"}
+assert steps(name, size)[:3] == (0, True, True) and [q["op"] for q in done if q.get("op") in ("click", "type")] == ["click", "type", "click"]
+for x in ({"do": "click", "target": "the blue Send button"}, {"do": "click", "target": "Pay now"}, {"do": "click", "target": "Confirm"}, {"do": "click", "target": "the blue button"}, {"do": "click", "target": "Delete"}, {"do": "key", "keys": "enter"}, {"do": "key", "keys": "space"}, {"do": "key", "keys": "ctrl+v"}, {"do": "key", "keys": "alt+f4"}, {"do": "type", "text": "x"}, {"do": "type", "text": "x\n", "into": "Name"}, {"do": "drag"}, {"do": "click"}): assert steps(name, x) == ("refused", False), x
+assert steps(name) == ("refused", False) and steps(*[name] * 7) == ("refused", False)
+assert steps({"do": "type", "text": "98765 43210", "into": "Phone field"}, size, ok=(False,), app="Google Chrome")[:2] == (1, False) and not any(q.get("op") == "type" for q in done)
+class Moves(H):
+    def __call__(s, **q):
+        if q.get("op") == "click": front["title"] = "Another page"
+        return H.__call__(s, **q)
+C.HAND = Moves(); assert steps({"do": "click", "target": "the first song"}, size, size, front=("Files", "Files"))[1] and sum(q.get("op") == "click" for q in done) == 1; C.HAND = H()
 assert do("run_command", {"command": "echo hi"})[0] == 0 and do("run_command", {"command": f"rm {T}/none"})[0] == 2 and do("run_command", {"command": f"touch {T}/x"}, ask=True)[0] == 1
 new = {"path": os.path.expanduser("~/.cache/juno-test.txt"), "text": "b"}; open(new["path"], "w").write("a"); 
 try: assert do("file_write", new, (True, False))[:2] == (2, False) and open(new["path"]).read() == "a" and do("file_write", new)[:2] == (2, True) and open(new["path"]).read() == "b"
