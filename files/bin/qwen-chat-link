@@ -17,6 +17,7 @@ def module(name, file="qwen-mail-link"):
 L, ML = module("chat_link"), module("mail_link")  # two copies: this app's own link, and the mail functions with the mail settings
 STATS = module("chat_stats", "qwen-chat-stats")
 SELF = module("setup_self", "qwen-self")  # what this setup knows about itself
+LLM = module("juno_models", "juno-models")  # the models on this laptop, and new ones from Hugging Face
 KIT = module("juno_kit", "juno-kit")  # everyday tools: sums, weather, reminders and tasks, the laptop, the phone, Office files
 PDF = module("juno_pdf", "juno-pdf")  # lays out documents
 PIC = module("picture", "qwen-picture")  # makes and edits pictures; OpenCode uses the same one
@@ -41,7 +42,8 @@ def local_models():
     ids = [i for i, p in json.load(open(HOME + "/.local/share/strata-ondemand/models.json")).items() if isinstance(p, str) or all(os.path.exists(os.path.expanduser(x)) for x in p["llama"] if x.endswith(".gguf"))]  # not the ones still being downloaded
     try: c = json.load(open(HOME + "/.config/opencode/opencode.json"))["providers"]["strata"]["models"]
     except Exception: c = {}
-    return [{"id": i, "name": re.sub(r" \(.*\)$", "", c.get(i, {}).get("name", i)), "photos": "image" in c.get(i, {}).get("capabilities", {}).get("input", []), "room": c.get(i, {}).get("limit", {}).get("input", 24000)} for i in ids]
+    more = [{"id": i, "name": p["name"], "photos": p["photos"], "room": p["room"], "added": True} for i, p in LLM.own().items() if all(os.path.exists(os.path.expanduser(x)) for x in p.get("llama", []) if x.endswith(".gguf"))]  # the ones the user added; OpenCode doesn't know them
+    return [{"id": i, "name": re.sub(r" \(.*\)$", "", c.get(i, {}).get("name", i)), "photos": "image" in c.get(i, {}).get("capabilities", {}).get("input", []), "room": c.get(i, {}).get("limit", {}).get("input", 24000)} for i in ids] + more
 def model(i): l = local_models(); return next((m for m in l + online_models() if m["id"] == i), l[0])
 # With the user's own key. The key is in the login keyring, never in a file, an answer or a log. Nothing goes online unless the user picks such a model and confirms it twice for that chat.
 PRESETS = {"anthropic": ("Claude (Anthropic)", "https://api.anthropic.com/v1"), "openai": ("OpenAI", "https://api.openai.com/v1"), "google": ("Gemini (Google)", "https://generativelanguage.googleapis.com/v1beta/openai"), "openrouter": ("OpenRouter", "https://openrouter.ai/api/v1"), "groq": ("Groq", "https://api.groq.com/openai/v1")}
@@ -473,7 +475,7 @@ class Talk:
         b = len(ms) - keep
         while b > a and (ms[b]["role"] != "assistant" or ms[b].get("_cut")): b -= 1  # never between a tool call and its result
         if b - a < 12: return False
-        r["doing"] = "Summing up the earlier steps…"; changed(); names = {c["id"]: c["function"] for m in ms[a:b] for c in m.get("tool_calls") or []}; out = []
+        r["doing"] = "Compacting the chat…"; changed(); names = {c["id"]: c["function"] for m in ms[a:b] for c in m.get("tool_calls") or []}; out = []
         for m in ms[a:b]:
             c = m.get("content") or ""; c = c if isinstance(c, str) else "".join(p.get("text", "") for p in c)
             if m["role"] == "user": out.append("USER: " + cut(c, 1500))
@@ -1507,8 +1509,19 @@ def op_key_remove(q, dev, out):
     with contextlib.suppress(Exception): S, sc = qm.keyring(); S.password_clear_sync(sc, {"address": "juno:" + str(q.get("key"))}, None)
     out.put({"t": "ok"})
 def op_status(q, dev, out):
-    out.put({"t": "ok", "laptop": socket.gethostname(), "models": [{k: m[k] for k in ("id", "name", "photos")} for m in local_models()] + [{k: m[k] for k in ("id", "name", "photos", "online")} for m in online_models()], "qwen": L.qwen_state(), "opencode": OC.up, "home": HOME, "pictures": os.path.isdir(COMFY_DIR), "sharing": True, "edits": True})
+    out.put({"t": "ok", "laptop": socket.gethostname(), "models": [{k: m[k] for k in ("id", "name", "photos", "added") if k in m} for m in local_models()] + [{k: m[k] for k in ("id", "name", "photos", "online")} for m in online_models()], "qwen": L.qwen_state(), "opencode": OC.up, "home": HOME, "pictures": os.path.isdir(COMFY_DIR), "sharing": True, "edits": True})
 
+def op_models(q, dev, out):
+    """The models page: what is here, what is loaded, and how a download is going."""
+    o = LLM.own(); out.put({"t": "ok", **LLM.state(), "models": [{"id": m["id"], "name": m["name"], "photos": m["photos"], "added": m.get("added", False), "gone": "llama" in o.get(m["id"], {}), "size": o.get(m["id"], {}).get("size", 0)} for m in local_models()]})
+def op_model_do(q, dev, out):
+    """Load, unload, which one to load at the start, delete one the user added, or stop a download."""
+    {"load": lambda: LLM.switch(q.get("model")), "unload": LLM.unload, "boot": lambda: LLM.boot(q.get("model")), "remove": lambda: LLM.remove(q.get("model")), "stop": LLM.stop}[q.get("do")](); changed(); out.put({"t": "ok"})
+def op_hub(q, dev, out):
+    if q.get("kind") == "strata": out.put({"t": "ok", "strata": LLM.strata()}); return
+    out.put({"t": "ok", "list": LLM.listed(q.get("kind") if q.get("kind") in ("recommended", "trending", "search") else "trending", str(q.get("words") or "").strip())})
+def op_hub_files(q, dev, out): out.put({"t": "ok", **{k: v for k, v in LLM.files(q.get("repo")).items() if k not in ("sums", "sizes")}})
+def op_hub_get(q, dev, out): LLM.fetch_strata(q["id"]) if q.get("id") else LLM.fetch(q.get("repo"), q.get("file")); out.put({"t": "ok"})
 def op_follow(q, dev, out):
     """Sends the whole conversation, then every change to it, until the phone stops listening."""
     old, state, seen, ping = None, None, -1, time.monotonic()

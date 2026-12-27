@@ -11,4 +11,16 @@ def job(x):
     time.sleep(random.random() / 200); running[0] -= 1; m.release(x is None); a.close(); b.close()
 t = [threading.Thread(target=job, args=(random.choice(["a", "b", None]),), daemon=True) for _ in range(60)]; [x.start() for x in t]; [x.join(30) for x in t]
 if any(x.is_alive() for x in t): bad.append("stuck")
+# unloading by hand, and the model for the start
+with m.cv: m.active = 1
+try: m.free_up(); bad.append("unloaded while a model worked")
+except m.Refused: pass
+with m.cv: m.active = 0
+m.free_up()
+if loaded[0] != "pictures" or m.images: bad.append("not unloaded, or still marked as busy")
+import json, tempfile
+d = tempfile.mkdtemp(); os.environ["XDG_RUNTIME_DIR"] = d; m.BOOT = d + "/boot.json"; json.dump({"model": "b"}, open(m.BOOT, "w")); m.preload()
+if loaded[0] != "b" or not m.kept or m.active: bad.append("not preloaded")
+load("a"); m.preload()
+if loaded[0] != "a": bad.append("preloaded twice")
 sys.exit("; ".join(sorted(set(bad))) if bad else 0)

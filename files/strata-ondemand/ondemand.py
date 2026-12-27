@@ -18,7 +18,8 @@ PATIENCE = 1800  # seconds a prompt waits for its turn
 IDLE = float(os.environ.get("ONDEMAND_IDLE_MINUTES", "15")) * 60
 STRATA = os.path.expanduser("~/.local/bin/strata")
 LLAMA, UNIT = os.path.expanduser("~/.local/share/llama/current/llama-server"), "llama-ondemand.service"
-MODELS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models.json")
+HERE = os.path.dirname(os.path.abspath(__file__)); MODELS, OWN, BOOT = (os.path.join(HERE, f) for f in ("models.json", "own.json", "boot.json"))  # own.json: models the user added in Juno. boot.json: the one to load when the laptop starts
+loading, kept = None, False  # the model that is being loaded now, and whether one loaded at the start still waits for its first prompt: until then it stays
 SKIP = {"connection", "keep-alive", "transfer-encoding", "content-length", "host", "te", "trailer", "upgrade", "proxy-authorization", "accept-encoding"}
 cv = threading.Condition()
 used, active, images, owned, last_use, line = False, 0, 0, None, time.monotonic(), []  # answers and pictures being made, and who waits, in order
@@ -31,7 +32,11 @@ class Gone(Exception): pass
 def log(*a): print(*a, flush=True)
 def presets():
     """The models that can be used now. One whose files are still being downloaded is left out until they are all there."""
-    with open(MODELS) as f: return {i: p for i, p in json.load(f).items() if isinstance(p, str) or os.path.exists(LLAMA) and all(os.path.exists(os.path.expanduser(x)) for x in p["llama"] if x.endswith(".gguf"))}
+    l = {}
+    try:
+        with open(OWN) as f: l = {i: p["strata"] if "strata" in p else {"llama": p["llama"]} for i, p in json.load(f).items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
+    with open(MODELS) as f: return {i: p for i, p in {**l, **json.load(f)}.items() if isinstance(p, str) or os.path.exists(LLAMA) and all(os.path.exists(os.path.expanduser(x)) for x in p["llama"] if x.endswith(".gguf"))}
 
 def get_ids(port):
     try:
@@ -260,11 +265,12 @@ def unload():
 
 def load(model):
     """Makes `model` the loaded one. Runs with no other prompt active."""
-    global owned
+    global owned, loading
     empty_comfy()
     if model in get_ids(UPSTREAM[1]): return
-    unload(); t = time.monotonic(); log("loading", model)
-    ok, out = start(model)
+    unload(); t = time.monotonic(); log("loading", model); loading = model
+    try: ok, out = start(model)
+    finally: loading = None
     if not ok or model not in get_ids(UPSTREAM[1]):
         log("failed:", out); raise Refused(503, f"{model} could not be loaded: {out[-300:]}")
     owned = model; log(f"ready {model} in {time.monotonic() - t:.0f}s")
@@ -278,7 +284,7 @@ def client_gone(sock):
 
 def acquire(model, sock):
     """Waits in line for the graphics card, then counts this prompt as active. model None: a picture."""
-    global active, images, last_use
+    global active, images, last_use, kept
     if model and model not in presets(): raise Refused(404, f"'{model}' is not here. It may still be downloading, or it is missing in {MODELS}.")
     me = object(); end = time.monotonic() + PATIENCE
     def wait_until(ready):
@@ -295,6 +301,7 @@ def acquire(model, sock):
         else: unload()
         if client_gone(sock): raise Gone()
         with cv:
+            kept = False
             if model: active += 1
             else: images += 1
     finally:
@@ -307,12 +314,37 @@ def release(picture=False):
         else: active -= 1
         last_use = time.monotonic(); cv.notify_all()
 
+def free_up():
+    """Unloads the model because the user said so. Never while something is being made or waits."""
+    global images
+    with cv:
+        if active or images or line: raise Refused(409, "A model is working now. Try again when it is done.")
+        images += 1  # nobody else starts anything until this is over
+    try: unload()
+    finally: release(True)
+
+def preload():
+    """Loads the model the user picked for the start of the laptop. Only once after signing in, not each time this service restarts."""
+    global kept
+    mark = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or HERE, "juno-preloaded")
+    try:
+        with open(BOOT) as f: model = json.load(f).get("model")
+        if not model or model not in presets() or os.path.exists(mark): return
+    except (OSError, ValueError, AttributeError): return
+    finally:
+        try: open(mark, "w").close()
+        except OSError: pass
+    log("preloading", model); a, b = socket.socketpair()  # stands for an app that waits for it
+    try: acquire(model, a); release(); kept = True
+    except (Refused, Gone) as e: log("could not preload:", e)
+    finally: a.close(); b.close()
+
 def idle_watch():
     global owned
     while True:
         time.sleep(min(30, IDLE / 2))
         with cv:
-            if owned and not active and not images and not line and time.monotonic() - last_use > IDLE:
+            if owned and not kept and not active and not images and not line and time.monotonic() - last_use > IDLE:
                 log("idle")
                 try: unload()
                 except Refused as e: log(e)
@@ -361,7 +393,7 @@ class H(BaseHTTPRequestHandler):
         if self.path.rstrip("/") in ("/v1/models", "/models"):
             up = get_ids(UPSTREAM[1])
             return self.send(200, {"object": "list", "data": [{"id": m, "object": "model", "owned_by": "strata", "status": {"value": "loaded" if m in up else "unloaded"}} for m in presets()]})
-        if self.path == "/state": return self.send(200, {"answers": active, "pictures": images, "waiting": len(line), "loaded": get_ids(UPSTREAM[1])})
+        if self.path == "/state": return self.send(200, {"answers": active, "pictures": images, "waiting": len(line), "loaded": get_ids(UPSTREAM[1]), "loading": loading, "goes": max(0, round(IDLE - (time.monotonic() - last_use))) if owned and not kept and not active and not images and not line else None})
         self.send(404, {"error": {"message": "Not found."}})
 
     def picture(self):
@@ -380,6 +412,11 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed(): return
         if self.path == "/picture": return self.picture()
+        if self.path == "/unload":
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            try: free_up()
+            except Refused as e: return self.send(e.code, {"error": {"message": str(e)}})
+            return self.send(200, {"ok": True})
         if self.path == "/load":  # only loads: for apps that start a model before they use it
             try: acquire(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))["model"], self.connection)
             except Gone: self.close_connection = True; return
@@ -411,7 +448,7 @@ class H(BaseHTTPRequestHandler):
             release()
 
 if __name__ == "__main__":
-    threading.Thread(target=idle_watch, daemon=True).start(); threading.Thread(target=keep_awake, daemon=True).start()
+    threading.Thread(target=idle_watch, daemon=True).start(); threading.Thread(target=keep_awake, daemon=True).start(); threading.Thread(target=preload, daemon=True).start()
     ThreadingHTTPServer.daemon_threads = True
     log(f"listening on 127.0.0.1:{PORT}, idle unload after {IDLE / 60:g} min")
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

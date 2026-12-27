@@ -248,7 +248,7 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
                 else -> Text(x.text, color = if (x.text == "Stopped" || x.text.startsWith("Summed up")) soft else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } } }
         items(m.asks, { it.id }) { Column(Modifier.animateItem().padding(bottom = 12.dp)) { AskCard(m, it) } }
         items(m.forms, { it.getString("id") }) { Column(Modifier.animateItem().padding(bottom = 12.dp)) { FormCard(m, it) } }
-        if (m.working && m.asks.isEmpty() && m.forms.isEmpty()) item(key = "now") { val x = m.bits.lastOrNull(); Now(if (x?.kind == "tool" && x.state == "run") x.title.trimEnd('…') else if (x?.kind == "text") "Writing" else "Thinking") }
+        if (m.working && m.asks.isEmpty() && m.forms.isEmpty()) item(key = "now") { val x = m.bits.lastOrNull(); if (x?.kind == "tool" && x.state == "run" && (x.title.startsWith("Compacting the chat") || x.title.startsWith("Summing up the earlier"))) Compacting() else Now(if (x?.kind == "tool" && x.state == "run") x.title.trimEnd('…') else if (x?.kind == "text") "Writing" else "Thinking") }
         if (m.canRetry && !m.working) item(key = "retry") { Button({ m.retry() }, enabled = !m.sending) { Icon(R.drawable.ic_refresh, null); Spacer(Modifier.width(8.dp)); Text(if (m.more) "Continue" else "Try again") } }
         if (m.trouble.isNotEmpty()) item(key = "trouble") { Text(m.trouble, color = MaterialTheme.colorScheme.error) }
         item(key = "end") { Spacer(Modifier.height(1.dp)) } }
