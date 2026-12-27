@@ -918,7 +918,10 @@ class Talk:
             if g.get("already"): note = " It was already in front, so nothing changed. Go on from here."
             elif g.get("front") is False: note = " But its window did not come to the front. If you do not see it on the picture, press super: that shows every open window, and you can click it."
             elif g.get("came") is False: note = " Its window was already in view. If it is not on this picture, it is on the other screen: use screen_look with screen: other."
-        if op in ("link", "app"): time.sleep(2.5); q, op = {}, "look"
+        if op in ("link", "app"):
+            if os.path.exists(CONF + "/screen-token"): HAND(op="ready")
+            else: time.sleep(2.5)
+            q, op = {}, "look"
         if op == "move_window": op = "bring"
         if op == "look" and n.startswith("open_") and not os.path.exists(CONF + "/screen-token"): return self.screen("screen_look", {}, r)
         plain = lambda: re.sub(r"^((?:Double-|Triple-|Right-)?)(click|typ|press|dragg)ed", lambda m: m[1] + {"typ": "type", "dragg": "drag"}.get(m[2].lower(), m[2].lower()), say, flags=re.I)

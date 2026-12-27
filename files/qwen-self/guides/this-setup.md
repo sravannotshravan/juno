@@ -185,6 +185,7 @@ Names, maker, size, place and which one is built in come live from Ubuntu (named
 ## Shortcuts instead of clicks
 ~ shortcut click search bar ctrl+l spotify tabs ctrl+tab
 When the model clicks something that has a sure shortcut, such as Spotify's search or a browser's address bar, next tab or back button, qwen-chat-link presses the shortcut instead (KEYS_FOR). screen_type has into: it clicks the field, empties it and types. Scrolling the page needs no search for a place; only a part that scrolls by itself, such as a list at the side, is looked for, and once per place.
+After a click, a key or opening a page, Juno goes on as soon as the screen has changed and stands still, and otherwise waits as long as before: up to 0.9 s after a click, 2.5 s after opening (answered and ready in qwen-chat-screen).
 
 ## How Juno finds what it clicks
 ~ aim aiming locate wrong click misses button icon accuracy close look frame picture detail tokens vision
