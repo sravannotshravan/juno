@@ -236,6 +236,13 @@ class Screen:
         finally: b.unmap(m)
         return im
     def small(self): return [v["sample"] and self.newest(v).convert("L").resize((96, 54), Image.BOX).crop((0, 3, 96, 54)).tobytes() for v in self.views]  # without the clock
+    def settle(self, least=.25, most=1.2):
+        """Waits until the screen stands still, such as after a scroll that glides."""
+        e = time.time() + most; time.sleep(least); old = self.small()
+        while time.time() < e:
+            time.sleep(.1); new = self.small()
+            if new == old: break
+            old = new
     def follow(self, old):
         """Goes to the screen that changed most since: that is where the window came up."""
         c = [sum(abs(a - b) > 8 for a, b in zip(x, y)) if x and y else 0 for x, y in zip(old, self.small())]; k = max(range(len(c)), key=lambda i: c[i])
@@ -245,7 +252,8 @@ class Screen:
         """A piece of the last picture around x, y, at full sharpness, and where it lies."""
         w, h = self.full.size; pw, ph = w * share, h * (tall or share); l, t = min(max(x / 1000 * w - pw / 2, 0), w - pw), min(max(y / 1000 * h - ph / 2, 0), h - ph)
         im = self.full.crop((round(l), round(t), round(l + pw), round(t + ph))); k = min(1.5, WIDE / im.width, WIDE / im.height); im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
-        o = io.BytesIO(); im.save(o, "JPEG", quality=85); return {"image": base64.b64encode(o.getvalue()).decode(), "box": [l / w * 1000, t / h * 1000, (l + pw) / w * 1000, (t + ph) / h * 1000]}
+        o = io.BytesIO(); im.save(o, "JPEG", quality=80 if share == 1 and tall in (None, 1) else 85)  # the whole screen: byte for byte the picture that the model has just seen, so that it needs no new reading
+        return {"image": base64.b64encode(o.getvalue()).decode(), "box": [l / w * 1000, t / h * 1000, (l + pw) / w * 1000, (t + ph) / h * 1000]}
     def do(self, method, sig, *a): self.call(RD, method, "(oa{sv}" + sig + ")", (self.session, {}, *a))
     def move(self, x, y, slide=False):
         v = self.views[self.on]; x, y = float(x), float(y)
@@ -311,6 +319,7 @@ class Screen:
         self.open()
         if op == "part": return self.part(q["x"], q["y"], q["share"], q.get("tall"))
         if op == "look": return self.shot(q.get("screen"))
+        if op == "scroll" and q.get("x") is None and (w := next((w for w in windows() if w["front"] and w.get("box") and self.views and w.get("at") == list(self.views[self.on]["at"])), None)): a, b, c, d = w["box"]; q = {**q, "x": min(max((a + c) / 2, 5), 995), "y": min(max((b + d) / 2, 60), 940)}  # not where the pointer was left, such as on a list at the side
         if op in ("click", "scroll") and q.get("x") is not None: self.move(q["x"], q["y"])
         if op == "click":
             b = {"left": 0x110, "right": 0x111, "middle": 0x112, "none": 0}[q.get("button") or "left"]; hold = KEYS.get(q.get("hold") or "")
@@ -325,7 +334,7 @@ class Screen:
             for i in range(1, 11): self.move(q["x"] + (q["x2"] - q["x"]) * i / 10, q["y"] + (q["y2"] - q["y"]) * i / 10, slide=True)
             self.do("NotifyPointerButton", "iu", 0x110, 0)
         elif op == "scroll":
-            d = q.get("direction", "down"); n = max(1, min(20, int(q.get("amount") or 5)))
+            d = q.get("direction", "down"); n = max(1, min(20, int(q.get("amount") or 6)))
             for _ in range(n): self.do("NotifyPointerAxisDiscrete", "ui", 1 if d in ("left", "right") else 0, 1 if d in ("down", "right") else -1); time.sleep(.02)
         elif op == "type":
             for part in re.findall(r"[\n\t\x20-\x7e]+|[^\n\t\x20-\x7e]+", q["text"]):
@@ -340,7 +349,9 @@ class Screen:
                 time.sleep(.6); d = q["keys"].strip().lower().rsplit("+", 1)[-1].strip(); i = 0 if d in ("left", "right") else 1; c = [sum(abs(a - b) > 8 for a, b in zip(x, y)) if x and y else 0 for x, y in zip(old, self.small())]; moved = [k for k in range(len(c)) if c[k] > 100]
                 if len(moved) > 1: self.on = (max if d in ("right", "down") else min)(moved, key=lambda k: self.views[k]["at"][i]); self.move(995, 500)
         elif op == "bring": self.bring(q["screen"])
-        time.sleep(q.get("wait", .9)); return {} if q.get("quick") else self.shot()  # quick: for calibrating, which doesn't need a picture after each click
+        if op == "scroll" and "wait" not in q: self.settle()
+        else: time.sleep(q.get("wait", .9))
+        return {} if q.get("quick") else self.shot()  # quick: for calibrating, which doesn't need a picture after each click
     def overview(self):
         """Presses super, so that the overview with all open windows and the search is there."""
         for _ in range(3):  # an open menu of the desktop would swallow it

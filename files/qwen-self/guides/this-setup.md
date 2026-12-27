@@ -173,7 +173,13 @@ Names, maker, size, place and which one is built in come live from Ubuntu (named
 
 ## Shortcuts instead of clicks
 ~ shortcut click search bar ctrl+l spotify tabs ctrl+tab
-When the model clicks something that has a sure shortcut, such as Spotify's search or a browser's address bar, next tab or back button, qwen-chat-link presses the shortcut instead (KEYS_FOR). screen_type has into: it clicks the field, empties it and types. The aim keeps the whole row in view (locate).
+When the model clicks something that has a sure shortcut, such as Spotify's search or a browser's address bar, next tab or back button, qwen-chat-link presses the shortcut instead (KEYS_FOR). screen_type has into: it clicks the field, empties it and types. Scrolling the page needs no search for a place; only a part that scrolls by itself, such as a list at the side, is looked for, and once per place.
+
+## How Juno finds what it clicks
+~ aim aiming locate wrong click misses button icon accuracy close look frame picture detail tokens vision
+qwen-chat-link (locate) asks the model twice, apart from the chat: once with the whole screen, once from close up. If both agree, it clicks. If not, a red frame is drawn around each place and the model says what is in it, with the name of its row, before it says yes or no. Words such as Subscribe, Follow and Save are read out once more, because Subscribed or Unsubscribe would do the opposite. If nothing fits, nothing is clicked.
+Three settings of Strata decide how good and how quick this is; all are in setup/02-strata-qwen.sh. Pictures are read on the graphics card (--vision gpu), with up to 1024 tokens: on the processor Strata shrinks them to 300, and small buttons blur. tail-role-token=13766 (Qwen's token "tool") saves Strata's place before the newest tool result: the screen picture in it is put away at the next step, and without this the whole chat is read again each time. Measured on 27 December 2026 in a chat of 8,000 to 10,000 tokens: 1.7 s instead of 4 to 5 s for each step. conversation-cache-min-tokens=1024 keeps small prompts, such as the looks for a click, from pushing chats out of memory. To check: vision and args in ~/.local/state/strata/launch/qwen.json.
+To measure: python3 sim/aimpages.py FOLDER draws made-up pages with known places, and python3 sim/aim.py FOLDER/a clicks on them with the real model.
 
 ## Memory between chats
 ~ remember memories AGENTS.md forget personal facts

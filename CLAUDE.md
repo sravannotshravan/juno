@@ -28,7 +28,7 @@ If hardware or Ubuntu version differ from the README, say so first. With less th
 - **Applying restarts services**, which cuts off an answer that is being given. Look at `curl -s 127.0.0.1:8090/state` first, and wait while `answers`, `pictures` or `waiting` is above 0.
 - **Memory.** Qwen takes about 14 GB of ordinary memory. Don't run an Android emulator or a big build next to it: unload the model first if it is idle, use `nice`, and do one heavy thing at a time.
 - **Screen control.** GNOME ends a pointer jump too early on scaled screens. `qwen-chat-screen` corrects it; test with `qwen-chat-calibrate --test`, which takes over the screen, so ask first.
-- **Aim.** When looking for a target from close up, keep the whole row in the picture. Cut narrower, all buttons of a list look the same.
+- **Aim.** The first look is the whole screen, the second a close-up that is never a flat strip: in those the model gets the height wrong. When they disagree, the picture for the check is as wide as the screen, so that the name of the row is on it. After a change run `sim/aimpages.py` and `sim/aim.py`: the number of wrong clicks must not go up.
 - **Two apps, one service.** The phone app (`files/phone-app`) and the laptop app (`files/juno`) use the same requests in `qwen-chat-link`. Change both, and keep names and wording the same.
 - **Asked twice.** Money and whatever can't be undone goes through `twice()`. New tools that delete, pay or send must use it. `files/tests/test_confirm.py` covers it.
 - **Practice before you ship.** After changes to screen control or the questions, run `sim/run.sh` (about 12 minutes, real model, hidden desktop). Add a task for every mistake that happened for real.

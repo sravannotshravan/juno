@@ -123,7 +123,7 @@ TOOLS = {
                F("screen_zoom", "Look closer at one part of the screen, to read small text.", {"target": S, "say": SAY}, ["target"]),
                F("screen_click", "Click something on the screen. target: a clear description of it, with its text and place.", {"target": S, "button": {"type": "string", "enum": ["left", "right", "middle", "none"], "description": "none only points at it, to see what appears"}, "hold": {"type": "string", "enum": ["ctrl", "shift"], "description": "key held while clicking, to select several things"}, "times": {"type": "integer", "description": "2 for a double click, to open files and folders"}, "say": SAY}, ["target"]),
                F("screen_drag", "Drag one thing to another place. Describe both.", {"from": S, "to": S, "say": SAY}, ["from", "to"]),
-               F("screen_scroll", "Scroll. target: what to scroll, if there is more than one thing.", {"direction": {"type": "string", "enum": ["up", "down", "left", "right"]}, "amount": N, "target": S, "say": SAY}, ["direction"]),
+               F("screen_scroll", "Scroll. Without target it scrolls the page in front. target: only for a part that scrolls by itself, such as the list on the left. amount: 6 is about one screenful, which is what you get without it, up to 20; to get to the very top or bottom, press home or end instead.", {"direction": {"type": "string", "enum": ["up", "down", "left", "right"]}, "amount": N, "target": S, "say": SAY}, ["direction"]),
                F("screen_type", "Type text. into: the field it goes into; it is clicked and emptied first. Always give into, unless a shortcut has just put the cursor in the right field. enter: press Enter after it.", {"text": S, "into": S, "enter": {"type": "boolean"}, "keep": {"type": "boolean", "description": "add to what is in the field instead of replacing it"}, "say": SAY}, ["text"]),
                F("screen_key", "Press a key or shortcut, like enter, escape, ctrl+l, alt+tab, super.", {"keys": S, "say": SAY}, ["keys"]),
                F("how_to", "Look up how to do something in an app or on this desktop (GNOME): where things are, which steps, which shortcuts. app: the app's name, or gnome.", {"app": S, "question": S}, ["question"]),
@@ -361,6 +361,7 @@ KEYS_FOR = [  # app, what the model wants to click, the shortcut that does the s
     (BROWSER, r"\b(?:address|url|location) ?bar\b|search or enter web address", "ctrl+l"),
     (BROWSER, r"\bnext tab\b|\btab to the right\b", "ctrl+tab"), (BROWSER, r"\bprevious tab\b|\btab to the left\b", "ctrl+shift+tab"),
     (BROWSER, r"\bnew tab\b.{0,12}(?:button|\+)|\+.{0,20}\bnew tab\b", "ctrl+t"), (BROWSER, r"\bback (?:arrow|button)\b|\barrow.{0,12}\bgo(?:es)? back\b", "alt+left"), (BROWSER, r"\b(?:reload|refresh) (?:button|icon)\b", "f5")]
+PART = re.compile(r"\b(?:left|right|top|bottom|side|sidebar|menu|panel|pane|column|box|field|pop-?up|dialog|drop-?down|picker|small|inner|carousel|comments?|chat|playlist|queue|table|map|editor|code|terminal|calendar)\b", re.I)  # words for a part of a window that scrolls by itself; the page is anything else
 def key_for(app, target):
     """The shortcut that does what a click on this would do, or None."""
     if re.search(r"let'?s find something|your library|songs or episodes|this page|on the page|in the page", target, re.I): return None  # another search box, or a button of a website
@@ -535,6 +536,7 @@ class Talk:
         if (bar or text is not None and re.fullmatch(r"\s*(?:https?://\S+|(?:[\w-]+\.)+[a-z]{2,}(?:/\S*)?)\s*", text, re.I)) and not re.search(BROWSER + r"|files|nautilus", a, re.I) and not self.meant(a): raise RuntimeError(f"That is for a browser, but the keyboard is in {a}." + help_)
         want = r.get("app")
         if want and not same_name(want, a): raise RuntimeError(f"The keyboard is in {a}, not in {want}." + help_)
+    def middle(self, w): return min(max((w["box"][0] + w["box"][2]) / 2, 5), 995), min(max((w["box"][1] + w["box"][3]) / 2, 60), 940)  # of a window: that scrolls what matters
     def right_spot(self, r, g, x, y, target):
         """The app whose window is at this place. Refuses a click that would land in another app than the one it is about."""
         l = [w for w in g.get("windows") or [] if w.get("box") and w.get("at") == g.get("at")]; w = next((w for w in l if w["box"][0] <= x <= w["box"][2] and w["box"][1] <= y <= w["box"][3]), None)
@@ -717,30 +719,31 @@ class Talk:
             if "gemma" in self.d["model"]:  # Gemma names the rows first
                 m = re.search(r"\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]", ask(g["image"], f'detect {what}. Answer only with JSON: [{{"box_2d": [y1, x1, y2, x2], "label": "..."}}]. If nothing like it is in the image, answer [].'))
                 if m: m = [0, m[2], m[1], m[4], m[3]]
-            else: m = re.search(r"\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]", ask(g["image"], f'Locate this in the image: {what}. Answer only with JSON: [{{"bbox_2d": [x1, y1, x2, y2], "label": "..."}}]. If nothing like it is in the image, answer [].' + (" Count x and y from 0 to 1000 across the whole image, whatever its size." if is_online(self.d["model"]) else "")))
+            else: m = re.search(r"\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]", ask(g["image"], f'Locate this in the image: {what}. Answer only with its box: [x1, y1, x2, y2]. If it is not in the image, answer [].' + (" Count x and y from 0 to 1000 across the whole image, whatever its size." if is_online(self.d["model"]) else "")))
             if not m: return None
             x, y = (int(m[1]) + int(m[3])) / 2, (int(m[2]) + int(m[4])) / 2; a, b, c, d = g["box"]
             return (a + x / 1000 * (c - a), b + y / 1000 * (d - b), abs(int(m[3]) - int(m[1])) / 1e6 * (c - a), abs(int(m[4]) - int(m[2])) / 1e6 * (d - b)) if x <= 1000 and y <= 1000 else None  # its middle, and its share of the screen
         if not what: raise RuntimeError("Describe the target.")
         r["doing"] = f"Looking for {what}…"; changed(); HAND.tell(f"Looking for {cut_words(what)}…")
-        wrong = 0; near = []
-        for x, y, share in ((500, 500, 1), (300, 300, .6), (700, 300, .6), (300, 700, .6), (700, 700, .6)):  # the whole screen, then parts of it
-            if wrong > 1: break  # twice something similar, but not this: it isn't there
-            a = box(HAND(op="part", x=x, y=y, share=share))
+        near = []; part = lambda x, y, w, h: HAND(op="part", x=x, y=y, share=w, tall=h)
+        def right(p):
+            """Whether this is what was asked for. It says what it sees first: asked for the verdict first, it says yes too easily. The picture is as wide as the screen, so that the name of a row is on it."""
+            if empty(part(p[0], p[1], max(p[2], .015), max(p[3], .02))): return False
+            g = part(500, p[1], 1, .6); t = ask(marked(g, *p), f"Somebody wants to click: {what}. A red frame marks what they would click now. First say what is in the frame: its text or icon, and the name of the row, card or group it belongs to. Then decide. YES: it is that thing, or a part of its picture, title or row; their words can be a little off in spelling, colour, size or place. NO: it is something else, belongs to a row or item with another name or number, does the opposite, or is empty space beside it. Answer in one line: what is in the frame, in at most 14 words | YES or NO", 60)
+            if "|" in t: near.append(qm.one_line(t.rsplit("|", 1)[0], 80))
+            return bool(re.match(r"\W*yes\b", t.rsplit("|", 1)[-1], re.I)) and fits(p)
+        def fits(p): return not (OPPOSITE.search(what) and opposite(what, ask(marked(part(*p[:2], .4, .4), *p), "Read out the text on the button or label in the red frame, letter for letter. Only that text.", 20)))
+        for x, y, w, h in ((500, 500, 1, 1), (300, 500, .6, 1), (700, 500, .6, 1))[:1 if rough == "scroll" else 3]:  # the whole screen, then its halves
+            a = box(part(x, y, w, h))
             if not a: continue
             if rough: return a
-            wrong += 1
-            strip = lambda y, t: HAND(op="part", x=x, y=y, share=share, tall=t * share)  # as wide as before: cut narrower, the name of a row is out of sight and all its buttons look the same
-            tiny = a[2] < 30 and re.search(r"\b(?:calendar|number \d|day \d|\d{1,2}(?:st|nd|rd|th)?)\b", what, re.I)  # a day in a calendar: only from close up can its neighbours be told apart
-            c = box(g := HAND(op="part", x=a[0], y=a[1], share=.34, tall=.34) if tiny else strip(a[1], .3))
-            if not c: continue
-            if not tiny and (abs(c[1] - a[1]) > 25 or abs(c[0] - a[0]) > 60):  # the two looks disagree: a third one decides
-                e = box(g := strip(c[1], .2))
-                if not e or min(abs(e[1] - c[1]), abs(e[1] - a[1])) > 18: continue
-                c = e
-            ring = marked(g, *c[:2]); t = ask(ring, f"A red ring marks one spot. Somebody wants to click: {what}. Their words can be a little off: another spelling, colour, size or place, a short form, or a word more or less. Is the thing in the ring what they mean? A picture, its title and its row belong together: any part of the right one counts, and so does a value that has changed since, such as another date in the same field. It is not if it is something with another name, number or purpose, or does the opposite. Answer in one line: YES or NO, then | and what is in the ring, in at most 10 words.", 40)
-            if re.match(r"\W*yes\b", t, re.I) and not (OPPOSITE.search(what) and opposite(what, ask(ring, "Read out the text on the button or label in the red ring, letter for letter. Only that text.", 20))): return c[:2]
-            if "|" in t: near.append(qm.one_line(t.split("|", 1)[1], 80))
+            w = min(1, max(.5, a[2] * 1.3)); c = box(part(a[0], a[1], w, min(1, max(.4, w * .6, a[3] * 1.5))))  # from close up, with the whole row in view: cut narrower, all its buttons look the same. Never a flat strip: in those the model gets the height wrong
+            if c and abs(c[0] - a[0]) <= max(a[2] * 500, 15) and abs(c[1] - a[1]) <= max(a[3] * 500, 18):  # both looks agree
+                if fits(c) if x == 500 else right(c): return c[:2]  # what the whole screen didn't show is often only something like it
+            else:
+                for p in (a, c):
+                    if p and right(p): return p[:2]
+            if x == 500: break  # something similar was there, but not this
         raise RuntimeError(f"Could not find {what} on the screen." + (f" The closest thing there is: {near[0]}. If that is what you mean, use exactly these words." if near else "") + " Look at the screen again, and describe something that is there, with one name and its place, without details you are not sure of. If it is not where you expect, it may be somewhere else in this app, or further down: how_to can tell.")
     def whole(self, b, name):
         """Keeps the picture exactly as ComfyUI made it."""
@@ -943,11 +946,15 @@ class Talk:
             g = HAND(op="look"); front = [w for w in g.get("windows") or [] if w["front"]]
             if op == "click" and a.get("button", "left") == "left" and not a.get("hold") and a.get("times", 1) == 1 and len(front) == 1 and not g.get("overview") and not g.get("menu") and (k := key_for(front[0]["app"], aim("target"))):
                 res, _, x = self.screen("screen_key", {"keys": k, "say": tip}, r); return res.replace("Pressed " + k, f"Pressed {k} instead of clicking {aim('target')}: this shortcut does the same and is quicker and surer. Use it next time", 1), f"Pressed {k} instead of clicking", x
-            try: x, y, *big = self.locate(r, aim("from" if op == "drag" else "target"), op in ("zoom", "scroll"))
-            except RuntimeError:
-                w = next((w for w in g.get("windows") or [] if w["front"] and w.get("box") and w.get("at") == g.get("at")), None)
-                if op != "scroll": raise
-                x, y, big = (min(max((w["box"][0] + w["box"][2]) / 2, 5), 995), min(max((w["box"][1] + w["box"][3]) / 2, 60), 940), []) if w else (500, 520, [])  # the middle of the window scrolls what matters
+            w = next((w for w in front if w.get("box") and w.get("at") == g.get("at")), None); spot = op == "scroll" and (g.get("screen"), w and (w["app"], w["title"], w["box"]), aim("target").lower())
+            if op == "scroll" and r.get("scrolled", (0,))[0] == spot: x, y = r["scrolled"][1]  # again in the same place: no need to look for it again
+            elif op == "scroll" and w and not PART.search(aim("target")): x, y = self.middle(w)
+            else:
+                try: x, y, *big = self.locate(r, aim("from" if op == "drag" else "target"), "scroll" if op == "scroll" else op == "zoom")
+                except RuntimeError:
+                    if op != "scroll": raise
+                    x, y = self.middle(w) if w else (500, 520)
+            if op == "scroll": r["scrolled"] = (spot, (x, y))
             if sure:  # only once it is known to be there: nobody wants to be asked about a button that doesn't exist
                 self.right_spot(r, g, x, y, goal); final(g); HAND(op="look"); x, y = self.locate(r, aim("from" if op == "drag" else "target"))[:2]  # the screen may have changed meanwhile
             if op == "click": r["search"] = bool(re.search(r"\b(search|address|url|find|filter)\b", goal, re.I))
@@ -1611,15 +1618,20 @@ def readable(p, most=2_000_000):
             return "\n".join(out)[:most]
         return "\n\n".join(plain(re.sub(r"</(?:w:p|a:p|text:p|text:h|w:tr|table:table-row)>", "\n", re.sub(r"<(?:w:tab|w:br|text:tab|text:line-break)[^>]*/>|</(?:w:tc|table:table-cell)>", "\t", x))) for x in part.values())[:most]
     return text_of(p)
-OPPOSITE = re.compile(r"\b(?:un|dis)?(subscribe|follow|like|mute|lock|pin|install|check|select|link|block|save|hide|archive)\b", re.I)
+OPPOSITE = re.compile(r"\b(un|dis)?(subscrib|follow|lik|mut|lock|pinn?|install|check|select|link|block|sav|hid|archiv)(e|es)?(d|ed|den|ing)?\b", re.I)
 def opposite(want, seen):
-    """Whether the thing on the screen would undo what is wanted: Subscribe for Unsubscribe, Mute for Unmute."""
-    f = lambda t: {(m[1], m[0] != m[1]) for m in OPPOSITE.finditer(t.lower())}; a, b = f(want), f(seen); return any((w, not no) in b and (w, no) not in b for w, no in a)
-def marked(g, x, y):
-    """The picture with a ring around a spot, for a question about exactly that."""
+    """Whether the thing on the screen would undo what is wanted: Unsubscribe for Subscribe, Mute for Unmute, or Following, which stops it, for Follow."""
+    f = lambda t: {(m[2].replace("pinn", "pin"), "un" if m[1] else "done" if m[4] else "do") for m in OPPOSITE.finditer(t.lower())}; a, b = f(want), f(seen)
+    return any((w, k) not in b and any(v == w and "do" in (k, l) for v, l in b) for w, k in a)
+def marked(g, x, y, w=0, h=0):
+    """The picture with a frame around something, for a question about exactly that. w and h: its share of the screen, as locate has it."""
     from PIL import Image, ImageDraw
-    im = Image.open(io.BytesIO(base64.b64decode(g["image"]))).convert("RGB"); a, b, c, d = g["box"]; u, v = (x - a) / (c - a) * im.width, (y - b) / (d - b) * im.height; q = max(16, min(im.size) * .07); w = ImageDraw.Draw(im)
-    w.ellipse((u - q, v - q, u + q, v + q), outline="white", width=6); w.ellipse((u - q + 1, v - q + 1, u + q - 1, v + q - 1), outline="red", width=4); o = io.BytesIO(); im.save(o, "JPEG", quality=88); return base64.b64encode(o.getvalue()).decode()
+    im = Image.open(io.BytesIO(base64.b64decode(g["image"]))).convert("RGB"); a, b, c, d = g["box"]; k, l = im.width / (c - a), im.height / (d - b); u, v, p, q = (x - a) * k, (y - b) * l, max(12, w * k * 500 + 7), max(12, h * l * 500 + 7); f = [u - p, v - q, u + p, v + q]; f = [max(f[0], 1), max(f[1], 1), min(f[2], im.width - 2), min(f[3], im.height - 2)]; r = ImageDraw.Draw(im)
+    r.rectangle([f[0] - 1, f[1] - 1, f[2] + 1, f[3] + 1], outline="white", width=5); r.rectangle(f, outline="red", width=3); o = io.BytesIO(); im.save(o, "JPEG", quality=88); return base64.b64encode(o.getvalue()).decode()
+def empty(g):
+    """Whether nothing at all is drawn on this piece of the screen: the model sometimes sees the button next to it there."""
+    from PIL import Image
+    a, b = Image.open(io.BytesIO(base64.b64decode(g["image"]))).convert("L").getextrema(); return b - a < 24
 def png_jpg(p):
     """A picture file as the apps and the model get it."""
     from PIL import Image, ImageOps

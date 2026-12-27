@@ -1,6 +1,6 @@
 """Replays Juno's aim on pictures of real screens, with the real model, and says where it lands.
   python3 aim.py FOLDER --collect    copies the failed aims of the last 3 chats there. They show your screen: keep them out of the repository
-  python3 aim.py FOLDER [numbers]    replays them; cases.json holds {"file", "target", "at": [x, y] of 1000, or null when it isn't there}
+  python3 aim.py FOLDER [numbers]    replays them; cases.json holds {"file", "target", "at": [x, y] of 1000, or null when it isn't there}, or "boxes": [[left, top, right, bottom], ...] as aimpages.py makes them
 """
 import base64, glob, importlib.machinery, importlib.util, io, json, os, re, shutil, sys, time
 D = os.path.abspath(sys.argv[1]); os.makedirs(D, mode=0o700, exist_ok=True)
@@ -24,13 +24,14 @@ class Hand:
         return {"image": base64.b64encode(o.getvalue()).decode(), "box": [l / w * 1000, t / h * 1000, (l + pw) / w * 1000, (t + ph) / h * 1000]}
     def tell(s, *a): pass
 C.HAND = Hand(); log = []; real = C.brain
-def brain(ms, *a, **k): x = real(ms, *a, **k); "ring" in ms[-1]["content"][1]["text"] and log.append((x.get("content") or "")[:100].replace("\n", " ")); return x
-C.brain = brain; T = C.Talk({"id": "0" * 16, "title": "", "model": C.local_models()[0]["id"], "room": 30000, "ms": []}); good = n = 0; t0 = time.time(); only = [int(x) for x in sys.argv[2:]]
+asks = [0]
+def brain(ms, *a, **k): asks[0] += 1; x = real(ms, *a, **k); "red frame" in ms[-1]["content"][1]["text"] and log.append((x.get("content") or "")[:100].replace("\n", " ")); return x
+C.brain = brain; T = C.Talk({"id": "0" * 16, "title": "", "model": C.local_models()[0]["id"], "room": 30000, "ms": []}); good = n = bad = looks = 0; t0 = time.time(); only = [int(x) for x in sys.argv[2:]]
 for i, c in enumerate(json.load(open(D + "/cases.json"))):
     if only and i not in only: continue
-    C.HAND.im = Image.open(f"{D}/{c['file']}").convert("RGB"); log.clear(); s = time.time(); near = c.get("near") or [45, 45]
+    C.HAND.im = Image.open(f"{D}/{c['file']}").convert("RGB"); log.clear(); s = time.time(); near = c.get("near") or [45, 45]; asks[0] = 0; c.setdefault("at", (b := c["boxes"]) and [round((b[0][0] + b[0][2]) / 2), round((b[0][1] + b[0][3]) / 2)])
     try: p = T.locate({"stop": False, "doing": "", "steer": []}, c["target"])
     except RuntimeError: p = None
-    ok = None if c["at"] == "?" else p is None if c["at"] is None else p is not None and abs(p[0] - c["at"][0]) <= near[0] and abs(p[1] - c["at"][1]) <= near[1]; n += ok is not None; good += ok is True
-    print({True: "ok   ", False: "WRONG", None: "     "}[ok], i, "none" if p is None else "%d,%d" % p[:2], "should be", c["at"], f"{time.time() - s:.1f} s", c["target"][:62], "|", " ; ".join(log), flush=True)
-print(f"{good} of {n} right, {time.time() - t0:.0f} s")
+    ok = None if c["at"] == "?" else p is None if c["at"] is None else p is not None and any(b[0] - 1 <= p[0] <= b[2] + 1 and b[1] - 1 <= p[1] <= b[3] + 1 for b in c["boxes"]) if c.get("boxes") else p is not None and abs(p[0] - c["at"][0]) <= near[0] and abs(p[1] - c["at"][1]) <= near[1]; n += ok is not None; good += ok is True; bad += ok is False and p is not None; looks += asks[0]
+    print({True: "ok   ", False: "MISS " if p is None else "WRONG", None: "     "}[ok], i, "none" if p is None else "%d,%d" % p[:2], "should be", c["at"], f"{time.time() - s:.1f} s", asks[0], "looks", c["target"][:62], "|", " ; ".join(log), flush=True)
+if n: print(f"{good} of {n} right, {bad} wrong clicks, {n - good - bad} not found, {time.time() - t0:.0f} s, {looks} looks")

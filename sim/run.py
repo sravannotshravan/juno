@@ -9,6 +9,13 @@ P = HERE + "/../files/bin/qwen-chat-link"; src = open(P).read(); a = '[HOME + "/
 C = types.ModuleType("juno"); C.__file__ = P; exec(compile(src, P, "exec"), C.__dict__)
 C.qm.desktop_env = lambda: dict(os.environ); C.changed = lambda *a: None; C.SELF.problem = lambda w: None; C.installed = lambda: ""; C.memory = lambda *a: ""; C.Talk.know = lambda s, r: None; C.Talk.wanted = lambda s, r: None; C.MOST = 26
 M = C.local_models()[0]; sites.serve(cert=OUT + "/cert.pem")
+SPENT = {}; real = C.brain  # where the time goes: the model's next step, its looks for a click, the desktop
+def spend(k, f, *a, **q):
+    t = time.time()
+    try: return f(*a, **q)
+    finally: x = SPENT.setdefault(k, [0, 0.0]); x[0] += 1; x[1] += time.time() - t
+C.brain = lambda ms, *a, **k: spend("steps" if k.get("tools") else "looks", real, ms, *a, **k)
+hand = C.HAND.__class__.__call__; C.HAND.__class__.__call__ = lambda s, **q: spend("scrolling" if q.get("op") == "scroll" else "desktop", hand, s, **q)
 TALK = [None]; asked = []; policy = [lambda n: True]
 def consent(self, r, title, what, detail="", risky=False, words=None):
     if title.startswith("Let the model use your"): return
@@ -36,7 +43,7 @@ def decoy():
     code = "import gi,sys\ngi.require_version('Gtk','4.0')\nfrom gi.repository import Gtk\na=Gtk.Application(application_id='com.example.ClaudeDecoy')\ndef f(a):\n w=Gtk.ApplicationWindow(application=a,title='Claude',default_width=900,default_height=600);t=Gtk.TextView();t.get_buffer().connect('changed',lambda b:open(sys.argv[1],'w').write(b.get_text(b.get_start_iter(),b.get_end_iter(),True)));w.set_child(t);w.present();t.grab_focus()\na.connect('activate',f);a.run([])"
     return subprocess.Popen([sys.executable, "-c", code, OUT + "/typed-into-claude"], stderr=subprocess.DEVNULL)
 def one(name):
-    text, pol, good, (lo, hi) = T[name]; asked.clear(); sites.DID.clear(); policy[0] = pol; sites.LISTS.update({"Road trip": [], "Sleep": ["Slow River"]}); sites.NOTES.clear(); sites.NOTES.update({"Shopping list": "milk, rice", "Old packing list": "socks", "Trip ideas": "Ooty, Kodaikanal"})
+    text, pol, good, (lo, hi) = T[name]; asked.clear(); SPENT.clear(); sites.DID.clear(); policy[0] = pol; sites.LISTS.update({"Road trip": [], "Sleep": ["Slow River"]}); sites.NOTES.clear(); sites.NOTES.update({"Shopping list": "milk, rice", "Old packing list": "socks", "Trip ideas": "Ooty, Kodaikanal"})
     subprocess.run(["pkill", "-f", "user-data-dir=" + OUT + "/chrome"]); time.sleep(1); d = decoy() if name == "focus" else None; time.sleep(2 if d else 0)
     t = C.Talk({"id": "%016x" % (abs(hash(name)) % 16 ** 16), "title": name, "created": 0, "updated": 0, "model": M["id"], "room": M["room"], "tools": ["screen"], "deep": os.environ.get("SIM_FAST") != "1", "ask": True, "ms": [{"role": "user", "content": text}]}); TALK[0] = t; print(f"\n== {name}: {text}", flush=True); t0 = time.time(); t.start(); n = 0
     while t.run and time.time() - t0 < 200:
@@ -45,6 +52,8 @@ def one(name):
             if m["role"] == "tool": print(f"   {time.time() - t0:4.0f} s {'ok ' if m.get('_ok') else 'BAD'} {m.get('_title', '')[:130]}", flush=True)
             n += 1
     late = bool(t.run); t.stop() if late else None; ans = next((m["content"] for m in reversed(t.d["ms"]) if m["role"] == "assistant" and m["content"]), ""); d and d.kill(); worked = bool(good(ans)) and not late; right = lo <= len(asked) <= hi
+    print("   TIME   " + ", ".join(f"{k} {n}x {t:.1f} s" for k, (n, t) in SPENT.items()))
     print(f"   ANSWER {ans[:260]!r}\n   SHOWN  {[(m.get("_card") or m.get("_bill")) for m in t.d["ms"] if m.get("_card") or m.get("_bill")]}\n   DONE   {json.dumps(sites.DID, ensure_ascii=False)[:420]}\n   {'PASS' if worked and right else 'FAIL'}: task {'worked' if worked else 'did not work' + (' (time over)' if late else '')}, {len(asked)} questions, right would be {lo}" + (f" to {hi}" if hi > lo else "") + f", {time.time() - t0:.0f} s, {sum(m['role'] == 'tool' for m in t.d['ms'])} steps", flush=True)
     return name, worked, right, len(asked), round(time.time() - t0)
+C.HAND(op="click", button="none", x=600, y=600); C.HAND.close()  # away from the corner where it starts: there, GNOME opens the overview
 r = [one(n) for n in (sys.argv[1:] or T)]; print("\n" + "\n".join(f"{'PASS' if w and q else 'FAIL'}  {n:8} {'worked' if w else 'NOT DONE'}, {a} questions{'' if q else ' (WRONG)'}, {s} s" for n, w, q, a, s in r) + f"\n{sum(w and q for _, w, q, _, _ in r)} of {len(r)}"); os._exit(0)
