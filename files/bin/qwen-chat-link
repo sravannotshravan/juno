@@ -978,7 +978,7 @@ class Talk:
         if round_ > 6: raise RuntimeError("You are going round in circles. Stop here: tell the user what you found out and what is not working.")
         circle = f" You already did exactly this {round_} times for this request. It is not getting you further: answer with what you can see, look it up with how_to, or do something different." if round_ > 1 else ""
         if op == "zoom": return say + "." + circle, say, {"_shot": self.keep(HAND(op="part", x=x, y=y, share=min(1, max(.4 if big[1] < .4 else .25, big[0] * 1.2)), tall=min(1, max(.4, big[1] * 1.4)))["image"])}  # all of it, also when it is long
-        if op in ("click", "drag") or op == "scroll" and "target" in a: HAND.tell(tip or busy, "click" if op == "click" else "")
+        if op in ("click", "drag") or op == "scroll" and "target" in a: HAND.tell(tip or busy)
         if r.get("brisk") and op in ("click", "type", "key"): q["wait"] = r["brisk"]
         g = HAND(**{**q, "op": op}); i = self.keep(g["image"]); r["front"] = next(((w["app"], w["title"]) for w in g.get("windows") or [] if w["front"]), None)
         same = 0  # how often the very same step was just taken

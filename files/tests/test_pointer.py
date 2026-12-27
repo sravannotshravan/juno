@@ -27,3 +27,10 @@ for pw, ph in ((1280, 800), (1366, 768), (1920, 1080), (1920, 1200), (2560, 1440
 s, p, w, h = at(2560, 1600, 5 / 3, True); k = s.name(s.views[0])
 s.tune = {k: {"reach": [.6, .6], "line": [1.01, 5, .99, -3]}}; s.move(500, 500); assert abs(p[0] / w * 1000 - (500 - 5) / 1.01) < .01
 for bad in ({"reach": [0, 9]}, {"reach": ["x", 1], "line": [1, 0, 1, 0]}, 5): s.tune = {k: bad}; s.move(500, 500); assert abs(p[0] - w / 2) < .01  # a broken file changes nothing
+# the click that is played at the pointer is not the page answering, but everything else still counts
+s, p, w, h = at(2560, 1600, 5 / 3, False); s.at = (w / 2, h / 2); old = [bytes([9]) * 96 * 51]
+def dot(x, y): b = bytearray(old[0]); b[(int(y / h * 54) - 3) * 96 + int(x / w * 96)] = 200; return [bytes(b)]
+for dx, dy in ((0, 0), (65, 0), (-65, 0), (0, 65), (0, -65)): assert s.around(dot(w / 2 + dx, h / 2 + dy)) == s.around(old), (dx, dy)
+assert s.around(dot(w / 2 + 120, h / 2)) != s.around(old) and s.around(dot(w / 2, h / 2 - 120)) != s.around(old)
+for c in ((0, 0), (w - 1, h - 1)): s.at = c; assert len(s.around(old)[0]) == 96 * 51  # at the edges too
+assert s.around([None]) == [None]

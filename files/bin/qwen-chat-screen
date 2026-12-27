@@ -133,6 +133,9 @@ class Screen:
         """Tells the desktop's part, which draws the name and a few words at the pointer. Without it everything works the same, only unseen."""
         try: self.bus.call_sync("org.gnome.Shell", "/local/qwen/Cursor", "local.qwen.Cursor", method, GLib.Variant(sig, a), None, 0, 400, None)
         except GLib.Error: pass
+    def played(self, times=1):
+        """Has the desktop play the click at the pointer. Not waited for: a click never gets slower by it."""
+        self.bus.call("org.gnome.Shell", "/local/qwen/Cursor", "local.qwen.Cursor", "Click", GLib.Variant("(u)", (times,)), None, 0, 400, None, None)
     def blind(self, on):
         """The model must not see its own words at the pointer: they would hide what is under them."""
         if self.dark != on: self.dark = on; self.tag("Blind", "(b)", on)
@@ -243,11 +246,21 @@ class Screen:
             time.sleep(.1); new = self.small()
             if new == old: break
             old = new
-    def answered(self, was, most=.9, still=.3):
+    def around(self, l):
+        """The small pictures without the spot around the pointer, where the click is being played: that is not the page answering."""
+        (w, h), (x, y) = self.shown(self.views[self.on]), self.at or (0, 0); a, b, c, d = (int((x - 70) / w * 96), int((y - 70) / h * 54) - 3, int((x + 70) / w * 96) + 1, int((y + 70) / h * 54) - 2)
+        out = list(l)
+        if s := out[self.on]:
+            s = bytearray(s); a, c = max(a, 0), min(c, 96)
+            for k in range(max(b, 0), min(d, 51)): s[k * 96 + a:k * 96 + c] = bytes(c - a)
+            out[self.on] = bytes(s)
+        return out
+    def answered(self, was, most=.9, still=.3, click=False):
         """Waits for what a click or key brings up: until much of the screen has changed and then stands still. When little changes, as long as before: something may still be loading."""
-        t = time.time(); old = self.small(); since = t
+        see = (lambda: self.around(self.small())) if click else self.small; was = self.around(was) if click else was
+        t = time.time(); old = see(); since = t
         while time.time() - t < most:
-            time.sleep(.06); new = self.small()
+            time.sleep(.06); new = see()
             if new != old: old, since = new, time.time()
             elif time.time() - since >= still and any(a and b and sum(abs(i - j) > 8 for i, j in zip(a, b)) > 250 for a, b in zip(was, new)): return
     def ready(self, least=.9, most=2.5, still=.5):
@@ -344,15 +357,17 @@ class Screen:
         if op == "click":
             b = {"left": 0x110, "right": 0x111, "middle": 0x112, "none": 0}[q.get("button") or "left"]; hold = KEYS.get(q.get("hold") or "")
             if hold: self.key(hold, 1); time.sleep(.05)
+            n = max(1, min(3, int(q.get("times") or 1))) if b else 0
+            if n: self.played(n)
             try:
-                for _ in range(max(1, min(3, int(q.get("times") or 1))) if b else 0): self.do("NotifyPointerButton", "iu", b, 1); time.sleep(.03); self.do("NotifyPointerButton", "iu", b, 0); time.sleep(.06)
+                for _ in range(n): self.do("NotifyPointerButton", "iu", b, 1); time.sleep(.03); self.do("NotifyPointerButton", "iu", b, 0); time.sleep(.06)
             finally:
                 if hold: self.key(hold, 0)
             if not b: time.sleep(.8)  # only pointing: give what opens under the pointer time
         elif op == "drag":
-            self.move(q["x"], q["y"]); self.do("NotifyPointerButton", "iu", 0x110, 1); time.sleep(.1)
+            self.move(q["x"], q["y"]); self.played(); self.do("NotifyPointerButton", "iu", 0x110, 1); time.sleep(.1)
             for i in range(1, 11): self.move(q["x"] + (q["x2"] - q["x"]) * i / 10, q["y"] + (q["y2"] - q["y"]) * i / 10, slide=True)
-            self.do("NotifyPointerButton", "iu", 0x110, 0)
+            self.do("NotifyPointerButton", "iu", 0x110, 0); self.played()
         elif op == "scroll":
             d = q.get("direction", "down"); n = max(1, min(20, int(q.get("amount") or 6)))
             for _ in range(n): self.do("NotifyPointerAxisDiscrete", "ui", 1 if d in ("left", "right") else 0, 1 if d in ("down", "right") else -1); time.sleep(.02)
@@ -370,7 +385,7 @@ class Screen:
                 if len(moved) > 1: self.on = (max if d in ("right", "down") else min)(moved, key=lambda k: self.views[k]["at"][i]); self.move(995, 500)
         elif op == "bring": self.bring(q["screen"])
         if op == "scroll" and "wait" not in q: self.settle()
-        elif op in ("click", "key", "type") and "wait" not in q and q.get("button") != "none": self.answered(was)
+        elif op in ("click", "key", "type") and "wait" not in q and q.get("button") != "none": self.answered(was, click=op == "click")
         else: time.sleep(q.get("wait", .9))
         return {} if q.get("quick") else self.shot()  # quick: for calibrating, which doesn't need a picture after each click
     def overview(self):

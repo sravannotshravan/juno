@@ -131,8 +131,8 @@ Juno (called Chitti before 3.0) is an app on the phone and on the laptop: open J
 Chat is for questions, mail, files, pictures and using the laptop. Code is OpenCode on a project's files. The switch is at the top left on the laptop, and above the message box and in the menu on the phone. Own messages can be edited and sent again (hold them on the phone), an answer can be made again when it used no tools, and chats can be renamed.
 
 ## Juno's name at the pointer
-~ name tag cursor pointer glow blue comment commentary label extension gnome
-While Juno uses the screen, the pointer glows blue and carries the name Juno and a few words about the step. They are never part of the chat, and are hidden while a picture of the screen is taken, so the model doesn't see them. It is a GNOME extension, juno@local.qwen, for GNOME 50; after installing it GNOME loads it at the next login. Typed text is never shown there. Turn it off with: gnome-extensions disable juno@local.qwen
+~ name tag cursor pointer glow blue click animation ring edge comment commentary label extension gnome
+While Juno uses the screen, the pointer glows blue and carries the name Juno and a few words about the step. Each click is played at the pointer: a flash, two rings and a few sparks, twice for a double click. Near an edge of the screen the name and the words move to the side that has room. They are never part of the chat, and are hidden while a picture of the screen is taken, so the model doesn't see them. It is a GNOME extension, juno@local.qwen, for GNOME 50; after installing it GNOME loads it at the next login. Typed text is never shown there. Turn it off with: gnome-extensions disable juno@local.qwen
 
 ## Cards in the chat, and the total at a checkout
 ~ card cards options pick choose plan checklist chart costs total checkout bill ui element show_card dynamic

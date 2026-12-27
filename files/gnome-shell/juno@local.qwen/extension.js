@@ -1,6 +1,7 @@
 // Juno's name and a blue glow at the pointer, with a few words about the current step.
 // qwen-chat-screen talks to it over the session bus. It draws, says which windows are open, and brings one to the front. It can't click or type.
-//   Say(text, kind)  kind: "" a step, "click" also shows a ring, "idle" only if nothing else comes for a while, "end" the last words
+//   Say(text, kind)  kind: "" a step, "idle" only if nothing else comes for a while, "end" the last words
+//   Click(times)     plays the click at the pointer, once for each press. Only while the name is there
 //   Blind(on)        hides it all while a picture of the screen is taken, and answers once it is off the screen
 //   Windows()        the open windows, the topmost last: app, title, place, screen, and which one has the keyboard
 //   Front(id)        brings one of them to the front
@@ -17,11 +18,13 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const API = `<node><interface name="local.qwen.Cursor">
   <method name="Say"><arg type="s" direction="in" name="text"/><arg type="s" direction="in" name="kind"/></method>
+  <method name="Click"><arg type="u" direction="in" name="times"/></method>
   <method name="Windows"><arg type="s" direction="out" name="list"/></method>
   <method name="Front"><arg type="u" direction="in" name="id"/><arg type="b" direction="out" name="done"/></method>
   <method name="Blind"><arg type="b" direction="in" name="on"/></method>
 </interface></node>`;
-const GLOW = 120, RING = 64;
+const GLOW = 120, RING = 100, DOT = 26, SPARKS = 8;   // nothing of the click goes further than 70 from the pointer: qwen-chat-screen leaves out that spot when it waits for the page
+const NAME = 'color: #ffffff; font-weight: 700; font-size: 13px; padding: 4px 11px 5px 9px; background-color: #2f7bff; box-shadow: 0 0 16px 3px rgba(58,134,255,0.75);';
 
 export default class JunoCursor extends Extension {
     enable() {
@@ -50,10 +53,23 @@ export default class JunoCursor extends Extension {
         } else {
             this._show();
             this._words(words);
-            if (kind === 'click')
-                this._ring();
         }
         call.return_value(null);
+    }
+
+    Click(times) {
+        if (!this._root || this._leaving)
+            return;
+        const n = Math.max(1, Math.min(3, times));
+        this._press();
+        let left = n - 1;
+        const again = () => {
+            this._press();
+            if (--left > 0)
+                this._after('press', 110, again);
+        };
+        if (left > 0)
+            this._after('press', 110, again);
     }
 
     Windows() {
@@ -128,7 +144,7 @@ export default class JunoCursor extends Extension {
         this._tag = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, reactive: false, style: 'spacing: 6px;'});
         this._name = new St.Label({
             text: '✦ Juno', x_align: Clutter.ActorAlign.START,
-            style: 'color: #ffffff; font-weight: 700; font-size: 13px; padding: 4px 11px 5px 9px; border-radius: 4px 14px 14px 14px; background-color: #2f7bff; box-shadow: 0 0 16px 3px rgba(58,134,255,0.75);',
+            style: NAME,
         });
         this._note = new St.Label({
             x_align: Clutter.ActorAlign.START, visible: false,
@@ -142,6 +158,7 @@ export default class JunoCursor extends Extension {
         this._root.add_child(this._tag);
         this._blind = false;
         this._leaving = false;
+        this._side = null;
         Main.uiGroup.add_child(this._root);
         this._tracker = global.backend.get_cursor_tracker();
         this._moved = this._tracker.connect('position-invalidated', () => this._follow(true));
@@ -155,12 +172,13 @@ export default class JunoCursor extends Extension {
         const [x, y] = global.get_pointer();
         this._glow.set_position(x - GLOW / 2, y - GLOW / 2);
         const m = Main.layoutManager.monitors.find(k => x >= k.x && x < k.x + k.width && y >= k.y && y < k.y + k.height) ?? Main.layoutManager.primaryMonitor;
+        // Below and to the right, or on whichever side of the pointer has room on this screen. The name always stays next to the pointer.
         const [, w] = this._tag.get_preferred_width(-1), [, h] = this._tag.get_preferred_height(-1);
-        let tx = x + 20, ty = y + 22;   // below and to the right, on the other side near an edge of this screen
-        if (tx + w > m.x + m.width - 6)
-            tx = Math.max(m.x + 6, x - w - 14);
-        if (ty + h > m.y + m.height - 6)
-            ty = Math.max(m.y + 6, y - h - 14);
+        const room = {right: m.x + m.width - 6 - (x + 20), left: x - 14 - (m.x + 6), below: m.y + m.height - 6 - (y + 22), above: y - 14 - (m.y + 6)};
+        const left = w > room.right && room.left > room.right, above = h > room.below && room.above > room.below;
+        this._turn(left, above);
+        const tx = Math.max(m.x + 6, Math.min(left ? x - w - 14 : x + 20, m.x + m.width - 6 - w));
+        const ty = Math.max(m.y + 6, Math.min(above ? y - h - 14 : y + 22, m.y + m.height - 6 - h));
         const far = Math.abs(this._tag.x - tx) + Math.abs(this._tag.y - ty);
         this._tag.remove_transition('x');
         this._tag.remove_transition('y');
@@ -170,6 +188,18 @@ export default class JunoCursor extends Extension {
             this._tag.set_position(tx, ty);
     }
 
+    // Which way the tag hangs: the name on the pointer's side, its sharp corner towards the pointer.
+    _turn(left, above) {
+        const side = `${left} ${above}`;
+        if (this._side === side)
+            return;
+        this._side = side;
+        this._name.x_align = this._note.x_align = left ? Clutter.ActorAlign.END : Clutter.ActorAlign.START;
+        this._tag.set_child_at_index(this._name, above ? 1 : 0);
+        const c = [[false, false], [true, false], [true, true], [false, true]].map(([l, a]) => l === left && a === above ? '4px' : '14px').join(' ');
+        this._name.style = `${NAME} border-radius: ${c};`;
+    }
+
     _words(text) {
         if (!this._root)
             return;
@@ -177,6 +207,7 @@ export default class JunoCursor extends Extension {
         const n = this._note;
         if (!text) {
             n.hide();
+            this._follow(true);
             return;
         }
         if (n.text !== text || !n.visible) {
@@ -190,15 +221,30 @@ export default class JunoCursor extends Extension {
         }
     }
 
-    _ring() {
-        const [x, y] = global.get_pointer();
-        const r = new St.Widget({
-            reactive: false, width: RING, height: RING, x: x - RING / 2, y: y - RING / 2, scale_x: .2, scale_y: .2,
-            style: `border-radius: ${RING / 2}px; border: 3px solid rgba(94,160,255,0.95);`,
-        });
-        r.set_pivot_point(.5, .5);
-        this._root.insert_child_below(r, this._tag);
-        r.ease({scale_x: 1.25, scale_y: 1.25, opacity: 0, duration: 420, mode: Clutter.AnimationMode.EASE_OUT_QUAD, onStopped: () => r.destroy()});
+    // One press: the glow squeezes and springs back, a dot flashes, two rings and a few sparks fly out.
+    _press() {
+        if (!this._root)
+            return;
+        const [x, y] = global.get_pointer(), out = Clutter.AnimationMode.EASE_OUT_CUBIC;
+        const add = (w, h, style, from, to) => {
+            const a = new St.Widget({reactive: false, width: w, height: h, x: x - w / 2, y: y - h / 2, style, ...from});
+            a.set_pivot_point(.5, .5);
+            this._root.insert_child_below(a, this._tag);
+            a.ease({mode: out, ...to, onStopped: () => a.destroy()});
+        };
+        const ring = (line, color) => `border-radius: ${RING / 2}px; border: ${line}px solid ${color};`;
+        add(RING, RING, ring(5, 'rgba(47,123,255,1)'), {scale_x: .15, scale_y: .15}, {scale_x: 1.3, scale_y: 1.3, opacity: 0, duration: 520});
+        add(RING, RING, ring(3, 'rgba(255,255,255,0.95)'), {scale_x: .1, scale_y: .1}, {scale_x: .85, scale_y: .85, opacity: 0, duration: 430, delay: 60});
+        add(DOT, DOT, `border-radius: ${DOT / 2}px; background-color: rgba(255,255,255,0.95); box-shadow: 0 0 14px 5px rgba(58,134,255,0.9);`, {scale_x: .4, scale_y: .4}, {scale_x: 1.3, scale_y: 1.3, opacity: 0, duration: 300});
+        for (let i = 0; i < SPARKS; i++) {
+            const t = (i + .5) * 2 * Math.PI / SPARKS, c = Math.cos(t), s = Math.sin(t);
+            add(12, 4, 'border-radius: 2px; background-color: #5ea0ff;', {rotation_angle_z: t * 180 / Math.PI, translation_x: c * 16, translation_y: s * 16}, {translation_x: c * 60, translation_y: s * 60, scale_x: .3, opacity: 0, duration: 460});
+        }
+        const g = this._glow;
+        g.set_pivot_point(.5, .5);
+        g.remove_all_transitions();
+        g.set_scale(.55, .55);
+        g.ease({scale_x: 1, scale_y: 1, duration: 420, mode: Clutter.AnimationMode.EASE_OUT_BACK});
     }
 
     _leave(wait) {
