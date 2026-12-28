@@ -20,9 +20,10 @@ class H:
     def close(s): pass
 C.HAND = H(); C.Talk.locate = lambda s, r, w, rough=False: (500, 500); looks = []
 C.brain = lambda ms, *a, **k: (looks.append(ms[1]["content"][1]["text"]), {"content": says[0]})[1]
+MAIL = []
 def do(n, a, ok=(True,) * 9, look="TEXT: Song list\nEFFECT: opens the song | HARMLESS", app="Files", title="Files", ask=False, **r_):
     asked.clear(); done.clear(); looks.clear(); answer[:] = ok; says[0] = look; front.update(app=app, title=title); C.USING.release()
-    t = C.Talk({"id": "0" * 16, "title": "", "model": "m", "room": 9000, "tools": ["screen", "files"], "deep": False, "ask": ask, "ms": [{"role": "user", "content": "x"}, {"role": "assistant", "content": "", "tool_calls": [{"id": "1", "function": {"name": n, "arguments": json.dumps(a)}}]}]})
+    t = C.Talk({"id": "0" * 16, "title": "", "model": "m", "room": 9000, "tools": ["screen", "files"], "deep": False, "ask": ask, "ms": [{"role": "user", "content": "x"}, *MAIL, {"role": "assistant", "content": "", "tool_calls": [{"id": "1", "function": {"name": n, "arguments": json.dumps(a)}}]}]})
     r = {"think": "", "text": "", "doing": "", "stop": False, "hand": False, "screen": True, "steer": [], **r_}
     try: t.tool(n, a, r) if n == "screen_steps" else (t.screen if n.startswith("screen") else t.files)(n, a, r); return len(asked), True, any(q.get("op") in ("click", "key", "type", "drag") for q in done), len(looks)
     except C.Refused: return len(asked), False, any(q.get("op") in ("click", "key", "type", "drag") for q in done), len(looks)
@@ -97,6 +98,14 @@ assert "a@b.com" not in C.final_ask(A("websearch", ["who has a@b.com"])) and "em
 assert not C.harmless(A("edit", [old], files=[{"file": old, "patch": "--- a\n+++ b\n@@ -1,2 +1 @@\n-one\n-two\n+x\n"}])) and C.harmless(A("edit", [old], files=[{"file": old, "patch": "--- a\n+++ b\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n"}]))
 C.OC.call = lambda *a: {"permissions": C.ASK}; assert not C.harmless(A("shell", ["ls"])) and C.harmless(A("websearch", ["whales"])); C.OC.call = lambda *a: {"permissions": C.LOOSE}; C.own_rules = lambda a: True; assert not C.harmless(A("shell", ["ls"]))
 assert not any(r["action"] == "websearch" and r["effect"] == "allow" for r in C.ASK) and C.LOOSE[-1]["effect"] == "deny"
+# mail in the chat: moving around asks nothing, clicking once for each answer, and what could carry something out asks each time
+MAIL[:] = read; web = {"app": "Steam", "title": "Wishlist"}
+for n, a in (("screen_scroll", {"direction": "down"}), ("screen_key", {"keys": "home"}), ("screen_key", {"keys": "Page_Down"}), ("screen_key", {"keys": "ctrl+tab"}), ("screen_click", {"target": "the Wishlist link"})): assert do(n, a, mail_ok=True, **web)[:2] == (0, True), (n, a, asked)
+assert do("screen_click", {"target": "the Wishlist link"}, **web)[0] == 1 and "Typing, opening links, sending and sharing" in str(asked) or asked[0][0] == "Go on using your laptop"; assert do("screen_click", {"target": "the Wishlist link"}, (False,), **web)[:3] == (1, False, False)
+assert do("screen_scroll", {"direction": "down"}, screen=False, **web)[0] == 1 and do("screen_scroll", {"direction": "down"}, (False,), screen=False, **web)[1] is False
+for n, a in (("screen_type", {"text": "portal"}), ("screen_key", {"keys": "enter"}), ("screen_key", {"keys": "ctrl+v"}), ("screen_link", {"url": "https://x.test/?a=b"})): assert do(n, a, mail_ok=True, **web)[0] >= 1, (n, a)
+assert do("screen_type", {"text": "booking 77812"}, mail_ok=True, app="Microsoft Edge", title="x")[0] == 2 and do("screen_click", {"target": "Pay now"}, mail_ok=True, **web)[0] == 2 and do("screen_click", {"target": "Delete"}, mail_ok=True, **web)[0] == 2 and do("screen_click", {"target": "Send button"}, mail_ok=True, **web)[0] == 2
+MAIL.clear()
 # only the window it is about gets the keyboard
 box = lambda app, a, b, c, d, f=False, title="": {"app": app, "title": title or app, "front": f, "id": 1, "at": [0, 0], "box": [a, b, c, d]}
 def on(n, a, wins, said="x", **r_):

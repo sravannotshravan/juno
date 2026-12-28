@@ -7,7 +7,7 @@ android {
     namespace = "local.qwen.chat"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
-        applicationId = "local.qwen.mail"; minSdk = 29; targetSdk = 36; versionCode = 22; versionName = "4.1.2"
+        applicationId = "local.qwen.mail"; minSdk = 29; targetSdk = 36; versionCode = 23; versionName = "4.1.3"
         ndk { abiFilters += (findProperty("abis") as String? ?: "arm64-v8a").split(",") }
     }
     buildFeatures { compose = true }

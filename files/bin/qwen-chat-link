@@ -135,7 +135,7 @@ TOOLS = {
               F("look_at_file", "Look at a picture or a page of a PDF on this laptop. page: for a PDF, from 1.", {"path": S, "page": N}, ["path"]),
               F("manage_files", "Copy, move or rename (move), make a folder, move to the trash, zip or unzip. to: the new place, or the .zip, or the new folder. Nothing is ever replaced.", {"do": {"type": "string", "enum": ["copy", "move", "mkdir", "trash", "zip", "unzip"]}, "path": S, "to": S}, ["do", "path"]),
               F("file_edit", "Change part of a text file. old must appear exactly once in it.", {"path": S, "old": S, "new": S}, ["path", "old", "new"]),
-              F("run_command", "Run a bash command on the laptop and get its output. It is stopped after 2 minutes. For apps with a window, and to start any app, use open_app: starting them here fails.", {"command": S, "folder": S}, ["command"])],
+              F("run_command", "Run a bash command on the laptop and get its output. It is stopped after 2 minutes. Never use it to wait: no sleep and no loops that wait, use screen_wait. For apps with a window, and to start any app, use open_app: starting them here fails.", {"command": S, "folder": S}, ["command"])],
     "screen": [F("screen_look", "See the screen now. screen: which one, if there are more: its number, or laptop, other, left, right, or the monitor's name.", {"screen": S}, []),
                F("screen_move_window", "Move the window in front to another screen, and look there. Bring the app to the front first with open_app. screen: as in screen_look.", {"screen": S, "say": SAY}, ["screen"]),
                F("screen_wait", "Wait until a page has loaded, or until something can be seen on the screen. Never wait with a command. until: what has to be there, such as: the payment is confirmed and the order is placed. Without it, it waits until the page is still. seconds: at most, up to 600. When the user has to do something themselves, such as scan a code, approve a payment or sign in, wait for the result here, and say in tell what they have to do now, with the amount: they see it at once.", {"until": S, "tell": S, "seconds": N}, []),
@@ -314,9 +314,10 @@ FIELDS = re.compile(r"\b(?:keywords?|location|city|job title|skills?)\b.{0,30}\b
 FREE = re.compile(r"\W*(?:free|(?:[₹$€£¥]|rs\.?|inr|usd|eur|gbp)?\s*0+(?:[.,]0+)?\s*(?:[₹$€£¥]|inr|usd|eur|gbp|rupees|dollars|euros)?)\W*", re.I)
 NOT_FREE = re.compile(r"\b(?:trial|subscri\w*|renew\w*|auto\w*|month\w*|year\w*|annual\w*|later|after|then|deposit|card|due|instal\w*|emi)\b", re.I)
 def scene(n, doing=""):
-    """Which little animation goes with a step: web, computer, read, write, remember or code. Empty: the star just turns."""
+    """Which little animation goes with a step: web, computer, read, write, remember, code or wait. Empty: the star just turns."""
     n = str(n or "").lower()
-    if re.match(r"Compacting|Loading|Waiting|Working|Needed once", doing): return ""
+    if re.match(r"Loading|Waiting", doing) or n == "screen_wait": return "wait"
+    if re.match(r"Compacting|Working|Needed once", doing): return ""
     if doing.startswith("$ "): return "code"
     if n.startswith(("web", "browser")) or n in ("weather", "fetch"): return "web"
     if n.startswith("screen_") or n in ("open_app", "open_link", "take_screenshot", "page_address", "laptop_control", "computer"): return "computer"
@@ -440,6 +441,8 @@ def key_for(app, target):
 def cut_words(what, most=34):
     """The start of a description, short enough for the pointer."""
     w = re.split(r"[,;(]| (?:in|at|on|with|under|next|below|above|near|inside|from) ", qm.one_line(what, 120))[0].strip().removeprefix("the ").removeprefix("The "); w = w or qm.one_line(what, 60); return w if len(w) <= most else w[:most].rsplit(" ", 1)[0] + "…"
+MOVES = re.compile(r"(?:(?:arrow)?(?:up|down|left|right)|page_?(?:up|down)|home|end|esc(?:ape)?|(?:shift\+)?tab|ctrl\+(?:home|end|(?:shift\+)?tab|page_?(?:up|down))|alt\+left)")  # keys that only move around
+WAITS = re.compile(r"\s*(?:sleep\s+|python3?\s+-c\s+[\"']import time;\s*time\.sleep\()(\d+(?:\.\d+)?|\.\d+)\)?([smh]?)[\"']?\s*(?:(?:;|&&)\s*(?:(?:echo\b[^;&|<>$`]*|true|:)\s*$)?|$)")
 LATER = "Not done: the user sent a new message first. Read it before you go on."
 # ---------- what the user gave: nothing of it may get lost ----------
 DETAIL = re.compile(r"\b(?:address|house|flat|door|plot|apartment|apt|block|floor|street|road|lane|sector|phone|mobile|number|pin ?code|zip|post ?code|postal|e-?mail|deliver\w*|ship\w*)\b", re.I)
@@ -1117,7 +1120,13 @@ class Talk:
             try: out = subprocess.run(["wl-paste", "-n", "-t", "text"], capture_output=True, timeout=3, env=qm.desktop_env()).stdout.decode("utf8", "replace")[:20000]
             except (OSError, subprocess.SubprocessError): pass
         gives = private_in(out, self.d["ms"]) if out else []
-        if mailed and op not in ("look", "zoom") and not sure and not gives: self.consent(r, "Do this on your laptop", re.sub(r"^(Double-|Triple-|Right-)?(click|typ|press|open|scroll|dragg)ed", lambda m: (m[1] or "") + {"typ": "type", "dragg": "drag"}.get(m[2].lower(), m[2]), say, flags=re.I), "This chat has read your mail, so each step needs your OK.", True); r["screen"] = True
+        if mailed and op not in ("look", "zoom", "scroll", "move_window") and not (op == "key" and MOVES.fullmatch(re.sub(r"\s", "", str(a.get("keys"))).lower())) and not sure and not gives:  # moving around carries nothing away and changes nothing
+            step_ = re.sub(r"^(Double-|Triple-|Right-)?(click|typ|press|open|scroll|dragg)ed", lambda m: (m[1] or "") + {"typ": "type", "dragg": "drag"}.get(m[2].lower(), m[2]), say, flags=re.I)
+            if op in ("click", "app"):  # what a click does is still looked at below: paying, deleting, sending and sharing have their own two OKs
+                if not r.get("mail_ok"): self.consent(r, "Go on using your laptop", step_, "This chat has read your mail. This OK is for clicking and opening apps until this answer is finished. Typing, opening links, sending and sharing are asked each time.", True); r["mail_ok"] = True
+            else: self.consent(r, "Do this on your laptop", step_, "This chat has read your mail, so each step that could carry something out of it needs your OK.", True)
+            r["screen"] = True
+        if not r["screen"] and mailed: self.consent(r, "Let the model use your laptop's screen", "It can see everything on the screen, click and open apps, until it has finished this answer.", "This chat has read your mail. So typing, opening links, sending and sharing are still asked each time. You can watch each step here, and stop it at any time.", True); r["screen"] = r["mail_ok"] = True
         if not r["screen"]: self.consent(r, "Let the model use your laptop's screen", "It can see everything on the screen, click and type, until it has finished this answer.", "Close anything private first. You can watch each step here, and stop it at any time."); r["screen"] = True
         if not r["hand"]:
             if not USING.acquire(blocking=False): raise RuntimeError("Another chat is using the screen now.")
@@ -1433,6 +1442,8 @@ class Talk:
         except OSError: return ""
     def notes(self, a):
         """The model's own working file. It belongs to the chat, and goes when the chat is deleted."""
+        k = next((k for k in ("write", "add", "done") if isinstance(a.get(k), str)), None)
+        if k and not a.get("text"): a = {"do": k, "text": a[k]}  # some models put the text there
         do, t, old = str(a.get("do") or "add"), str(a.get("text") or "").strip(), self.notes_now()
         if do == "read": return (cut(old, 16000) if old else "Your working file is empty."), "Read its notes", {}
         if not t: raise RuntimeError("Give the text.")
@@ -1526,7 +1537,16 @@ class Talk:
         return out in self.d.get("_dirs", []) and bool(w) and not any(x.startswith("-") for x in w) and not any(os.path.exists(f"{out}/{os.path.splitext(os.path.basename(x))[0]}.{m[2]}") for x in w)
     def files(self, n, a, r):
         risky = any(m.get("_mail") for m in self.d["ms"])  # with mail in the chat, nothing that could carry it away goes unasked
-        if n == "run_command" and r["hand"] and (z := re.fullmatch(r"\s*sleep\s+([\d.]+)s?\s*", str(a.get("command")))): return self.wait_for({"seconds": float(z[1]) + 10}, r)
+        if n == "run_command" and (z := WAITS.match(str(a.get("command")))):  # waiting is no command: Juno does it by itself, and then only what is left of it is run, with all of its checks
+            long = min(600.0, float(z[1]) * {"m": 60, "h": 3600}.get(z[2], 1)); rest = str(a["command"])[z.end():].strip()
+            if r["hand"] and not rest: return self.wait_for({"seconds": long + 10}, r)
+            r["doing"] = f"Waiting for {round(long)} seconds…"; changed(); end = time.time() + long
+            while time.time() < end:
+                if r["stop"]: raise Stopped
+                if r["steer"]: raise Steered
+                time.sleep(min(.2, max(0, end - time.time())))
+            if not rest: return f"Waited {round(long)} s.", f"Waited {round(long)} s", {}
+            a = {**a, "command": rest}
         if n == "run_command":
             c = str(a["command"]).strip(); d = real(a.get("folder") or HOME)
             if not c or not os.path.isdir(d): raise RuntimeError("That folder does not exist." if c else "Say which command.")
