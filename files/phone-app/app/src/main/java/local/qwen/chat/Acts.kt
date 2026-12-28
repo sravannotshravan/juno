@@ -27,7 +27,9 @@ private val NAMES = mapOf("web" to "Browsing the web", "computer" to "Using your
 private const val PI_ = Math.PI.toFloat(); private const val TAU = 2 * PI_; private val PENS = floatArrayOf(50f, 60f, 36f, 56f, 44f)
 private fun soft(x: Float) = x.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
 /** Where the star of a scene is. */
-private class At(val x: Float, val y: Float, val size: Float, val turn: Float, val seen: Float = 1f)
+private class At(val x: Float, val y: Float, val size: Float, val turn: Float, val seen: Float = 1f, val behind: Boolean = false)
+/** What flies behind the globe: as it is beside it, and faint through it. */
+private fun DrawScope.behind(beside: DrawScope.() -> Unit, through: DrawScope.() -> Unit) { val globe = Path().apply { addOval(Rect(Offset.Zero, 25f)) }; clipPath(globe, ClipOp.Difference) { beside() }; clipPath(globe) { through() } }
 /** One picture of a scene, with its middle at 0,0. t: seconds. a: how much of it is there. */
 private fun DrawScope.draws(kind: String, t: Float, a: Float, ink: Color, gold: Color): At {
     fun c(col: Color, al: Float) = col.copy(alpha = (al * a).coerceIn(0f, 1f))
@@ -37,10 +39,12 @@ private fun DrawScope.draws(kind: String, t: Float, a: Float, ink: Color, gold: 
         "web" -> { val r = 25f; val spin = t * .55f; drawCircle(c(ink, .55f), r, Offset.Zero, style = Stroke(1.8f))  // a turning globe, and the star flies around it
             val lat = Path(); for (y in listOf(-11f, 0f, 11f)) { val x = sqrt(r * r - y * y); lat.moveTo(-x, y); lat.quadraticTo(0f, y + 5, x, y) }; drawPath(lat, c(ink, .26f), style = Stroke(1.3f, cap = StrokeCap.Round))
             for (i in 0..3) { val f = ((i / 4f + spin / PI_) % 1f) * PI_; val x = cos(f) * r; drawArc(c(ink, .34f * sin(f).coerceAtLeast(0f).pow(.7f)), if (x > 0) -90f else 90f, 180f, false, Offset(-abs(x), -r), Size(2 * abs(x), 2 * r), style = Stroke(1.3f)) }
-            fun at(f: Float): FloatArray { val x = cos(f) * 42; val y = sin(f) * 13; return floatArrayOf(x * .95f + y * .3f, y * .95f - x * .3f, sin(f)) }
-            val f = t * 1.9f
-            for (i in 0..25) { val p = at(f - i * .055f); val q = at(f - (i + 1) * .055f); if (p[2] < 0 && hypot(p[0], p[1]) < r) continue; line(gold, .75f * (1 - i / 26f).pow(1.6f), 2.6f * (1 - i / 26f) + .3f, p[0], p[1], q[0], q[1]) }
-            val p = at(f); val d = hypot(p[0], p[1]); return At(p[0], p[1], 8.5f + p[2] * 2, t * 1.2f, if (p[2] < 0 && d < r) .25f + .75f * soft((d - r + 7) / 7) else 1f) }
+            fun at(f: Float): FloatArray { val x = cos(f) * 43; val y = sin(f) * 14; return floatArrayOf(x * .95f + y * .3f, y * .95f - x * .3f, sin(f)) }
+            val f = t * 1.7f; val p = List(31) { at(f - it * .05f) }; fun wide(k: Int) = 1.7f * (1 - k / 30f).coerceAtLeast(0f).pow(.8f)
+            fun ribbon(from: Int, to: Int, al: Float) { val o = Path(); fun side(k: Int, d: Float, first: Boolean) { val a0 = p[max(0, k - 1)]; val b0 = p[min(30, k + 1)]; val l = hypot(a0[0] - b0[0], a0[1] - b0[1]).coerceAtLeast(.001f); val x = p[k][0] + d * wide(k) * (a0[1] - b0[1]) / l; val y = p[k][1] - d * wide(k) * (a0[0] - b0[0]) / l; if (first) o.moveTo(x, y) else o.lineTo(x, y) }
+                for (k in from..to) side(k, 1f, k == from); for (k in to downTo from) side(k, -1f, false); o.close(); drawPath(o, c(gold, al)) }  // one piece, so that no joints show
+            var k = 0; while (k < 30) { var e = k; while (e < 30 && (p[e + 1][2] < 0) == (p[k][2] < 0)) e++; val to = min(30, e + 1); val from = k; if (p[k][2] < 0) behind({ ribbon(from, to, .8f) }, { ribbon(from, to, .22f) }) else ribbon(from, to, .8f); k = to }
+            return At(p[0][0], p[0][1], 9 + p[0][2] * 1.6f, t * 1.2f, 1f, p[0][2] < 0) }
         "computer" -> { box(ink, .55f, 1.8f, -37f, -31f, 74f, 49f, 5f); line(ink, .55f, 1.8f, -11f, 27f, 11f, 27f); line(ink, .55f, 1.8f, 0f, 18f, 0f, 27f)  // a screen, and the star is the pointer that clicks
             val ps = listOf(-22f to -14f, 18f to -10f, 4f to 7f); val bs = listOf(floatArrayOf(-30f, -20f, 16f, 12f), floatArrayOf(5f, -20f, 25f, 20f), floatArrayOf(-9f, 3f, 26f, 8f)); val u = t / 1.25f; val i = floor(u).toInt() % 3; val f = u - floor(u)
             bs.forEachIndexed { k, b -> box(ink, .15f, null, b[0], b[1], b[2], b[3], 3f); val on = if (k == i) soft((f - .56f) / .1f) else if (k == (i + 2) % 3) 1 - soft(f / .3f) else 0f; if (on > 0) box(gold, .62f * on, null, b[0], b[1], b[2], b[3], 3f) }
@@ -67,17 +71,21 @@ private fun DrawScope.draws(kind: String, t: Float, a: Float, ink: Color, gold: 
 @Composable private fun Stage(want: String, hide: Boolean, mod: Modifier, turned: (String) -> Unit) { val ink = MaterialTheme.colorScheme.onSurface; val gold = gold; val c = LocalContext.current; val still = remember { android.provider.Settings.Global.getFloat(c.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     var t by remember { mutableFloatStateOf(1.5f) }; if (!still) LaunchedEffect(Unit) { val z = withFrameNanos { it }; while (true) withFrameNanos { t = (it - z) / 1e9f } }
     var old by remember { mutableStateOf("") }; var kind by remember { mutableStateOf("") }; val mix = remember { Animatable(1f) }
-    LaunchedEffect(want) { if (want == kind) return@LaunchedEffect; kotlinx.coroutines.delay(if (want.isEmpty()) 650 else 60); mix.snapTo(0f); old = kind; kind = want; turned(want); mix.animateTo(1f, tween(480, easing = LinearEasing)) }
+    LaunchedEffect(want) { if (want == kind) return@LaunchedEffect; kotlinx.coroutines.delay(60); mix.snapTo(0f); old = kind; kind = want; turned(want); mix.animateTo(1f, tween(480, easing = LinearEasing)) }
     Canvas(mod) { val u = density; withTransform({ translate(center.x, center.y); scale(u, u, Offset.Zero) }) { val m = if (still) 1f else soft(mix.value)
         fun part(k: String, a: Float): At { var r: At? = null; val q = .86f + .14f * a; scale(q, q, Offset.Zero) { r = draws(k, t, a, ink, gold) }; return r!! }
         val a = if (m < 1) part(old, 1 - m) else null; val b = part(kind, m); val quarter = PI_ / 2
         fun mid(x: Float, y: Float) = x + (y - x) * m
-        val s = if (a == null) b else At(mid(a.x, b.x), mid(a.y, b.y), mid(a.size, b.size), a.turn + ((((b.turn - a.turn + quarter / 2) % quarter) + quarter) % quarter - quarter / 2) * m, mid(a.seen, b.seen))  // a quarter turn looks the same, so it takes the short way round
-        if (!hide) { val o = Offset(s.x, s.y); drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = .3f * s.seen), gold.copy(alpha = 0f)), o, s.size * 2.5f), s.size * 2.5f, o); rotate(s.turn * 180 / PI_, o) { drawPath(starPath(s.size * 2, o), gold.copy(alpha = s.seen)) } } } } }
+        val s = if (a == null) b else At(mid(a.x, b.x), mid(a.y, b.y), mid(a.size, b.size), a.turn + ((((b.turn - a.turn + quarter / 2) % quarter) + quarter) % quarter - quarter / 2) * m, mid(a.seen, b.seen), if (m < .5f) a.behind else b.behind)  // a quarter turn looks the same, so it takes the short way round
+        fun shine(al: Float) { val o = Offset(s.x, s.y); drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = .3f * al), gold.copy(alpha = 0f)), o, s.size * 2.5f), s.size * 2.5f, o); rotate(s.turn * 180 / PI_, o) { drawPath(starPath(s.size * 2, o), gold.copy(alpha = al)) } }
+        if (!hide) { if (s.behind) behind({ shine(s.seen) }, { shine(s.seen * .28f) }) else shine(s.seen) } } } }
 
 /** What it is doing now, under everything that was said, with what comes out of it if you want to see that. */
-@Composable fun Doing(step: String, scene: String, out: String, open: Boolean, show: (Boolean) -> Unit) = Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { val f = LocalFlight.current; DisposableEffect(Unit) { onDispose { f.to = null } }
-    val name = NAMES[scene]; var on by remember { mutableStateOf("") }; val wide by animateDpAsState(if (on.isNotEmpty()) 112.dp else 34.dp, tween(280, easing = FastOutSlowInEasing), label = "wide"); val quiet = MaterialTheme.colorScheme.onSurfaceVariant; val ink = MaterialTheme.colorScheme.onSurface
+@Composable fun Doing(step: String, scene: String, out: String, open: Boolean, show: (Boolean) -> Unit) { var told by remember { mutableStateOf(scene to step) }; var since by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(scene, step) { if (told.first.isNotEmpty() && scene != told.first) kotlinx.coroutines.delay((since + (if (scene.isEmpty()) 2400 else 1100) - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0)); if (scene != told.first) since = android.os.SystemClock.elapsedRealtime(); told = scene to step }  // many steps take less than a second: a scene stays for a moment, while Juno already thinks about the next step
+    Shown(told.second, told.first, out, open, show) }
+@Composable private fun Shown(step: String, scene: String, out: String, open: Boolean, show: (Boolean) -> Unit) = Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { val f = LocalFlight.current; DisposableEffect(Unit) { onDispose { f.to = null } }
+    val name = NAMES[scene]; var on by remember { mutableStateOf("") }; val wide by animateDpAsState(if (on.isNotEmpty()) 112.dp else 34.dp, tween(280, if (on.isEmpty()) 330 else 0, FastOutSlowInEasing), label = "wide"); val quiet = MaterialTheme.colorScheme.onSurfaceVariant; val ink = MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().height(80.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(wide).height(76.dp), Alignment.Center) { Stage(if (name != null) scene else "", f.on, Modifier.requiredSize(124.dp, 76.dp)) { on = it }; Box(Modifier.size(26.dp).onGloballyPositioned { f.to = it.boundsInRoot() }) }; Spacer(Modifier.width(14.dp))
         val x by rememberInfiniteTransition(label = "light").animateFloat(-1f, 2f, infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "x"); val light = Brush.linearGradient(listOf(quiet, ink, quiet), Offset(x * 400 - 120, 0f), Offset(x * 400 + 120, 0f))
