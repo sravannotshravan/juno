@@ -294,3 +294,6 @@ qwen-chat-link: chat, tools, asking first, picture requests, Code. qwen-picture:
 ## Earlier chats, and Juno's own notes on big jobs
 Ask "what did we find about the cow plushie?" and Juno searches your earlier chats on this laptop (chats_search) and reads the one that fits (chat_read), tasks of Code included. Of chats with mail or private files it sees only the date, and it asks you each time before it reads one. An online model asks before any of this.
 For jobs with more than two files, pages or items Juno keeps a working file (work_notes): the plan, the facts it found and what is done. It is work.md in the chat's own folder and goes when you delete the chat. If Juno forgets to write things down, it is reminded after every third part.
+
+## The animations while Juno works, and "Show output"
+Under the text, in both apps, the star shows what kind of step is running: browsing the web, using your computer, reading, writing, remembering (earlier chats and memories) or coding, with the step itself in words. While it thinks, the star just turns. "Show output" opens what the step brings out: what a command prints while it runs, the text being written, or the result of the last step. It stays open until you hide it. Finished steps are in the line "5 steps so far". With animations switched off in the system, the pictures stand still.

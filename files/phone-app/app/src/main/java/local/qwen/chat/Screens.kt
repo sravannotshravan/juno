@@ -55,7 +55,7 @@ import org.json.JSONObject
 
 @Composable fun Icon(id: Int, what: String?) = androidx.compose.material3.Icon(painterResource(id), what)
 private val soft @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
-private val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp)
+val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp)
 
 @Composable fun Locked(unlock: () -> Unit) = Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
     Text("Juno is locked", style = MaterialTheme.typography.titleLarge); Spacer(Modifier.height(20.dp)); Button(unlock) { Text("Unlock") }
@@ -265,7 +265,7 @@ private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for
 }
 
 @Composable fun Talk(m: Pane, mod: Modifier) { val list = rememberLazyListState(); var stick by remember(m.id) { mutableStateOf(true) }; var news by remember(m.id) { mutableStateOf(false) }; val dragged by list.interactionSource.collectIsDraggedAsState(); val scope = rememberCoroutineScope()
-    val blocks = blocks(m.bits.toList()); val lastUser = m.bits.indexOfLast { it.kind == "user" }; val used = m.bits.drop(lastUser + 1).any { it.kind == "tool" }; val total = { list.layoutInfo.totalItemsCount }
+    val blocks = blocks(m.bits.toList(), m.working && m.asks.isEmpty() && m.forms.isEmpty()); val lastUser = m.bits.indexOfLast { it.kind == "user" }; val used = m.bits.drop(lastUser + 1).any { it.kind == "tool" }; val total = { list.layoutInfo.totalItemsCount }
     LaunchedEffect(dragged) { if (dragged) stick = false }
     LaunchedEffect(m.id) { snapshotFlow { list.canScrollForward }.collect { if (!it && !dragged) { stick = true; news = false } } }
     LaunchedEffect(lastUser) { if (lastUser >= 0) { stick = true } }; LaunchedEffect(blocks.size, m.asks.size, m.forms.size) { if (!stick) news = true }
@@ -284,7 +284,8 @@ private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for
                 else -> Text(x.text, color = if (x.text.startsWith("Stopped") || x.text.startsWith("Summed up")) soft else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } } }
         items(m.asks, { it.id }) { Column(Modifier.animateItem().padding(bottom = 12.dp)) { AskCard(m, it) } }
         items(m.forms, { it.getString("id") }) { Column(Modifier.animateItem().padding(bottom = 12.dp)) { FormCard(m, it) } }
-        if (m.working && m.asks.isEmpty() && m.forms.isEmpty()) item(key = "now") { val x = m.bits.lastOrNull(); if (packing(x)) Compacting(x!!.part) else Now(if (x?.kind == "tool" && x.state == "run") x.title.trimEnd('…') else if (x?.kind == "text") "Writing" else "Thinking") }
+        if (m.working && m.asks.isEmpty() && m.forms.isEmpty()) item(key = "now") { val x = m.bits.lastOrNull(); if (packing(x)) Compacting(x!!.part) else { val run = x?.kind == "tool" && x.state == "run"; val last = if (run) null else m.bits.takeLast(12).lastOrNull { it.kind == "user" || it.kind == "tool" && it.detail.isNotEmpty() }
+            Doing(if (run) x!!.title.trimEnd('…') else if (x?.kind == "text") "Writing" else "Thinking", if (run) x!!.scene else "", if (run) x!!.live.ifEmpty { x.detail } else last?.detail ?: "", m.m.see) { m.m.see = it } } }
         if (m.canRetry && !m.working) item(key = "retry") { Button({ m.retry() }, enabled = !m.sending) { Icon(R.drawable.ic_refresh, null); Spacer(Modifier.width(8.dp)); Text(if (m.more) "Continue" else "Try again") } }
         if (m.trouble.isNotEmpty()) item(key = "trouble") { Text(m.trouble, color = MaterialTheme.colorScheme.error) }
         item(key = "end") { Spacer(Modifier.height(1.dp)) } }
@@ -295,7 +296,8 @@ private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for
 private fun packing(x: Bit?) = x?.kind == "tool" && x.state == "run" && (x.title.startsWith("Compacting the chat") || x.title.startsWith("Summing up the earlier"))
 /** What is drawn as one: everything it did between two answers folds into a single line. */
 class Block(val key: String, val steps: Boolean, val at: List<Int>)
-fun blocks(l: List<Bit>): List<Block> { val o = ArrayList<Block>(); l.forEachIndexed { i, b -> val s = b.kind == "think" || b.kind == "tool" && !b.made && b.files.isEmpty(); val p = o.lastOrNull(); if (s && p?.steps == true) o[o.lastIndex] = Block(p.key, true, p.at + i) else o += Block((if (s) "s" else "i") + i, s, listOf(i)) }; return o }
+/** shown: the step that runs now is told next to the star, so it is not listed as well. */
+fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayList<Block>(); l.forEachIndexed { i, b -> if (shown && i == l.lastIndex && b.kind == "tool" && b.state == "run") return@forEachIndexed; val s = b.kind == "think" || b.kind == "tool" && !b.made && b.files.isEmpty(); val p = o.lastOrNull(); if (s && p?.steps == true) o[o.lastIndex] = Block(p.key, true, p.at + i) else o += Block((if (s) "s" else "i") + i, s, listOf(i)) }; return o }
 /** What you wrote, on the right. Hold it to copy or change it. */
 @Composable fun Asked(m: Pane, b: Bit, first: Boolean) { var menu by remember { mutableStateOf(false) }; var edit by remember { mutableStateOf<String?>(null) }; val c = LocalContext.current; val h = LocalHapticFeedback.current
     Column(Modifier.fillMaxWidth().padding(start = 44.dp, top = if (first) 4.dp else 16.dp), horizontalAlignment = Alignment.End) { b.files.forEach { FileCard(m.m, it, m) }; if (b.shot.isNotEmpty()) Box(Modifier.heightIn(max = 240.dp).padding(bottom = 10.dp)) { Shot(m, b.shot, "Your photo", 220.dp) }
@@ -313,7 +315,7 @@ fun blocks(l: List<Bit>): List<Block> { val o = ArrayList<Block>(); l.forEachInd
 /** What it did, folded into one line. While it works, that line is the current step, with the newest picture of the screen under it. */
 @Composable fun Steps(m: Pane, b: Block, live: Boolean) { var open by rememberSaveable(b.key) { mutableStateOf(false) }; val l = b.at.mapNotNull { m.bits.getOrNull(it) }; val did = l.filter { it.kind == "tool" && !packing(it) }; val bad = did.count { it.state == "error" }; val newest = did.lastOrNull(); val turn by animateFloatAsState(if (open) 90f else 0f, label = "arrow")
     Column(Modifier.animateContentSize(spring(1f, 700f))) { Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide" else "Show") { open = !open }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.offset(x = (-3).dp).size(20.dp).graphicsLayer(rotationZ = turn)) { Icon(R.drawable.ic_right, null) }; Spacer(Modifier.width(4.dp))
-            Text(if (live && newest != null) newest.title else if (did.isNotEmpty()) "${did.size} ${if (did.size == 1) "step" else "steps"}" + (if (bad > 0) ", $bad didn't work" else "") else if (live) "Thinking" else "Its thoughts", maxLines = if (open) 6 else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, color = soft) }
+            Text(if (did.isNotEmpty()) "${did.size} ${if (did.size == 1) "step" else "steps"}" + (if (bad > 0) ", $bad didn't work" else "") + (if (live) " so far" else "") else if (live) "Thinking" else "Its thoughts", maxLines = if (open) 6 else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, color = soft) }
         if (open) { val line = MaterialTheme.colorScheme.outlineVariant; Column(Modifier.padding(start = 6.dp).drawBehind { drawRect(line, size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)) }.padding(start = 16.dp, top = 2.dp, bottom = 2.dp), Arrangement.spacedBy(10.dp)) { l.forEachIndexed { i, x -> key(b.at[i]) { if (x.kind == "think") Text(x.text.trim(), style = MaterialTheme.typography.bodyMedium, color = soft) else Tool(m, x) } } } }
         else if (live && newest != null && newest.shot.isNotEmpty()) Shot(m, newest.shot) } }
 

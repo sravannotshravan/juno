@@ -47,6 +47,8 @@ Check everything with `./install.sh check`.
 | See how well a model uses the screen | **Settings**, **Test bench**. One model or all get random tasks on practice websites and apps, on screen or silently. Then you see a scoreboard. |
 | Stop Juno while it uses the screen | Move the mouse or press a key, or the red **Stop** in the bar at the top of the app. |
 | Answer Juno's questions from the phone | Tap an answer on the notification. The phone has to be unlocked. They come at any time while **Settings**, **Always listen** is on, which uses some battery. |
+| See what a step brings out | **Show output**, under the star while Juno works |
+| Find something from an earlier chat | Just ask, such as "what did we find about the cow plushie?" |
 | See what Juno is doing, on the phone | The live notification shows each step, with **Stop**. On a Galaxy it is in the Now Bar from One UI 8.5 on. |
 | Have it play a game | Just ask. It doesn't check each move, only what costs money, signs in or shares something. |
 | Free the graphics card, for a game | `qwen stop`, and close the ComfyUI window. |

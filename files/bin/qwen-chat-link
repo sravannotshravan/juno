@@ -309,20 +309,21 @@ FIELDS = re.compile(r"\b(?:keywords?|location|city|job title|skills?)\b.{0,30}\b
 FREE = re.compile(r"\W*(?:free|(?:[₹$€£¥]|rs\.?|inr|usd|eur|gbp)?\s*0+(?:[.,]0+)?\s*(?:[₹$€£¥]|inr|usd|eur|gbp|rupees|dollars|euros)?)\W*", re.I)
 NOT_FREE = re.compile(r"\b(?:trial|subscri\w*|renew\w*|auto\w*|month\w*|year\w*|annual\w*|later|after|then|deposit|card|due|instal\w*|emi)\b", re.I)
 def scene(n, doing=""):
-    """Which little animation goes with a step: web, computer, write, remember or code. Empty: the star just turns."""
+    """Which little animation goes with a step: web, computer, read, write, remember or code. Empty: the star just turns."""
     n = str(n or "").lower()
     if re.match(r"Compacting|Loading|Waiting|Working|Needed once", doing): return ""
     if doing.startswith("$ "): return "code"
     if n.startswith(("web", "browser")) or n in ("weather", "fetch"): return "web"
     if n.startswith("screen_") or n in ("open_app", "open_link", "take_screenshot", "page_address", "laptop_control", "computer"): return "computer"
-    if n in ("chats_search", "chat_read", "memory_save", "memory_forget", "about_setup", "how_to", "mail_search", "mail_read"): return "remember"
-    if n in ("work_notes", "make_document", "make_pdf", "make_plot", "mail_draft", "show_card", "schedule"): return "write"
-    if n in ("run_command", "bash", "shell", "edit", "write", "patch", "multiedit", "apply_patch", "read", "grep", "glob", "list", "task", "todowrite", "lsp") or n.startswith(("file_", "manage_", "look_at", "subagent")): return "code"
+    if n in ("chats_search", "chat_read", "memory_save", "memory_forget"): return "remember"
+    if n in ("file_read", "file_list", "file_find", "look_at_file", "mail_search", "mail_read", "about_setup", "how_to", "read", "grep", "glob", "list"): return "read"
+    if n in ("file_write", "file_edit", "work_notes", "make_document", "make_pdf", "make_plot", "mail_draft", "show_card", "schedule"): return "write"
+    if n in ("run_command", "bash", "shell", "edit", "write", "patch", "multiedit", "apply_patch", "task", "todowrite", "lsp", "manage_files") or n.startswith("subagent"): return "code"
     return ""
 def doing_now(n, a):
     """A step in a few words, for the apps and the phone's notification. What is typed or searched in mail is left out."""
     f = lambda k="path": qm.one_line(os.path.basename(str(a.get(k) or "").rstrip("/")), 40); w = lambda k, m=50: qm.one_line(a.get(k), m)
-    return {"web_search": f"Searching online: {w('query')}", "web_read": f"Reading {receiver(str(a.get('url') or '')) or 'a page'}", "mail_search": "Searching your mail", "mail_read": "Reading an email", "mail_draft": "Writing a reply", "file_list": f"Looking in {f()}", "file_find": f"Looking for {w('name') or 'files'}", "file_read": f"Reading {f()}", "file_write": f"Writing {f()}", "file_edit": f"Changing {f()}", "make_document": f"Making {f()}", "page_address": "Copying the page's address", "chats_search": f"Searching earlier chats: {w('text')}" if a.get("text") else "Looking at your chats", "chat_read": "Reading an earlier chat", "work_notes": "Writing its notes" if a.get("do") != "read" else "Reading its notes", "make_plot": "Drawing a graph", "look_at_file": f"Looking at {f()}", "send_file": f"Sending you {f()}", "manage_files": f"Sorting files: {f()}", "run_command": "Running a command", "screen_look": "Looking at the screen", "take_screenshot": "Taking a screenshot", "screen_steps": w("say") or "Doing several steps on the screen", "calculate": "Working out a sum", "weather": "Looking up the weather", "schedule": "Planning it", "show_card": "Making a card for you", "how_to": "Looking up how to do it", "memory_save": "Remembering it", "about_setup": "Looking up its own setup"}.get(n, "Working") + "…"
+    return {"web_search": f"Searching online: {w('query')}", "web_read": f"Reading {receiver(str(a.get('url') or '')) or 'a page'}", "mail_search": "Searching your mail", "mail_read": "Reading an email", "mail_draft": "Writing a reply", "file_list": f"Looking in {f()}", "file_find": f"Looking for {w('name') or 'files'}", "file_read": f"Reading {f()}", "file_write": f"Writing {f()}", "file_edit": f"Changing {f()}", "make_document": f"Making {f()}", "page_address": "Copying the page's address", "chats_search": f"Searching earlier chats: {w('text')}" if a.get("text") else "Looking at your chats", "chat_read": "Reading an earlier chat", "work_notes": "Writing its notes" if a.get("do") != "read" else "Reading its notes", "make_plot": "Drawing a graph", "look_at_file": f"Looking at {f()}", "send_file": f"Sending you {f()}", "manage_files": f"Sorting files: {f()}", "run_command": "Running a command", "screen_look": "Looking at the screen", "screen_click": w("say") or "Clicking", "screen_type": w("say") or "Typing", "screen_scroll": "Scrolling", "screen_key": w("say") or "Pressing keys", "screen_drag": w("say") or "Dragging", "screen_zoom": "Looking closer", "screen_move_window": "Moving a window", "open_app": f"Opening {w('name')}", "open_link": w("say") or "Opening a page", "take_screenshot": "Taking a screenshot", "screen_steps": w("say") or "Doing several steps on the screen", "calculate": "Working out a sum", "weather": "Looking up the weather", "schedule": "Planning it", "show_card": "Making a card for you", "how_to": "Looking up how to do it", "memory_save": "Remembering it", "about_setup": "Looking up its own setup"}.get(n, "Working") + "…"
 def judge(t):
     """2: a step that can't be taken back. 1: not clear, one question is enough. 0: harmless. From what the model read and said about it."""
     t = FALSE_ALARM.sub("", t or "")
@@ -493,7 +494,7 @@ class Talk:
             if r:
                 if r["think"]: out.append({"k": "think", "text": r["think"]})
                 if r["text"]: out.append({"k": "text", "text": r["text"]})
-                if r["doing"]: out.append({"k": "tool", "title": r["doing"], "detail": "", "state": "run", "scene": scene(r.get("tool"), r["doing"]), **({"part": r["part"]} if r.get("part") else {})})
+                if r["doing"]: out.append({"k": "tool", "title": r["doing"], "detail": "", "state": "run", "scene": scene(r.get("tool"), r["doing"]), **({"live": str(r["out"])[-4000:]} if r.get("out") else {}), **({"part": r["part"]} if r.get("part") else {})})
                 for m in r["steer"]: c = m["content"]; out.append({"k": "user", "text": c if isinstance(c, str) else c[0]["text"], "photo": not isinstance(c, str), "state": "wait"})
         return out
     def state(self): return {"title": self.d["title"], "busy": bool(self.run), "model": self.d["model"], "tools": self.d["tools"], "deep": self.d["deep"], "temp": self.d.get("temp"), "ask": self.d.get("ask", True), "asks": [{**{k: a[k] for k in ("id", "title", "what", "detail")}, "all": not a["risky"], **({"words": a["words"]} if a["words"] else {})} for a in list(ASKED.values()) if a["talk"] is self], "forms": []}
@@ -737,7 +738,7 @@ class Talk:
             def f(t):
                 if r["stop"]: raise Stopped
                 if r["steer"]: raise Steered
-                r[k] = t; r["doing"] = ""; changed()
+                r[k] = t; r["doing"] = r["out"] = ""; changed()
             return f
         try:
             if not draw:
@@ -777,7 +778,7 @@ class Talk:
                         if n.startswith("web"):
                             webs += 1
                             if webs > 10: raise RuntimeError("No more online lookups for this question. Answer with what you have.")
-                        r["tool"] = n; r["doing"] = doing_now(n, a); changed()
+                        r["tool"] = n; r["out"] = str(a.get("text") or "") if scene(n) == "write" or n in ("file_write", "file_edit") else ""; r["doing"] = doing_now(n, a); changed()
                         res, title, x = self.tool(n, a, r); good = True; res = self.keep_notes(r, n, a, res)
                     except Stopped: raise
                     except Steered: res, title, good = LATER, "Not done, because of your new message", True
@@ -1348,6 +1349,7 @@ class Talk:
         for k, f in enumerate(l):
             if r["stop"]: raise Stopped
             r["doing"] = f"Reading screenshot {k + 1} of {len(l)} again…"; changed(); self.d.setdefault("_notes", {})[f] = v = self.read_shot(f)
+            r["out"] = (r.get("out") or "") + f"\n\n{os.path.basename(f)}\n{v}" if k else f"{os.path.basename(f)}\n{v}"; changed()
             if v: self.notes({"do": "add", "text": f"## Seen on {os.path.basename(f)}\n{v}"})
         return "\n\n".join(f"{short(f)}:\n{self.d['_notes'][f]}" for f in l if self.d["_notes"][f])
     def pdf(self, p, a, r):
@@ -1405,7 +1407,7 @@ class Talk:
             if why := final_command(c, d): self.twice(r, "$ " + c, f"In {short(d)}. {why}")
             elif not risky and (only_looks(c, d) or self.makes(c, d)): pass
             else: self.consent(r, "Run a command", "$ " + c, "In " + short(d), risky or bool(RISKY.search(c)) or any(private(w) for w in re.split(r"[\s'\"=;|&<>()]+", c)))
-            r["doing"] = "$ " + qm.one_line(c, 300); changed(); end = time.time() + 120
+            r["doing"] = "$ " + qm.one_line(c, 300); changed(); end = time.time() + 120; told = 0
             with open(os.memfd_create("out"), "w+b") as o:
                 p = subprocess.Popen(["/bin/bash", "-c", c], cwd=d, stdin=subprocess.DEVNULL, stdout=o, stderr=subprocess.STDOUT, start_new_session=True, env={"XDG_CURRENT_DESKTOP": "GNOME", **qm.desktop_env()}); late = False
                 while p.poll() is None:
@@ -1414,6 +1416,9 @@ class Talk:
                         try: os.killpg(p.pid, signal.SIGKILL)
                         except ProcessLookupError: pass
                         p.wait(); break
+                    if time.time() > told + .4:  # what it printed so far, for "Show output"
+                        told = time.time(); size = os.fstat(o.fileno()).st_size; new = os.pread(o.fileno(), 4000, max(0, size - 4000)).decode("utf8", "replace")
+                        if new != r.get("out"): r["out"] = new; changed()
                     time.sleep(.05)
                 if r["stop"]: raise Stopped
                 o.seek(0, 2); z = o.tell(); o.seek(0); t = o.read(5000).decode("utf-8", "replace")
