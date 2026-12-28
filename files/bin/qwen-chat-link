@@ -76,7 +76,26 @@ def key_of(p):
     S, sc = qm.keyring(); k = S.password_lookup_sync(sc, {"address": "juno:" + p["id"]}, None)
     if not k: raise RuntimeError(f"The key for {p['name']} is gone. Add it again.")
     return k
-def brain(ms, on_text=None, on_think=None, on_call=None, **k):
+NOW = threading.local()  # .run: the answer this thread works on
+def halted(): return bool((getattr(NOW, "run", None) or {}).get("stop"))
+def cut_line(r):
+    """Hangs up on the model, which ends its work, also while it is still loading or reading."""
+    if s := r.get("line"):
+        with contextlib.suppress(OSError): s.shutdown(socket.SHUT_RDWR)
+def on_line(r):
+    """For the thread of one answer: Stop reaches whatever it waits for."""
+    def f(s):
+        r["line"] = s
+        if r["stop"]: cut_line(r)
+    NOW.run = r
+    if h := getattr(qm, "HERE", None): h.line = f  # an older mail part has no such thing
+def brain(*a, **k):
+    if halted(): raise Stopped
+    try: return brain_(*a, **k)
+    except Exception:
+        if halted(): raise Stopped
+        raise
+def brain_(ms, on_text=None, on_think=None, on_call=None, **k):
     """One answer, from the model on this laptop or, with the user's key, from an online one."""
     if not is_online(k.get("model")): return qm.chat(ms, on_text, on_think, **({"on_call": on_call} if on_call else {}), **k)
     _, pid, mid = k["model"].split("/", 2); p = next((p for p in online() if p["id"] == pid), None)
@@ -363,6 +382,7 @@ class Hand:
         """Also while the model is thinking and nobody asks the helper anything."""
         if p.wait() == self.TAKEN: self.taken()
     def __call__(self, **q):
+        if halted(): raise Stopped
         with self.lock:
             if not self.p or self.p.poll() is not None:
                 self.p = subprocess.Popen(shlex.split(os.environ.get("JUNO_HAND", "")) or [HOME + "/.local/bin/qwen-chat-screen"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env={"XDG_CURRENT_DESKTOP": "GNOME", **qm.desktop_env()}, start_new_session=True)
@@ -382,7 +402,7 @@ class Hand:
     def tell(self, text, kind=""):
         """A few words next to the pointer on the laptop. They are never part of the chat."""
         try: self(op="say", text=text, kind=kind)
-        except (RuntimeError, ValueError): pass
+        except (RuntimeError, ValueError, Stopped): pass
     def close(self):
         p, self.p = self.p, None
         if p and p.poll() is None: p.kill()  # also ends a request that is still waiting, and lets go of the screen
@@ -652,6 +672,7 @@ class Talk:
                 if r["steer"]: raise Steered
                 if time.time() > end: raise RuntimeError("The user did not answer.")
         finally: ASKED.pop(a["id"], None); r["doing"] = "Working…"; changed()
+        if r["stop"]: raise Stopped  # Stop counts more than an OK given just before
         if not a["yes"]: raise Refused("The user said no to this. Do not try another way. Ask what they want instead.")
         return a.get("pick")
     def meant(self, app):
@@ -819,10 +840,14 @@ class Talk:
         """The user touched the mouse or keyboard while Juno was using the screen: the whole answer ends, not only this step."""
         self.stop("Stopped: you took over the mouse or keyboard. Write “continue” to let Juno go on.")
     def stop(self, why="Stopped"):
+        """Comes before everything else: it takes hold before it waits for anything."""
+        if r := self.run:
+            r["stop"] = True; cut_line(r)
+            if r["hand"]: HAND.close()
         with self.lock:
             r, self.run = self.run, None
             if not r: return
-            r["stop"] = True
+            r["stop"] = True; cut_line(r)
             if r["hand"]: HAND.close()
             if r["think"] or r["text"]: self.d["ms"].append({"role": "assistant", "content": r["text"], "_think": r["think"]})
             self.d["ms"] += [{k: v for k, v in m.items() if k != "_steer"} for m in r["steer"]]; self.d["ms"].append({"role": "note", "content": why}); self.save()
@@ -833,6 +858,7 @@ class Talk:
             self.d["ms"].append(m); r.update(think="", text="", doing=""); self.d["updated"] = int(time.time()); self.save()
         changed()
     def work(self, r, draw=None):
+        on_line(r)
         def see(k):
             def f(t):
                 if r["stop"]: raise Stopped
@@ -2119,7 +2145,7 @@ def op_stats(q, dev, out):
         while not out.gone.wait(1): out.put({"t": "stats", "cards": look.read()})
     finally: look.close()
 
-SAID, SAYLOCK = {}, threading.Lock()
+SAID, SAYLOCK, HALT = {}, threading.Lock(), {}  # HALT: messages that were stopped while they were still on their way
 # ---------- original files, in full, in pieces ----------
 UPS, PIECE, UPLOCK = CHATS + "/_up", 1536 * 1024, threading.Lock()
 def up_path(dev, i):
@@ -2258,9 +2284,11 @@ def op_say(q, dev, out):
     """The nonce makes a repeated request harmless: the phone may ask twice when its connection drops."""
     k = (dev, str(q.get("nonce") or secrets.token_hex(8)))
     with SAYLOCK:
+        if k in HALT and k not in SAID: raise RuntimeError("Stopped. The message was not sent.")
         if k not in SAID:
             SAID[k] = say(q, arrived(q, dev), take_in(q.get("files") or [], dev, HOME + "/Downloads/Juno" if q.get("desk") else INBOX))
             while len(SAID) > 200: SAID.pop(next(iter(SAID)))
+    if k in HALT: halt(q.get("mode"), SAID[k])  # stopped while it was being taken in
     out.put({"t": "ok", "id": SAID[k]})
 
 def say(q, original=None, files=()):
@@ -2314,9 +2342,21 @@ def op_set(q, dev, out):
     changed(); out.put({"t": "ok"})
 
 def op_stop(q, dev, out):
-    if q.get("mode") == "code": OC.call("POST", f"/api/session/{sess(q['id'])}/interrupt")
-    else: talk(q["id"]).stop()
-    out.put({"t": "ok"})
+    """Always comes first. With a nonce it is about a message that is still being sent: that one ends too, wherever it is."""
+    i = q.get("id")
+    if n := q.get("nonce"):
+        k = (dev, str(n)); HALT[k] = time.time()
+        while len(HALT) > 200: HALT.pop(next(iter(HALT)))
+        i = SAID.get(k) or i
+    if i: halt(q.get("mode"), i)
+    out.put({"t": "ok", "id": i, "sent": bool(n and SAID.get((dev, str(n))))})
+
+def halt(mode, i):
+    if mode != "code": talk(i).stop(); return
+    s = sess(i); OC.call("POST", f"/api/session/{s}/interrupt")
+    for l, end in ((OC.asks, lambda x: OC.call("POST", f"/api/session/{x['sessionID']}/permission/{x['id']}/reply", {"decision": "reject"})), (OC.forms, lambda x: OC.call("DELETE", f"/api/session/{x['sessionID']}/form/{x['id']}"))):
+        for x in [x for x in list(l.values()) if OC.root(x["sessionID"]) == OC.root(s)]:  # a question that is still open would keep it waiting
+            with contextlib.suppress(RuntimeError): end(x)
 
 def op_decide(q, dev, out):
     """The user's answer to one approval. 'all' also stops asking for the rest of this session."""
@@ -2364,6 +2404,15 @@ def op_history(q, dev, out):
             if q.get("text") and str(q["text"]).lower() not in json.dumps([m.get("content") for m in t.d["ms"] if m["role"] in ("user", "assistant") and isinstance(m.get("content"), str)], ensure_ascii=False).lower(): continue
             r.append({"id": t.d["id"], "title": t.d["title"], "ts": t.d["updated"], "folder": "", "path": "", "busy": bool(t.run)})
     out.put({"t": "ok", "items": sorted(r, key=lambda x: -x["ts"])[:80]})
+
+def op_crash(q, dev, out):
+    """The phone app says where it crashed. Kept here only, for whoever repairs it."""
+    p = os.path.dirname(CHATS) + "/phone-crashes.log"; t = str(q.get("text") or "")[:12000]
+    try:
+        with open(p, encoding="utf8") as f: old = f.read()[-150000:]
+    except OSError: old = ""
+    with open(os.open(p + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf8") as f: f.write(old + "\n----- " + time.strftime("%Y-%m-%d %H:%M:%S") + "\n" + t + "\n")
+    os.replace(p + ".tmp", p); print("The phone app crashed:", qm.one_line(t, 200), flush=True); out.put({"t": "ok"})
 
 def op_delete(q, dev, out):
     if q.get("mode") == "code": OC.call("DELETE", f"/api/session/{sess(q['id'])}")

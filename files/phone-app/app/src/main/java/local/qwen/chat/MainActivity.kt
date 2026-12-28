@@ -66,7 +66,7 @@ class Pane(val m: Model, val code: Boolean) {
     private val mode = if (code) "code" else "chat"
     private fun fail(e: Throwable) = m.fail(e)
     private suspend fun one(op: String, vararg q: Pair<String, Any?>) = m.one(op, *q)
-    private fun run(done: () -> Unit = {}, work: suspend () -> Unit) = m.viewModelScope.launch { try { work() } catch (e: Throwable) { trouble = fail(e) } finally { done() } }
+    private fun run(done: () -> Unit = {}, work: suspend () -> Unit) = m.viewModelScope.launch { try { work() } catch (e: CancellationException) { throw e } catch (e: Throwable) { trouble = fail(e) } finally { done() } }
     fun forget() { fresh(); past = emptyList(); text = ""; trouble = "" }
     fun again() { if (id != null && !working && !sending) follow() }
     suspend fun shot(i: String, again: Boolean = false): Bitmap? { if (again) shots.remove(i); shots.get(i)?.let { return it }; val c = id ?: return null
@@ -137,8 +137,8 @@ class Pane(val m: Model, val code: Boolean) {
     }
     fun send() {
         val t = text.trim(); val p = photo; if (t.isEmpty() && p == null && docs.isEmpty() || sending) return; val d = docs.toList()
-        val my = id; val nonce = UUID.randomUUID().toString(); sending = true; sentAt = SystemClock.elapsedRealtime(); trouble = ""; Working.start(app); m.viewModelScope.launch { delay(20_000); if (!working && !sending) m.rest() }
-        run({ sending = false; progress = "" }) {
+        val my = id; val nonce = UUID.randomUUID().toString(); sending = true; sentAt = SystemClock.elapsedRealtime(); trouble = ""; said = nonce; Working.start(app); m.viewModelScope.launch { delay(20_000); if (!working && !sending) m.rest() }
+        post = run({ if (said == nonce) { sending = false; progress = ""; said = "" } }) {
             val q = mutableListOf<Pair<String, Any?>>("mode" to mode, "id" to my, "text" to t, "photo" to p?.let { Base64.encodeToString(it, Base64.NO_WRAP) }, "model" to model, "nonce" to nonce); if (shape.isNotEmpty()) q += "picture" to shape
             if (my == null) q += if (code) listOf("folder" to folder, "ask" to askFirst, "agent" to if (plan) "plan" else "build") else listOf("tools" to JSONArray(tools.toList()), "deep" to deep, "temp" to warm(temp), "limit" to limit.takeIf { it > 0 }, "buffer" to buffer.takeIf { it > 0 }?.toDouble(), "ask" to askFirst)
             m.voice.hush(); if (p != null) q += "original" to upload()
@@ -154,7 +154,11 @@ class Pane(val m: Model, val code: Boolean) {
     fun edit(b: Bit?, t: String?) { if (sending || working) return; id?.let { Hub.mine += it }; sending = true; trouble = ""; m.voice.hush(); Working.start(app); m.viewModelScope.launch { delay(20_000); if (!working && !sending) m.rest() }
         run({ sending = false }) { one("edit", *listOfNotNull("mode" to mode, "id" to id, b?.let { "at" to it.at }, t?.let { "text" to it }).toTypedArray()) } }
     fun rename(p: Past, t: String) = run({ history() }) { one("rename", "mode" to mode, "id" to p.id, "title" to t) }
-    fun stop() = run { one("stop", "mode" to mode, "id" to id) }
+    private var said = ""; private var post: Job? = null  // the message that is on its way
+    /** Always comes first: also while a message is still being sent, and again if the connection breaks just then. */
+    fun stop() { val n = if (sending) said else ""; val my = id; if (n.isNotEmpty()) { post?.cancel(); post = null }
+        run { var left = 4; var r: JSONObject; while (true) try { r = one("stop", "mode" to mode, "id" to my, "nonce" to n.ifEmpty { null }); break } catch (e: LinkError) { if (e.unpaired || --left == 0) throw e; delay(600) }
+            if (n.isNotEmpty() && r.optBoolean("sent")) { text = ""; photo = null; docs.clear(); if (my == null && id == null) { id = r.getString("id"); follow() } } } }
     fun decide(a: Ask, d: String) { if (deciding) return; deciding = true; run({ deciding = false }) { one("decide", "ask" to a.id, "decision" to d); if (d != "reject" && a.mode.isNotEmpty()) shape = if (d == "full") "video-full" else a.mode } }
     fun answer(f: JSONObject, a: JSONObject?) { if (deciding) return; deciding = true; run({ deciding = false }) { one("answer", "form" to f.getString("id"), "answer" to a) } }
     fun sendDraft(d: JSONObject, t: String) { if (deciding) return; deciding = true; run({ deciding = false }) { one("send", "id" to id, "draft" to d.getString("id"), "text" to t) } }
@@ -249,6 +253,7 @@ class Model(val app: Application) : AndroidViewModel(app) {
             for (x in listOf(chat, code)) if (x.id == null && models.none { it.id == x.model }) x.model = models.firstOrNull()?.id ?: ""
             pictures = r.optBoolean("pictures"); sharing = r.optBoolean("sharing"); edits = r.optBoolean("edits"); home = r.getString("home"); if (code.folder.isEmpty()) code.folder = home; set.edit().putString("home", home).apply()
             laptop = when (r.getString("qwen")) { "on" -> "The model is loaded and ready."; "asleep" -> "The model is asleep. It loads when you ask something."; else -> "The model's service is not running." } + if (r.getBoolean("opencode")) "\nOpenCode is running." else "\nOpenCode is not running. It starts when you use Code mode."
+            Trouble.tell(app) { one("crash", "text" to it) }
         } catch (e: Throwable) { laptop = fail(e) }
     }
     var learned by mutableStateOf<JSONObject?>(null); var learnedOpen by mutableStateOf(false); var learnedNote by mutableStateOf("")
@@ -271,9 +276,9 @@ class Model(val app: Application) : AndroidViewModel(app) {
 
 class MainActivity : ComponentActivity() {
     private val m: Model by viewModels(); private val mail: local.qwen.mail.Model by viewModels(); private var asking = false
-    private val net = object : ConnectivityManager.NetworkCallback() { override fun onAvailable(n: Network) { m.viewModelScope.launch(Dispatchers.IO) { m.link.networkChanged(); mail.link.networkChanged(); Hub.poke(); withContext(Dispatchers.Main) { m.online++ } } } }
+    private val net = object : ConnectivityManager.NetworkCallback() { override fun onAvailable(n: Network) { m.viewModelScope.launch(Dispatchers.IO + Trouble.net) { m.link.networkChanged(); mail.link.networkChanged(); Hub.poke(); withContext(Dispatchers.Main) { m.online++ } } } }
     override fun onCreate(b: Bundle?) {
-        super.onCreate(b); m.visible = true; mail.open  // both are made here, on the main thread: the network watcher below runs on another one, and making them there at the same time crashed the app
+        Trouble.watch(this); super.onCreate(b); m.visible = true; mail.open  // both are made here, on the main thread: the network watcher below runs on another one, and making them there at the same time crashed the app
         if (b == null) take(intent); enableEdgeToEdge(); if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net)
         setContent {

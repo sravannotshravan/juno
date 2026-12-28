@@ -68,7 +68,7 @@ class Link(private val context: Context, val store: Store) {
 
     fun seeRoute() { route.value = try { conn?.takeIf { it.closeReason() == null }?.paths()?.firstOrNull { it.isSelected }?.let { if (it.isRelay) "Encrypted, through a helper server" else "Encrypted, direct to your laptop" } ?: "" } catch (e: Exception) { "" } }
     fun drop() { val c = conn; conn = null; try { c?.close(0L, "bye".toByteArray()) } catch (e: Exception) { } }
-    suspend fun networkChanged() { ep?.networkChange() }
+    suspend fun networkChanged() { try { ep?.networkChange() } catch (e: CancellationException) { throw e } catch (e: Throwable) { } }  // it only hurries the reconnecting: if it fails, the next request connects anew
 
     /** Sends one request and passes on each event. Safe to repeat: a send carries a one-time number the laptop checks. */
     fun call(op: String, vararg q: Pair<String, Any?>, to: Pair<String, String?>? = null): Flow<JSONObject> = flow {

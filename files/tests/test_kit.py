@@ -170,4 +170,5 @@ asked.clear(); no[0] = True
 try: t.tool("run_command", {"command": "sleep 0.1 && rm -rf " + F}, r()); raise SystemExit("deleted without an OK")
 except C.Refused: assert asked and os.path.isdir(F)
 no[0] = False; C.subprocess.Popen = real_p
+o_ = queue.Queue() if "queue" in globals() else __import__("queue").Queue(); C.op_crash({"text": "Juno 9, main\nboom"}, "x", o_); C.op_crash({"text": "again"}, "x", o_); f_ = T + "/phone-crashes.log"; assert "boom" in open(f_).read() and "again" in open(f_).read() and oct(os.stat(f_).st_mode)[-3:] == "600"
 print("ok")

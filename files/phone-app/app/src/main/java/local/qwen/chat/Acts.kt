@@ -12,7 +12,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
@@ -23,7 +22,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.*
 
 // ---------- what it is doing, drawn small: the star browses, points, reads, writes, remembers and codes. app.js on the laptop draws the same ----------
-private val NAMES = mapOf("web" to "Browsing the web", "computer" to "Using your computer", "read" to "Reading", "write" to "Writing", "remember" to "Remembering", "code" to "Coding", "wait" to "Waiting")
+private val NAMES = mapOf("web" to "Browsing the web", "computer" to "Using your computer", "read" to "Reading", "write" to "Writing", "remember" to "Remembering", "code" to "Coding", "wait" to "Waiting", "ask" to "Juno has a question")
 private const val PI_ = Math.PI.toFloat(); private const val TAU = 2 * PI_; private val PENS = floatArrayOf(50f, 60f, 36f, 56f, 44f)
 private fun soft(x: Float) = x.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
 /** Where the star of a scene is. */
@@ -61,6 +60,9 @@ private fun DrawScope.draws(kind: String, t: Float, a: Float, ink: Color, gold: 
                 for ((q, e) in listOf(-.17f to .3f, .17f to .1f)) line(if (on > .5f) gold else ink, (.14f + .3f * (z + 1) / 2) * (1 + on * .8f), 1.6f * s, x - w * .3f, y + h * q, x + w * e, y + h * q)
                 if (on > 0) for (k in 0..2) { val g = (t * 1.1f + k / 3f) % 1f; val e = soft(g); drawCircle(c(gold, on * sin(g * PI_) * .9f), 1.7f, Offset(x * (1 - e), (y - h / 2) * (1 - e) - 17 * e)) } }
             return At(0f, -18f, 11 + sin(t * 2.6f) * .9f, -t * .8f) }
+        "ask" -> { val u = t / 3.6f; val f = u - floor(u); val p = soft(f / .3f); val e = soft((f - .84f) / .16f); val line = Path().apply { moveTo(-11f, -15f); cubicTo(-11f, -30f, 12f, -31f, 12f, -15.5f); cubicTo(12f, -5f, 0f, -5f, 0f, 6.5f) }; val m = PathMeasure().apply { setPath(line, false) }  // a question mark draws itself, and the star is its dot
+            if (p > e) drawPath(Path().also { m.getSegment(m.length * e, m.length * p, it, true) }, c(ink, .78f), style = Stroke(5.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val hop = sin(((f - .27f) / .2f).coerceIn(0f, 1f) * PI_); return At(0f, 21f - hop * 4, 8.6f + hop * 2.4f, t * 1.5f) }
         "wait" -> { val u = t / 3.8f; val n = floor(u).toInt(); val f = u - n; val p = min(1f, f / .8f); val flip = soft((f - .8f) / .2f) * PI_; val left = 23 * sqrt(1 - p); val up = 23 - left  // an hourglass: the sand runs through the star, and then it turns over
             val glass = Path().apply { moveTo(-15f, -24f); cubicTo(-15f, -10f, -2.6f, -7f, -2.6f, 0f); cubicTo(-2.6f, 7f, -15f, 10f, -15f, 24f); lineTo(15f, 24f); cubicTo(15f, 10f, 2.6f, 7f, 2.6f, 0f); cubicTo(2.6f, -7f, 15f, -10f, 15f, -24f); close() }
             rotate(flip * 180 / PI_, Offset.Zero) { clipPath(glass) { drawRect(c(gold, .62f), Offset(-20f, -left), Size(40f, left)); drawRect(c(gold, .62f), Offset(-20f, 24 - up), Size(40f, up + 1)) }
@@ -88,12 +90,12 @@ private fun DrawScope.draws(kind: String, t: Float, a: Float, ink: Color, gold: 
 
 /** What it is doing now, under everything that was said, with what comes out of it if you want to see that. */
 @Composable fun Doing(step: String, scene: String, out: String, open: Boolean, show: (Boolean) -> Unit) { var told by remember { mutableStateOf(scene to step) }; var since by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
-    LaunchedEffect(scene, step) { if (told.first.isNotEmpty() && scene != told.first) kotlinx.coroutines.delay((since + (if (scene.isEmpty()) 2400 else 1100) - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0)); if (scene != told.first) since = android.os.SystemClock.elapsedRealtime(); told = scene to step }  // many steps take less than a second: a scene stays for a moment, while Juno already thinks about the next step
+    LaunchedEffect(scene, step) { if (told.first.isNotEmpty() && scene != told.first && scene != "ask" && told.first != "ask") kotlinx.coroutines.delay((since + (if (scene.isEmpty()) 2400 else 1100) - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0)); if (scene != told.first) since = android.os.SystemClock.elapsedRealtime(); told = scene to step }  // many steps take less than a second: a scene stays for a moment, while Juno already thinks about the next step
     Shown(told.second, told.first, out, open, show) }
 @Composable private fun Shown(step: String, scene: String, out: String, open: Boolean, show: (Boolean) -> Unit) = Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { val f = LocalFlight.current; DisposableEffect(Unit) { onDispose { f.to = null } }
     val name = NAMES[scene]; var on by remember { mutableStateOf("") }; val wide by animateDpAsState(if (on.isNotEmpty()) 112.dp else 34.dp, tween(280, if (on.isEmpty()) 330 else 0, FastOutSlowInEasing), label = "wide"); val quiet = MaterialTheme.colorScheme.onSurfaceVariant; val ink = MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().height(80.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(wide).height(76.dp), Alignment.Center) { Stage(if (name != null) scene else "", f.on, Modifier.requiredSize(124.dp, 76.dp)) { on = it }; Box(Modifier.size(26.dp).onGloballyPositioned { f.to = it.boundsInRoot() }) }; Spacer(Modifier.width(14.dp))
+        Box(Modifier.width(wide).height(76.dp), Alignment.Center) { Stage(if (name != null) scene else "", f.on, Modifier.requiredSize(124.dp, 76.dp)) { on = it }; Box(Modifier.size(26.dp).onGloballyPositioned { f.to = whole(it) }) }; Spacer(Modifier.width(14.dp))
         val x by rememberInfiniteTransition(label = "light").animateFloat(-1f, 2f, infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "x"); val light = Brush.linearGradient(listOf(quiet, ink, quiet), Offset(x * 400 - 120, 0f), Offset(x * 400 + 120, 0f))
         Column(Modifier.weight(1f)) { if (name != null) Text(name, style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), maxLines = 1); if (name == null || !step.equals(name, true)) Text(step, maxLines = if (name == null) 1 else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(brush = light)) } }
     if (out.isNotEmpty()) { val turn by animateFloatAsState(if (open) 180f else 0f, label = "see"); val s = rememberScrollState(); LaunchedEffect(out, open) { if (s.maxValue - s.value < 120 || s.value == 0) s.scrollTo(s.maxValue) }

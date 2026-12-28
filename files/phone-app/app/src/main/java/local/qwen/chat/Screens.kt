@@ -282,6 +282,7 @@ private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for
                 x.kind == "tool" -> if (x.made) Picture(m, x) else Column { x.files.forEach { FileCard(m.m, it, m) } }
                 x.kind == "draft" -> x.draft?.let { DraftCard(m, it) }; x.kind == "card" -> x.card?.let { CardView(m, it) }; x.kind == "bill" -> x.bill?.let { b -> Slab { Column(Modifier.padding(18.dp)) { Bill(b) } } }
                 else -> Text(x.text, color = if (x.text.startsWith("Stopped") || x.text.startsWith("Summed up")) soft else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } } }
+        if (m.asks.isNotEmpty() || m.forms.isNotEmpty()) item(key = "asking") { Column(Modifier.animateItem()) { Doing(m.asks.firstOrNull()?.title ?: m.forms.firstOrNull()?.optString("title").orEmpty().ifEmpty { "Your answer is needed" }, "ask", "", false) { } } }
         items(m.asks, { it.id }) { Column(Modifier.animateItem().padding(bottom = 12.dp)) { AskCard(m, it) } }
         items(m.forms, { it.getString("id") }) { Column(Modifier.animateItem().padding(bottom = 12.dp)) { FormCard(m, it) } }
         if (m.working && m.asks.isEmpty() && m.forms.isEmpty()) item(key = "now") { val x = m.bits.lastOrNull(); if (packing(x)) Compacting(x!!.part) else { val run = x?.kind == "tool" && x.state == "run"; val last = if (run) null else m.bits.takeLast(12).lastOrNull { it.kind == "user" || it.kind == "tool" && it.detail.isNotEmpty() }
@@ -435,12 +436,11 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
             // one round button for the next thing to do: talk, send or stop
             if (v.hearing || !can || m.working) Box(Modifier.padding(bottom = 4.dp), Alignment.Center) { if (v.hearing) Box(Modifier.size((40 + 16 * v.loud).dp).background(gold.copy(alpha = .3f), CircleShape))
                 IconButton({ focus.clearFocus(); if (v.hearing) v.listen(m) else ask.launch(Manifest.permission.RECORD_AUDIO) }) { androidx.compose.material3.Icon(painterResource(R.drawable.ic_mic), if (v.hearing) "Done talking" else "Talk", tint = if (v.hearing) gold else soft) } }
-            val what = if (m.sending) "wait" else if (can && !v.hearing && (!m.working || !draw)) "send" else if (m.working) "stop" else ""
+            val what = if (m.sending) "stop" else if (can && !v.hearing && (!m.working || !draw)) "send" else if (m.working) "stop" else ""
             AnimatedVisibility(m.working && what == "send", enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) { Round(R.drawable.ic_stop, "Stop", MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surface) { m.stop() } }
             AnimatedContent(what, transitionSpec = { (scaleIn(spring(.55f, 600f), .4f) + fadeIn(tween(120))) togetherWith (scaleOut(targetScale = .4f) + fadeOut(tween(90))) }, contentAlignment = Alignment.Center, label = "button") { w -> when (w) {
                 "send" -> Round(R.drawable.ic_send, if (draw) "Make it" else "Send", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary) { h.performHapticFeedback(HapticFeedbackType.LongPress); go() }
                 "stop" -> Round(R.drawable.ic_stop, "Stop", MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surface) { h.performHapticFeedback(HapticFeedbackType.LongPress); m.stop() }
-                "wait" -> Box(Modifier.padding(4.dp, 6.dp).size(44.dp), Alignment.Center) { Star(24.dp, turning = true) }
                 else -> Spacer(Modifier.size(0.dp)) } }
         } } }
 @Composable private fun Round(i: Int, what: String, back: Color, ink: Color, go: () -> Unit) = FilledIconButton(go, Modifier.padding(4.dp, 6.dp).size(44.dp), colors = IconButtonDefaults.filledIconButtonColors(back, ink)) { Icon(i, what) }

@@ -152,7 +152,7 @@ While Juno uses the screen, the pointer glows blue and carries the name Juno and
 
 ## The bar while Juno uses the screen, and Stop
 ~ bar banner top using the screen stop button red halt who is using doing now
-While Juno uses the laptop's screen, a bar at the top of both apps says so on every page, with what it is doing right now. The red Stop ends the whole answer at once. A click or tap on the bar opens the chat it belongs to, or the test bench during a test. Both apps get this from the request "watch" in qwen-chat-link, which also carries every question that waits, from every chat.
+While Juno uses the laptop's screen, a bar at the top of both apps says so on every page, with what it is doing right now. The red Stop ends the whole answer at once. Stop always comes first: also while a model is still loading or reading (the laptop hangs up on it, so the next message doesn't have to wait), while a question is open (it is closed, and an Allow given just before no longer counts), and while a message is still being sent (it is not sent, or ended right away). A model that is already loading finishes loading and stays for the next message. On the phone, Stop in the notification works without unlocking. `files/tests/test_stop.py` covers all of it. A click or tap on the bar opens the chat it belongs to, or the test bench during a test. Both apps get this from the request "watch" in qwen-chat-link, which also carries every question that waits, from every chat.
 
 ## Questions as notifications on the phone, with quick answers
 ~ notification notify quick reply options buttons allow answer phone lock screen background ask
@@ -311,4 +311,8 @@ Dictation: a word that fits nowhere may have been misheard. Juno looks for a sim
 
 ## Mail in the chat, and waiting
 Once Juno has read mail in a chat, one OK is enough for clicking and opening apps until an answer is finished, and scrolling, moving around and waiting ask nothing. Typing, opening links, Enter, sending and sharing are asked each time, because only those could carry something out of the mail. Paying, deleting and sending always need two OKs. A new chat has no mail in it.
-While Juno waits, for a page, for you or for the model to load, an hourglass runs. It waits by itself and never runs a sleep command: what a model writes as "sleep 5" is only waited, and what comes after it goes through its usual checks.
+While Juno waits, for a page, for you or for the model to load, an hourglass runs. It waits by itself and never runs a sleep command: what a model writes as "sleep 5" is only waited, and what comes after it goes through its usual checks. When Juno has a question, a question mark draws itself above the card, and the turning star is its dot.
+
+## When the phone app crashes
+~ phone app crash crashes crashed closes by itself report log trouble
+The app writes down where it crashed (the place in the program and the kind of error, never a chat) and tells the laptop the next time it is opened, together with what Android noted about earlier ends. The laptop keeps it in ~/.local/share/qwen-chat/phone-crashes.log and nowhere else. Look there first when the app crashed.

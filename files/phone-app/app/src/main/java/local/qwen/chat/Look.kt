@@ -38,15 +38,17 @@ fun big(size: Int, tight: Float = -.03f) = TextStyle(fontFamily = Narrow, fontWe
         typography = Typography(big(56), big(46), big(38), big(34), big(30), big(26, -.02f), big(24, -.02f), f(t.titleMedium).copy(fontWeight = FontWeight.SemiBold), f(t.titleSmall).copy(fontWeight = FontWeight.SemiBold), f(t.bodyLarge).copy(lineHeight = 25.sp, letterSpacing = 0.sp), f(t.bodyMedium).copy(letterSpacing = 0.sp), f(t.bodySmall).copy(letterSpacing = 0.sp), f(t.labelLarge).copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp), f(t.labelMedium), f(t.labelSmall)), content = content) }
 
 // ---------- the star ----------
+/** Where something is, with its full size, also when a part of it is off the screen. */
+fun whole(x: LayoutCoordinates): Rect { val p = x.positionInRoot(); return Rect(p, Size(x.size.width.toFloat(), x.size.height.toFloat())) }
 /** The star of the icon. It turns only while something is being done. */
 @Composable fun Star(size: Dp, mod: Modifier = Modifier, color: Color = gold, turning: Boolean = false, glow: Boolean = false) {
     val a = if (turning) rememberInfiniteTransition(label = "star").animateFloat(0f, 1f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "turn") else null
     Canvas(mod.size(size)) { val t = a?.value ?: 0f; val e = FastOutSlowInEasing.transform((t / .7f).coerceIn(0f, 1f)); val s = this.size.minDimension; val k = 1 - .28f * kotlin.math.sin(e * Math.PI.toFloat())
-        if (glow) drawCircle(Brush.radialGradient(listOf(color.copy(alpha = .30f), Color.Transparent), center, s * .72f), s * .72f)
+        if (s <= 0f) return@Canvas; if (glow) drawCircle(Brush.radialGradient(listOf(color.copy(alpha = .30f), Color.Transparent), center, s * .72f), s * .72f)
         drawContext.transform.apply { rotate(e * 180, center); scale(k, k, center) }; drawPath(starPath(s, center), color) } }
 fun starPath(s: Float, c: Offset) = Path().apply { val r = s / 2; val n = r * .125f; val m = r * .32f; moveTo(c.x, c.y - r); listOf(1f to -1f, 1f to 1f, -1f to 1f, -1f to -1f).forEachIndexed { i, (x, y) -> if (i % 2 == 0) cubicTo(c.x + x * n, c.y + y * m, c.x + x * m, c.y + y * n, c.x + x * r, c.y) else cubicTo(c.x + x * m, c.y + y * n, c.x + x * n, c.y + y * m, c.x, c.y + y * r) }; close() }
 /** What it is doing now, next to the turning star. A light runs over the words. */
-@Composable fun Now(t: String) = Row(Modifier.padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) { val f = LocalFlight.current; DisposableEffect(Unit) { onDispose { f.to = null } }; key(f.landed) { Star(22.dp, Modifier.onGloballyPositioned { f.to = it.boundsInRoot() }.alpha(if (f.on) 0f else 1f), turning = !f.on, glow = true) }; Spacer(Modifier.width(12.dp))
+@Composable fun Now(t: String) = Row(Modifier.padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) { val f = LocalFlight.current; DisposableEffect(Unit) { onDispose { f.to = null } }; key(f.landed) { Star(22.dp, Modifier.onGloballyPositioned { f.to = whole(it) }.alpha(if (f.on) 0f else 1f), turning = !f.on, glow = true) }; Spacer(Modifier.width(12.dp))
     val x by rememberInfiniteTransition(label = "light").animateFloat(-1f, 2f, infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "x"); val soft = MaterialTheme.colorScheme.onSurfaceVariant; val ink = MaterialTheme.colorScheme.onSurface
     Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(brush = Brush.linearGradient(listOf(soft, ink, soft), Offset(x * 400 - 120, 0f), Offset(x * 400 + 120, 0f)))) }
 

@@ -442,12 +442,19 @@ class H(BaseHTTPRequestHandler):
         try: acquire(model, self.connection)
         except Gone: log("request for", model, "was abandoned"); self.close_connection = True; return
         except Refused as e: return self.send(e.code, {"error": {"message": str(e), "type": "strata_ondemand"}})
-        up = None
+        up = None; over = threading.Event()
+        def left(line):
+            """A model that is still reading a long chat sends nothing yet, so nobody would notice that the app has hung up."""
+            while not over.wait(.4):
+                if client_gone(self.connection):
+                    try: line.shutdown(socket.SHUT_RDWR)
+                    except OSError: pass
+                    return
         try:
             asked = steady(body); form_used = asked != body and small(model)
             up = http.client.HTTPConnection(*UPSTREAM, timeout=1800)
             up.request("POST", self.path, fitted(model, asked), {k: v for k, v in self.headers.items() if k.lower() not in SKIP})
-            r = up.getresponse(); self.send_response(r.status)
+            threading.Thread(target=left, args=(up.sock,), daemon=True).start(); r = up.getresponse(); self.send_response(r.status)
             for k, v in r.getheaders():
                 if k.lower() not in SKIP | {"date", "server"}: self.send_header(k, v)
             self.send_header("Transfer-Encoding", "chunked"); self.end_headers()
@@ -457,6 +464,7 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write(b"0\r\n\r\n")
         except (OSError, http.client.HTTPException) as e: log("connection ended early:", repr(e)); self.close_connection = True
         finally:
+            over.set()
             if up: up.close()  # a client that leaves also ends the generation
             release()
 

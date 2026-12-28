@@ -21,7 +21,7 @@ import org.json.JSONObject
 
 /** What goes on on the laptop: what runs, who uses the screen, and every question that waits, from any chat. It belongs to the app's process and not to its window, so it goes on listening when the app is swiped away. */
 object Hub {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate); private var job: Job? = null; private var post: Job? = null; private var dirty = false; private val poke = Channel<Unit>(Channel.CONFLATED)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + Trouble.net); private var job: Job? = null; private var post: Job? = null; private var dirty = false; private val poke = Channel<Unit>(Channel.CONFLATED)
     @Volatile private var one: Link? = null; private lateinit var app: Context; private var lock: PowerManager.WakeLock? = null
     /** One connection for everything: two with the same key would push each other out. */
     fun link(c: Context): Link = one ?: synchronized(this) { one ?: Link(c.applicationContext, Store(c.applicationContext)).also { app = c.applicationContext; one = it } }
@@ -77,16 +77,16 @@ object Hub {
 class Working : Service() {
     override fun onBind(i: Intent?): IBinder? = null
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
-        try { startForeground(1, live(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) } catch (e: Exception) { stopSelf(); return START_NOT_STICKY }
+        try { startForeground(1, live(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE); up = true } catch (e: Exception) { stopSelf(); return START_NOT_STICKY }
         if (!on || !Hub.paired(this)) { stopSelf(); return START_NOT_STICKY }  // stopped again before it had started
         if (i == null) Hub.listen(this); return START_STICKY
     }
     override fun onCreate() { super.onCreate(); on = on || Hub.stay(this) }
-    override fun onDestroy() { on = false; last = ""; super.onDestroy() }
+    override fun onDestroy() { on = false; up = false; last = ""; super.onDestroy() }
     /** One button of a notification: what it says and what it sends to the laptop. With type, you write the answer there. */
-    class Act(val label: String, val send: JSONObject, val type: Boolean = false)
+    class Act(val label: String, val send: JSONObject, val type: Boolean = false) { val stops get() = send.optString("op") == "stop" || send.optString("op") == "bench" && send.optString("do") == "stop" }
     companion object {
-        var on = false; private set; private var last = ""
+        var on = false; private set; private var up = false; private var last = ""
         private fun all(c: Context) = c.getSystemService(NotificationManager::class.java)
         private fun build(c: Context, channel: String, title: String, text: String, quiet: Boolean): Notification.Builder {
             all(c).createNotificationChannel(when (channel) { "working" -> NotificationChannel(channel, "What Juno is doing", NotificationManager.IMPORTANCE_LOW); "still" -> NotificationChannel(channel, "Connected in the background", NotificationManager.IMPORTANCE_MIN); "asks" -> NotificationChannel(channel, "Questions from Juno", NotificationManager.IMPORTANCE_HIGH); else -> NotificationChannel(channel, "Job updates", NotificationManager.IMPORTANCE_HIGH) }.apply { if (channel == "working" || channel == "still") setShowBadge(false) })
@@ -114,11 +114,11 @@ class Working : Service() {
         private fun Notification.Builder.setForegroundServiceBehavior31() = apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
         fun show(c: Context) { if (!on) return; val k = listOf(Hub.there, Hub.asks.toString(), Hub.runs.toString(), Hub.screen?.toString()).toString(); if (k == last) return; last = k; try { all(c).notify(1, live(c)) } catch (e: Exception) { } }
         fun start(c: Context) { if (on) return; on = true; try { c.startForegroundService(Intent(c, Working::class.java)) } catch (e: Exception) { on = false } }
-        fun stop(c: Context) { if (!on) return; on = false; c.stopService(Intent(c, Working::class.java)) }
+        fun stop(c: Context) { if (!on) return; on = false; if (up) c.stopService(Intent(c, Working::class.java)) }  // not before it really runs: Android ends the whole app then. It sees by itself that it is not wanted
         fun tell(c: Context, text: String) { all(c).notify(2, note(c, "updates", text, false)) }
         private fun act(c: Context, key: String, n: Int, a: Act): Notification.Action { val i = Intent(c, Reply::class.java).setAction("reply.$key.$n").putExtra("key", key).putExtra("send", a.send.toString())
             val p = PendingIntent.getBroadcast(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT or if (a.type) { if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0 } else PendingIntent.FLAG_IMMUTABLE)
-            val x = Notification.Action.Builder(null, a.label, p); if (a.type) x.addRemoteInput(RemoteInput.Builder("text").setLabel("Your answer").build()); if (Build.VERSION.SDK_INT >= 31) x.setAuthenticationRequired(true); return x.build() }
+            val x = Notification.Action.Builder(null, a.label, p); if (a.type) x.addRemoteInput(RemoteInput.Builder("text").setLabel("Your answer").build()); if (Build.VERSION.SDK_INT >= 31) x.setAuthenticationRequired(!a.stops); return x.build() }
         /** A question or a result, with its answers as buttons. What it is about shows only on an unlocked phone, and the buttons need the unlocked phone too. */
         fun ask(c: Context, key: String, title: String, text: String, acts: List<Act>, asks: Boolean) {
             val b = build(c, if (asks) "asks" else "updates", title, text, false).setStyle(Notification.BigTextStyle().bigText(text)).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(note(c, if (asks) "asks" else "updates", if (asks) "Juno has a question for you" else "Your laptop has finished", false)).setOnlyAlertOnce(!asks)
@@ -134,7 +134,7 @@ class Working : Service() {
 /** A button on a notification was tapped. */
 class Reply : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) { val key = i.getStringExtra("key") ?: return; val q = JSONObject(i.getStringExtra("send") ?: return)
-        if (c.getSystemService(KeyguardManager::class.java).isDeviceLocked) { Working.tell(c, "Unlock your phone first, then answer in Juno"); return }
+        if (c.getSystemService(KeyguardManager::class.java).isDeviceLocked && !(q.optString("op") == "stop" || q.optString("op") == "bench" && q.optString("do") == "stop")) { Working.tell(c, "Unlock your phone first, then answer in Juno"); return }
         val said = RemoteInput.getResultsFromIntent(i)?.getCharSequence("text")?.toString()?.trim(); if (said != null) { if (said.isEmpty()) return; q.put("text", said) }
         if (q.optString("op") == "say") { q.put("nonce", UUID.randomUUID().toString()); Hub.mine += q.optString("id") }; val op = q.remove("op") as String; Working.drop(c, key); val wait = goAsync(); val m = Model.live
         CoroutineScope(Dispatchers.Main).launch { try { withTimeout(9_000) { Hub.link(c).call(op, *q.keys().asSequence().map { it to q.get(it) }.toList().toTypedArray()).collect { } }; if (op == "say") m?.follow(q.optString("id")) }
