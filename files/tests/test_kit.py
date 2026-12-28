@@ -123,7 +123,8 @@ ms.append({"role": "tool", "_ok": True, "content": "Clicked into the house field
 ms += [{"role": "user", "content": "add a gift box"}, {"role": "user", "content": "from field should have my name"}]; v = t.wishes(q); assert "2. add a gift box" in v and "3. from field" in v and "7/24" in v and t.wishes(q) == ""
 st = lambda x: t.at_once({"steer": [{"content": x}]}); assert [st(x) for x in ("and add a gift box", "make it blue as well", "no, the other one", "7/24 is the house number", "you forgot the name", "stop")] == [False, False, True, True, True, True]
 C.Talk.locate, C.Talk.right_spot, C.Talk.unsure = spot; C.Talk.keep = keep_; C.HAND = hand
-t = talk(id="1" * 16); v = t.tool("chats_search", {"text": "Dumbledore cow plushie"}, r())[0]; assert "“dumbledore” was misheard" in v and "Cow plushie" in v, v; assert "No earlier chat" in t.tool("chats_search", {"text": "zebra violin"}, r())[0]
+t = talk(id="1" * 16); v = t.tool("chats_search", {"text": "Dumbledore cow plushie wizard"}, r())[0]; assert "No chat has “dumbledore”, “wizard”: perhaps misheard" in v and v.split("\n")[1].endswith("Cow plushie"), v; assert "No earlier chat" in t.tool("chats_search", {"text": "zebra violin"}, r())[0]
+assert "Cow plushie" in t.tool("chats_search", {"text": "what did we find about the cow"}, r())[0]
 # choosing how to pay is looked at once and asks nothing if it is harmless; paying is something else
 P = C.PICK.search; assert all(P(x) for x in ("Change payment link", "Scan and Pay with UPI radio button", "Use this payment method button", "the payment options link", 'the radio button next to "Scan and Pay with UPI"', "Pay by card option", "Proceed to buy button")) and not any(P(x) for x in ("Pay with UPI button", "Pay ₹584", "Place your order", "Confirm payment button", "Pay now", "Make payment button"))
 C.HAND = H_(); C.brain = lambda *a, **k: {"content": "TEXT: Paying with card 1001\nEFFECT: opens the list of ways to pay | HARMLESS"}; t = talk(tools=["screen"]); assert t.unsure(r(), "Click it", 5, 5, True) == 0 and t.unsure(r(), "Click it", 5, 5) == 2; C.brain = lambda *a, **k: {"content": "TEXT: Total 584\nEFFECT: pays 584 | FINAL"}; assert t.unsure(r(), "Click it", 5, 5, True) == 2; C.brain, C.HAND = keep_brain, hand
@@ -150,4 +151,13 @@ C.brain = brain; t.say("write about tea", ""); z = time.time()
 while t.run and time.time() - z < 20: time.sleep(.05)
 g = [x for x in steps if x]; assert g and g[-1]["scene"] == "write" and "Tea.txt" in g[-1]["title"] and len(g[0].get("live", "")) < len(g[-1]["live"]) and "Tea is good" in g[-1]["live"] and os.path.exists(H + "/Documents/Tea.txt"), (steps[:2], [m.get("content") for m in t.d["ms"]])
 C.brain = keep_brain
+# by meaning: private chats never get into it, only changed chats are read again, a deleted one is forgotten, no text is kept
+F_ = C.FIND; import contextlib, array; read = []; fake = lambda l: [array.array("f", (1, 0) if re.search("cow|animal", x) else (0, 1)) for x in l]
+@contextlib.contextmanager
+def reader(): yield lambda l: (read.append(list(l)), fake(l))[1]
+keep_f = F_.ready, F_.reader; F_.ready, F_.reader = lambda: True, reader; idx = T + "/find.idx"
+v = t.tool("chats_search", {"text": "stuffed animal"}, r())[0]; assert "Cow plushie" in v and v.startswith("1 earlier chat,"), v; every = " ".join(sum(read, [])); assert "SCOOBA" in every and "Zed" not in every and "plushie key" not in every and "secret tool" not in every
+raw = open(idx, "rb").read(); assert b"SCOOBA" not in raw and oct(os.stat(idx).st_mode)[-3:] == "600" and "b" * 16 not in str(F_.load(idx).keys()); n = len(read); t.tool("chats_search", {"text": "animal"}, r()); assert len(read) == n + 1  # only the question
+F_.forget(idx, "a" * 16); assert "a" * 16 not in F_.load(idx); F_.ready = lambda: (_ for _ in ()).throw(OSError("broken")); assert "Cow plushie" in t.tool("chats_search", {"text": "plushie"}, r())[0]; F_.ready, F_.reader = keep_f
+s_, l_ = F_.rank({"a": "cow plushie amazon", "b": "amazon order", "c": "amazon"}, ["cow", "amazon", "wizard"]); assert l_ == ["wizard"] and s_["a"] == 1 and s_["b"] < .5 and "c" in s_ and F_.words("what did we find about the cow plushie?") == ["cow", "plushie"] and F_.words("what is it") == ["what", "is", "it"]
 print("ok")

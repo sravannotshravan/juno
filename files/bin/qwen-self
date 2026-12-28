@@ -211,7 +211,7 @@ def restart(rels):
     if any(r.startswith("systemd/") for r in rels): sh("systemctl", "--user", "daemon-reload")
     need = {s for s in SERVICES if any(r == f"systemd/{s}.service" for r in rels)}
     if any(r.startswith("strata-ondemand/ondemand") for r in rels): need.add("strata-ondemand")
-    if any(r in ("bin/qwen-chat-link", "bin/qwen-chat-guide", "bin/qwen-chat-stats", "bin/qwen-picture", "bin/qwen-self", "bin/juno-models", "bin/juno-bench", "bin/juno-kit", "bin/juno-pdf", "bin/qwen-mail-link", "bin/qwen-mail") for r in rels): need.add("qwen-chat-link")
+    if any(r in ("bin/qwen-chat-link", "bin/qwen-chat-guide", "bin/qwen-chat-stats", "bin/qwen-picture", "bin/qwen-self", "bin/juno-models", "bin/juno-bench", "bin/juno-kit", "bin/juno-find", "bin/juno-pdf", "bin/qwen-mail-link", "bin/qwen-mail") for r in rels): need.add("qwen-chat-link")
     if any(r in ("bin/qwen-mail-link", "bin/qwen-mail") for r in rels): need.add("qwen-mail-link")
     if need:  # a moment later, so that an answer that is being given over the phone can still arrive
         time.sleep(1); sh("systemctl", "--user", "restart", *sorted(need), timeout=90)

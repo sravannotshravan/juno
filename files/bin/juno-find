@@ -1,0 +1,81 @@
+#!/usr/bin/python3 -I
+"""Finds earlier chats by what they are about, beside the search by words. A small model on the processor turns pieces of text into numbers; close numbers mean close meaning.
+
+The numbers are kept in find.idx, in Juno's own private folder, without the text. Chats with mail or private files never get into it. The model runs only for the moment of a search, never on the graphics card, and nothing leaves the laptop.
+"""
+import array, contextlib, glob, json, math, operator, os, re, secrets, socket, subprocess, threading, time, urllib.request
+HOME = os.path.expanduser("~"); LLAMA = os.environ.get("JUNO_FIND_LLAMA") or HOME + "/.local/share/llama"; MODEL = LLAMA + "/embed/all-MiniLM-L6-v2.gguf"; LOCK = threading.Lock(); VERSION = 1
+CLOSE = .40  # below this, two texts have nothing to do with each other
+def server():
+    l = [LLAMA + "/current/llama-server"] + sorted(glob.glob(LLAMA + "/b*/llama-server"), reverse=True); return next((os.path.realpath(x) for x in l if os.access(x, os.X_OK)), None)
+def ready(): return bool(server()) and os.path.isfile(MODEL)
+@contextlib.contextmanager
+def reader():
+    """The small model, only for as long as it is needed. Nobody else can ask it: it wants a key that is made up each time."""
+    s = server(); x = socket.socket(); x.bind(("127.0.0.1", 0)); port = x.getsockname()[1]; x.close(); key = secrets.token_hex(24)
+    p = subprocess.Popen([s, "-m", MODEL, "--embedding", "--pooling", "mean", "-ngl", "0", "-t", "6", "-c", "4096", "-b", "2048", "-ub", "2048", "-np", "4", "--host", "127.0.0.1", "--port", str(port)], env={"PATH": "/usr/bin:/bin", "HOME": HOME, "LLAMA_API_KEY": key, "CUDA_VISIBLE_DEVICES": "", "LD_LIBRARY_PATH": os.path.dirname(s)}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def ask(l):
+        out = []
+        for i in range(0, len(l), 32):
+            q = urllib.request.Request(f"http://127.0.0.1:{port}/v1/embeddings", json.dumps({"input": l[i:i + 32]}).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + key})
+            with urllib.request.urlopen(q, timeout=30) as r: d = sorted(json.load(r)["data"], key=lambda e: e["index"])
+            for e in d: n = math.sqrt(sum(v * v for v in e["embedding"])) or 1; out.append(array.array("f", (v / n for v in e["embedding"])))
+        return out
+    try:
+        end = time.time() + 12
+        while True:
+            if p.poll() is not None or time.time() > end: raise RuntimeError("the small model did not start")
+            try: urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1).close(); break
+            except OSError: time.sleep(.03)
+        yield ask
+    finally: p.kill(); p.wait()
+def pieces(title, said):
+    """A chat in pieces of a few sentences each."""
+    out = [str(title)[:300]]
+    for _, t in said: out += [t[i:i + 700] for i in range(0, min(len(t), 8000), 600)]
+    return [x for x in out[:400] if x.strip()]
+def load(path):
+    try:
+        with open(path, "rb") as f: head = json.loads(f.readline()); a = array.array("f"); a.frombytes(f.read())
+        if head["version"] != VERSION: return {}
+        w = head["width"]; out = {}
+        for i, (at, start, n) in head["chats"].items(): out[i] = (at, [a[(start + k) * w:(start + k + 1) * w] for k in range(n)])
+        return out
+    except (OSError, ValueError, KeyError, TypeError): return {}
+def save(path, d):
+    head, a, n = {}, array.array("f"), 0
+    for i, (at, l) in d.items():
+        head[i] = (at, n, len(l)); n += len(l)
+        for v in l: a.extend(v)
+    w = next((len(v) for _, l in d.values() for v in l), 384)
+    with open(os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f: f.write(json.dumps({"version": VERSION, "width": w, "chats": head}).encode() + b"\n" + a.tobytes())
+    os.replace(path + ".tmp", path)
+def forget(path, i):
+    """A chat was deleted."""
+    with LOCK:
+        d = load(path)
+        if d.pop(i, None): save(path, d)
+def close(path, chats, question, most=15):
+    """chats: {id: (changed, title, said)}, only those that may be known. Returns {id: (how close, the piece that fits best)}. What is new or changed is read first, for at most some seconds; the rest follows next time."""
+    if not ready() or not question.strip(): return {}
+    with LOCK, reader() as ask:
+        d = load(path); old = len(d); d = {i: v for i, v in d.items() if i in chats}; new = old != len(d); end = time.time() + most
+        for i, (at, title, said) in sorted(chats.items(), key=lambda x: -x[1][0]):
+            if i in d and d[i][0] == at: continue
+            if time.time() > end: break
+            d[i] = (at, ask(pieces(title, said))); new = True
+        if new: save(path, d)
+        q = ask([question[:900]])[0]; out = {}
+        for i, (_, l) in d.items():
+            if l: s, k = max((sum(map(operator.mul, q, v)), k) for k, v in enumerate(l)); out[i] = (s, (pieces(*chats[i][1:]) + [""] * len(l))[k])
+        best = max((s for s, _ in out.values()), default=0); return {i: v for i, v in out.items() if v[0] >= max(CLOSE, .72 * best)}
+FILLER = set("a about again all also an and any are as at be been by can chat chats could did do does earlier find for found from had has have he her him his how i in is it its last look me my of on one or our please previous regarding remember said search show she so some talk talked tell that the their them then there they thing this those time to up us was we were what when where which who why will with would yesterday you your".split())
+def words(text):
+    l = list(dict.fromkeys(w for w in re.findall(r"\w+", str(text or "").lower()) if len(w) > 1)); return [w for w in l if w not in FILLER] or l
+def rank(texts, want):
+    """texts: {id: all of a chat, its text}. How much of the question is in each, where rare words count more. Also the words that no chat has."""
+    n = len(texts); flat = {i: " " + " ".join(re.findall(r"\w+", t.lower())) + " " for i, t in texts.items()}; form = lambda w: f" {w[:-1] if len(w) > 4 and w.endswith('s') else w}" + (" " if len(w) < 4 else "")  # from the start of a word: "law" is not in "flaws"
+    has = {w: {i for i, t in flat.items() if form(w) in t} for w in want}; lost = [w for w in want if not has[w]]; value = {w: math.log(1 + n / len(has[w])) for w in want if has[w]}; total = sum(value.values())
+    few = len(want) * .3  # one word of many says little
+    return ({i: s / total for i in texts if (s := sum(v for w, v in value.items() if i in has[w])) and sum(i in h for h in has.values()) >= few} if total else {}), lost
+if __name__ == "__main__": print("ready" if ready() else "The small model or llama.cpp is missing: words still work.")

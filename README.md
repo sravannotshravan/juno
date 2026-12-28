@@ -24,7 +24,7 @@ A local assistant that chats, writes code, reads mail, uses the laptop's screen 
 - **Chats, codes, reads mail and makes pictures and videos**, all with models on the laptop.
 - **Uses the screen for you.** You see its name at the pointer and each click. Touch the mouse or a key and it stops at once.
 - **Asks before it matters.** Money, deleting, sending and private details are asked twice. You can answer from a notification on the phone, also when the app is closed.
-- **Checks its own work.** Before a document is done, Juno reads its screenshots again and compares prices, links and picks. On big jobs it keeps a file with the plan and the facts, and it can search your earlier chats.
+- **Checks its own work.** Before a document is done, Juno reads its screenshots again and compares prices, links and picks. On big jobs it keeps a file with the plan and the facts, and it can search your earlier chats, by words and by meaning.
 - **Shows what it is doing.** Small animations show whether it browses, reads, writes, remembers, codes or uses the computer, and **Show output** opens what comes out of a step. A live notification on Android has the current step, a progress bar while it compacts a long chat, and Stop. It is made for the status bar chip of Android 16 and for the islands and bars of phone makers, such as Samsung's Now Bar. Some Samsung phones label this notification "Gemini Intelligence" and give it a glowing background. That is the phone's own label: Juno has nothing to do with Gemini and sends nothing to it.
 - **Shows how full a chat is.** A context meter with two limits you can move: how long a chat may get, and when it is turned into notes.
 - **Takes screenshots, and drags and drops** files, cards, list items and sliders.
