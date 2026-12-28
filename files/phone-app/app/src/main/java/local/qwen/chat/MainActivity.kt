@@ -55,7 +55,7 @@ class Pane(val m: Model, val code: Boolean) {
     var title by mutableStateOf(""); var working by mutableStateOf(false); var trouble by mutableStateOf(""); var canRetry by mutableStateOf(false); var more by mutableStateOf(false); var loading by mutableStateOf(false); var sending by mutableStateOf(false)
     val asks = mutableStateListOf<Ask>(); val forms = mutableStateListOf<JSONObject>(); var deciding by mutableStateOf(false)
     var model by mutableStateOf(set.getString("model", "")!!); var online by mutableStateOf(false)
-    var tools by mutableStateOf(set.getStringSet("tools", ALL)!!.toSet()); var deep by mutableStateOf(set.getBoolean("deep", true))
+    var tools by mutableStateOf(set.getStringSet("tools", ALL)!!.toSet()); var deep by mutableStateOf(set.getBoolean("deep", true)); var temp by mutableStateOf(set.getFloat("temp", -1f))  // below 0: the model's own
     var folder by mutableStateOf(set.getString("folder", "")!!); var askFirst by mutableStateOf(true); var plan by mutableStateOf(false)
     var past by mutableStateOf(listOf<Past>()); var search by mutableStateOf(""); var pastNote by mutableStateOf("")
     var text by mutableStateOf(""); var photo by mutableStateOf<ByteArray?>(null); private var original: Uri? = null; private var up = ""; private var ext = ""; var photoInfo by mutableStateOf(""); var progress by mutableStateOf(""); var saving by mutableStateOf(""); var shape by mutableStateOf("")  // not empty: what you write is a picture to make
@@ -97,7 +97,7 @@ class Pane(val m: Model, val code: Boolean) {
         past = r.getJSONArray("items").objects().map { Past(it.getString("id"), it.getString("title"), it.getLong("ts"), it.getString("folder"), it.getString("path"), it.getBoolean("busy")) } } catch (e: Throwable) { pastNote = fail(e) } } }
     /** An empty screen for a new conversation. */
     fun fresh() { following?.cancel(); id = null; shots.evictAll(); bits.clear(); asks.clear(); forms.clear(); title = ""; trouble = ""; working = false; canRetry = false; loading = false; online = false; askFirst = true; plan = false; photo = null; docs.clear(); shape = ""; m.voice.quiet(); m.rest()
-        set.getString("model", "")!!.let { x -> if (m.models.any { it.id == x }) model = x }; tools = set.getStringSet("tools", ALL)!!.toSet(); deep = set.getBoolean("deep", true); set.getString("folder", "")!!.let { if (it.isNotEmpty()) folder = it } }
+        set.getString("model", "")!!.let { x -> if (m.models.any { it.id == x }) model = x }; tools = set.getStringSet("tools", ALL)!!.toSet(); deep = set.getBoolean("deep", true); temp = set.getFloat("temp", -1f); set.getString("folder", "")!!.let { if (it.isNotEmpty()) folder = it } }
     fun open(p: Past) { fresh(); id = p.id; title = p.title; if (code) folder = p.path; follow() }
     fun delete(p: Past) = run({ history() }) { one("delete", "mode" to mode, "id" to p.id); if (id == p.id) fresh() }
 
@@ -123,7 +123,7 @@ class Pane(val m: Model, val code: Boolean) {
             "more" -> { val i = e.getInt("i"); if (i < bits.size) bits[i] = bits[i].copy(text = bits[i].text + e.getString("v")) }
             "state" -> {
                 val was = working; val had = asks.size + forms.size; title = e.optString("title"); working = e.getBoolean("busy"); canRetry = e.optBoolean("retry"); more = e.optBoolean("more"); model = e.getString("model"); trouble = ""
-                if (e.has("tools")) { tools = e.getJSONArray("tools").strings().toSet(); deep = e.getBoolean("deep"); askFirst = e.getBoolean("ask") }
+                if (e.has("tools")) { tools = e.getJSONArray("tools").strings().toSet(); deep = e.getBoolean("deep"); temp = e.optDouble("temp", -1.0).toFloat(); askFirst = e.getBoolean("ask") }
                 if (e.has("folder")) { folder = e.getString("folder"); askFirst = e.getBoolean("ask"); plan = e.getString("agent") == "plan"; online = e.getBoolean("online") }
                 val a = e.getJSONArray("asks").objects().map { Ask(it.getString("id"), it.getString("title"), it.getString("what"), it.getString("detail"), it.optBoolean("all", true), it.word("yes", "Allow"), it.word("no", "Don't allow"), it.word("more", ""), it.word("mode", ""), it.optJSONObject("bill")?.toString() ?: "") }; if (a != asks.toList()) { asks.clear(); asks.addAll(a) }
                 val f = e.getJSONArray("forms").objects(); if (f.map { it.getString("id") } != forms.map { it.getString("id") }) { forms.clear(); forms.addAll(f) }
@@ -142,7 +142,7 @@ class Pane(val m: Model, val code: Boolean) {
         val my = id; val nonce = UUID.randomUUID().toString(); sending = true; trouble = ""; Working.start(app); m.viewModelScope.launch { delay(20_000); if (!working && !sending) m.rest() }
         run({ sending = false; progress = "" }) {
             val q = mutableListOf<Pair<String, Any?>>("mode" to mode, "id" to my, "text" to t, "photo" to p?.let { Base64.encodeToString(it, Base64.NO_WRAP) }, "model" to model, "nonce" to nonce); if (shape.isNotEmpty()) q += "picture" to shape
-            if (my == null) q += if (code) listOf("folder" to folder, "ask" to askFirst, "agent" to if (plan) "plan" else "build") else listOf("tools" to JSONArray(tools.toList()), "deep" to deep, "ask" to askFirst)
+            if (my == null) q += if (code) listOf("folder" to folder, "ask" to askFirst, "agent" to if (plan) "plan" else "build") else listOf("tools" to JSONArray(tools.toList()), "deep" to deep, "temp" to warm(temp), "ask" to askFirst)
             m.voice.hush(); if (p != null) q += "original" to upload()
             if (d.isNotEmpty()) q += "files" to JSONArray(d.map { x -> m.upload(x.uri!!, x.up, x.name) { progress = it }.put("name", x.name) })
             val r = one("say", *q.toTypedArray()); text = ""; photo = null; docs.removeAll(d)
@@ -160,13 +160,14 @@ class Pane(val m: Model, val code: Boolean) {
     fun decide(a: Ask, d: String) { if (deciding) return; deciding = true; run({ deciding = false }) { one("decide", "ask" to a.id, "decision" to d); if (d != "reject" && a.mode.isNotEmpty()) shape = if (d == "full") "video-full" else a.mode } }
     fun answer(f: JSONObject, a: JSONObject?) { if (deciding) return; deciding = true; run({ deciding = false }) { one("answer", "form" to f.getString("id"), "answer" to a) } }
     fun sendDraft(d: JSONObject, t: String) { if (deciding) return; deciding = true; run({ deciding = false }) { one("send", "id" to id, "draft" to d.getString("id"), "text" to t) } }
+    private fun warm(t: Float): Any = if (t < 0) "" else Math.round(t * 100) / 100.0
     /** Changes a choice for this conversation, or for new ones when none is open. */
     fun choose(k: String, v: Any) {
         if (id == null) when (k) {
-            "model" -> { model = v as String; if (m.models.find { it.id == v }?.online.isNullOrEmpty()) set.edit().putString("model", v).apply() }; "deep" -> { deep = v as Boolean; set.edit().putBoolean("deep", v).apply() }
+            "model" -> { model = v as String; if (m.models.find { it.id == v }?.online.isNullOrEmpty()) set.edit().putString("model", v).apply() }; "deep" -> { deep = v as Boolean; set.edit().putBoolean("deep", v).apply() }; "temp" -> { temp = v as Float; set.edit().putFloat("temp", v).apply() }
             "tools" -> { @Suppress("UNCHECKED_CAST") (v as Set<String>).let { tools = it; set.edit().putStringSet("tools", it).apply() } }
             "ask" -> askFirst = v as Boolean; "agent" -> plan = v == "plan"; "folder" -> { folder = v as String; set.edit().putString("folder", v).apply() }
-        } else run { one("set", "mode" to mode, "id" to id, k to if (v is Set<*>) JSONArray(v.toList()) else v) }
+        } else run { one("set", "mode" to mode, "id" to id, k to when { v is Set<*> -> JSONArray(v.toList()); k == "temp" -> warm(v as Float); else -> v }) }
     }
     fun pick(u: Uri) = m.viewModelScope.launch {
         photo = withContext(Dispatchers.IO) { try {

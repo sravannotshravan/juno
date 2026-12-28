@@ -23,8 +23,13 @@ While a prompt waits or runs, and for 10 minutes after the last one, the lock ke
 
 ## Choose or switch the model
 ~ change model pick select another which model use gemma nemotron nemochonk qwen
-On the phone: tap the model's name at the bottom, then pick one. In OpenCode: the model picker. The first message then loads it; the one before is unloaded first. Every model has the same tools for the setup, pictures, files and search. LIVE FACTS list the models there are. The Models page can also load and unload one by hand.
+On the laptop: click the model's name under the message box. On the phone: tap the options button there (the sliders). Then pick one. In OpenCode: the model picker. The first message then loads it; the one before is unloaded first. Every model has the same tools for the setup, pictures, files and search. LIVE FACTS list the models there are. The Models page can also load and unload one by hand.
 OpenCode (Code mode) has its own list in opencode.json: models added on the Models page are not in it.
+
+## The style of the answers: Creative, Balanced, Precise, temperature
+~ temperature style creative balanced precise copilot random freer words sampling preset slider
+In a chat, under the message box: on the laptop click the model's name, on the phone tap the options button (the sliders). Then Style of the answers. Creative (temperature 1.3, top_p 0.9) is freer with words, Precise (0.2) sticks to the likeliest ones, and Balanced sends nothing, so the model uses its own setting. The slider sets a temperature from 0 to 2, and the field next to it takes an exact one such as 0.73; an empty field means the model's own. The choice belongs to that chat, and new chats start with the last one picked while no chat was open.
+While Juno uses the screen, anything above 1 is left out, because a loose choice of words there is a wrong click. Checks and looking for things on the screen always use their own low temperature. Online models and Code mode use their own setting. Code: heat() and warmth() in files/bin/qwen-chat-link, test files/tests/test_style.py.
 
 ## The Models page: load, unload, get and delete models
 ~ models page settings loaded status idle working unload load start boot preload hugging face strata unsloth trending search get download model juno-models own.json
@@ -236,6 +241,7 @@ systemctl --user restart strata-ondemand (lock), qwen-chat-link (phone chat), qw
 ## Benchmarks
 ~ speed fast slow tokens per second how long time performance measured
 Measured 25 December 2026. Qwen4-35B: 92 tokens a second, loads in 23 s, reads about 2,000 tokens a second. NemoChonk: 39 a second, loads in 60 s, about 30 s for a photo. Nemotron Bolt: 81 a second, loads in 6 s. The three Gemma 4 models use small draft models since 26 December 2026 (mtp-*.gguf, --spec-type draft-mtp): E2B went from 134 to 172 a second for a story and 277 for code, E4B from 72 to 101 and 179, 26B from 47 to 47 and 60. They load in 3 to 7 s. All six passed the same eight tool checks. Picture 9 s, change 13 s, quick video 105 s, full video 16 min, Qwen to a finished picture 18 s, picture back to Qwen's answer 20 s.
+Qwen4-35B tuning, 28 December 2026: on nine mixed answers of 160 tokens at temperature 0 it writes 114 to 116 tokens a second, and up to about 150 on easy, repetitive text. Settings of a Windows guide for another engine were tried one at a time, one run each: 5 guesses ahead with a 0.35 cut-off 115, cut-off alone 112, 4 guesses 113, 6 processor cores 117, reading in pieces of 1,024 tokens 115 but long texts are read 28% slower, a graphics memory reserve of 320 MB 112, MTP instead of DFlash2 102. None is clearly better, so nothing was changed. 23 of 24 short reasoning questions were right, in 26 seconds.
 
 ## Improve this setup: one round
 ~ improve yourself self improvement better recursive evolve upgrade fix change how to change the setup

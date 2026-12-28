@@ -25,6 +25,7 @@ A local assistant that chats, writes code, reads mail, uses the laptop's screen 
 - **Uses the screen for you.** You see its name at the pointer and each click. Touch the mouse or a key and it stops at once.
 - **Asks before it matters.** Money, deleting, sending and private details are asked twice. You can answer from a notification on the phone.
 - **Manages its models.** Load, unload, download and delete them in the app, on the laptop or the phone.
+- **Answers in your style.** Creative, Balanced or Precise for each chat, or your own temperature.
 - **Has a test bench.** One model or all of them get random tasks on practice websites and apps, such as booking a hotel or sorting files, on screen or silently, with a scoreboard at the end.
 
 ## Start

@@ -416,6 +416,12 @@ class Same:
         k = (name, re.sub(r"\s+", " ", str(step(args))), re.sub(r"\d+", "#", str(res))[:400]); self.same = self.same + 1 if k == self.last else 1; self.last = k; self.bad = 0 if good else self.bad + 1
     def stuck(self): return self.same >= 6 or self.bad >= 8
     def warn(self): return self.same == 3 or self.bad == 4
+def heat(v):
+    """The temperature the user chose for a chat, or None for the model's own."""
+    return round(min(2, max(0, v)), 2) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v else None
+def warmth(t, hand):
+    """What the model is told about it. While it uses the screen it never gets freer than usual: a loose choice of words there is a wrong click."""
+    return {} if t is None or hand and t > 1 else {"temperature": t, **({"top_p": .9} if t > 1 else {})}
 class Talk:
     """One chat. The laptop keeps it, and goes on answering if the phone drops off."""
     def __init__(self, d): self.d, self.run, self.lock = d, None, threading.RLock()
@@ -446,7 +452,7 @@ class Talk:
                 if r["doing"]: out.append({"k": "tool", "title": r["doing"], "detail": "", "state": "run"})
                 for m in r["steer"]: c = m["content"]; out.append({"k": "user", "text": c if isinstance(c, str) else c[0]["text"], "photo": not isinstance(c, str), "state": "wait"})
         return out
-    def state(self): return {"title": self.d["title"], "busy": bool(self.run), "model": self.d["model"], "tools": self.d["tools"], "deep": self.d["deep"], "ask": self.d.get("ask", True), "asks": [{**{k: a[k] for k in ("id", "title", "what", "detail")}, "all": not a["risky"], **({"words": a["words"]} if a["words"] else {})} for a in list(ASKED.values()) if a["talk"] is self], "forms": []}
+    def state(self): return {"title": self.d["title"], "busy": bool(self.run), "model": self.d["model"], "tools": self.d["tools"], "deep": self.d["deep"], "temp": self.d.get("temp"), "ask": self.d.get("ask", True), "asks": [{**{k: a[k] for k in ("id", "title", "what", "detail")}, "all": not a["risky"], **({"words": a["words"]} if a["words"] else {})} for a in list(ASKED.values()) if a["talk"] is self], "forms": []}
     def context(self):
         room = max(8000, int(self.d["room"] * 2.6)); photos = model(self.d["model"])["photos"]; ms = []; shots = [m["_shot"] for m in self.d["ms"] if m.get("_shot")] if photos else []; n = len(shots); shots = shots[-1:] if is_online(self.d["model"]) or "qwen4" not in self.d["model"] else shots[max(0, (n - 3) // 4 * 4):]  # the last 3 to 6 pictures: four old ones go at once, because each time the model reads the chat again from there. Online they cost money, and small models mix them up
         done = next((k for k in range(len(self.d["ms"]) - 1, -1, -1) if self.d["ms"][k].get("_sum")), None); head = []
@@ -673,7 +679,7 @@ class Talk:
                 if same.stuck(): break
                 if same.warn(): hint = [{"role": "user", "content": "(Automatic note, not from the user: the last steps did not work or changed nothing. Do not repeat them. Look at the screen or the files as they are now, then try something different, or tell the user what is in the way.)"}]
                 tools = [t for k in self.kinds() for t in TOOLS[k]] + (PICTURE if os.path.isdir(COMFY_DIR) and not r.get("words") else []) + SETUP + CARDS + DAILY
-                extra = {} if self.d["deep"] else {"reasoning_effort": "none"}
+                extra = {**({} if self.d["deep"] else {"reasoning_effort": "none"}), **warmth(self.d.get("temp"), r["hand"])}
                 if r["hand"]: HAND.tell("Thinking…", "idle")
                 try: m = brain(self.context() + nudge0 + nudge + hint, see("text"), see("think"), model=self.d["model"], max_completion_tokens=4096 if self.d["room"] < 40000 else 16384, **({"tools": tools} if tools else {}), **extra)
                 except Steered: nudge = []; same = Same(); continue
@@ -1820,7 +1826,7 @@ def say(q, original=None, files=()):
     else:
         if not i:
             i = secrets.token_hex(8); now = int(time.time())
-            with TLOCK: TALKS[i] = Talk({"id": i, "title": qm.one_line(text, 60) or (files[0]["name"][:60] if files else "Photo"), "created": now, "updated": now, "model": mo["id"], "room": mo["room"], "tools": [t for t in TOOLS if t in (q.get("tools") if q.get("tools") is not None else TOOLS)], "deep": bool(q.get("deep", True)), "ask": q.get("ask", True) is not False, "ms": []})
+            with TLOCK: TALKS[i] = Talk({"id": i, "title": qm.one_line(text, 60) or (files[0]["name"][:60] if files else "Photo"), "created": now, "updated": now, "model": mo["id"], "room": mo["room"], "tools": [t for t in TOOLS if t in (q.get("tools") if q.get("tools") is not None else TOOLS)], "deep": bool(q.get("deep", True)), "temp": heat(q.get("temp")), "ask": q.get("ask", True) is not False, "ms": []})
         name = ""
         if original: os.makedirs(f"{CHATS}/{i}", mode=0o700, exist_ok=True); name = f"photo-{secrets.token_hex(4)}.{original[1]}"; shutil.move(original[0], f"{CHATS}/{i}/{name}")
         talk(i).say(text, photo, shape, name, files)
@@ -1839,6 +1845,7 @@ def op_set(q, dev, out):
             if "model" in q: m = model(q["model"]); t.d.update(model=m["id"], room=m["room"])
             if "tools" in q: t.d["tools"] = [x for x in TOOLS if x in q["tools"]]
             if "deep" in q: t.d["deep"] = bool(q["deep"])
+            if "temp" in q: t.d["temp"] = heat(q["temp"])
             if "ask" in q: t.d["ask"] = q["ask"] is not False
             t.save()
     changed(); out.put({"t": "ok"})

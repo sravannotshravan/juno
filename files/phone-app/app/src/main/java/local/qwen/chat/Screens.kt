@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -20,6 +21,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.window.*
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -90,7 +94,7 @@ private val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp
     m.film?.let { f -> Dialog({ m.film = null }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
         androidx.compose.ui.viewinterop.AndroidView({ c -> android.widget.VideoView(c).apply { setOnPreparedListener { it.isLooping = true }; setVideoPath(f.path); start() } }, Modifier.fillMaxWidth())
         IconButton({ m.film = null }, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 16.dp).size(56.dp), colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = .6f), contentColor = Color.White)) { Icon(R.drawable.ic_close, "Close") } } } }
-    if (options) ModalBottomSheet({ options = false }) { Options(m) { options = false } }
+    if (options) ModalBottomSheet({ options = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { Options(m) { options = false } }
     if (add) ModalBottomSheet({ add = false }, sheetState = rememberModalBottomSheetState(true)) { Column(Modifier.padding(bottom = 16.dp)) {
         val row = @Composable { icon: Int, t: String, d: String, on: Boolean, go: () -> Unit -> ListItem({ Text(t, color = if (on) Color.Unspecified else soft) }, Modifier.clickable(on) { add = false; go() }, supportingContent = { Text(d) }, leadingContent = { Icon(icon, null) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent)) }
         row(R.drawable.ic_folder, "Files on your laptop", "Look around, open files, or send and save them.", true) { all.filesOpen = true; all.look(if (m.code) m.folder else all.home) }
@@ -217,12 +221,27 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
         text = { Text(if (m.code) "For this task, it can change or overwrite any of your files and run commands without showing you first. A web page or file it reads could mislead it. Your OpenCode rules on the laptop still apply, such as asking before rm."
             else "For this chat, it can change your files, run commands and use your screen without showing you first. A web page, file or anything on the screen could mislead it. It still asks for private files and risky commands, and for every step once it has read your mail.") })
 }
-@Composable fun Options(m: Pane, close: () -> Unit) = Column(Modifier.padding(20.dp, 0.dp, 20.dp, 32.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for ideas and stories."), Triple("Balanced", -1f, "The model's own setting. Good for most things."), Triple("Precise", .2f, "Sticks to the likeliest words. Good for facts and code."))
+@Composable fun Styles(m: Pane) = Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Text("Style of the answers", style = MaterialTheme.typography.titleMedium)
+    if (m.m.models.find { it.id == m.model }?.online?.isNotEmpty() == true) { Text("Online models use their own setting.", color = soft, style = MaterialTheme.typography.bodySmall); return@Column }
+    var t by remember(m.temp) { mutableFloatStateOf(m.temp) }; val own = t < 0; val now = STYLES.find { kotlin.math.abs(it.second - t) < .005f || it.second < 0 && t < 0 }
+    val show = { if (t < 0) "" else java.math.BigDecimal(Math.round(t * 100)).movePointLeft(2).stripTrailingZeros().toPlainString() }; var typed by remember(m.temp) { mutableStateOf(show()) }; val focus = LocalFocusManager.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(9.dp)).padding(4.dp), Arrangement.spacedBy(4.dp)) { STYLES.forEach { s -> val on = s === now
+        Box(Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent).selectable(on, role = androidx.compose.ui.semantics.Role.RadioButton) { t = s.second; typed = show(); m.choose("temp", t) }.heightIn(min = 44.dp), Alignment.Center) { Text(s.first, color = if (on) MaterialTheme.colorScheme.onPrimary else soft, style = MaterialTheme.typography.labelLarge, maxLines = 1) } } }
+    Text(now?.third ?: "Your own temperature.", style = MaterialTheme.typography.bodySmall, color = soft)
+    val keep = rememberUpdatedState { val v = typed.replace(',', '.').toFloatOrNull(); if (typed.isBlank()) t = -1f else if (v != null) t = Math.round(v.coerceIn(0f, 2f) * 100) / 100f; typed = show(); if (kotlin.math.abs(t - m.temp) > .004f) m.choose("temp", t) }
+    DisposableEffect(Unit) { onDispose { keep.value() } }  // typed, and the sheet pulled down
+    Row(verticalAlignment = Alignment.CenterVertically) { Text("Temperature"); Slider(if (own) 1f else t, { t = Math.round(it * 10) / 10f; typed = show() }, Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = "Temperature" }, valueRange = 0f..2f, steps = 19, onValueChangeFinished = { m.choose("temp", t) })
+        var had by remember { mutableStateOf(false) }; val at = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }; val ime = WindowInsets.isImeVisible
+        LaunchedEffect(had, ime) { if (had && ime) { kotlinx.coroutines.delay(350); at.bringIntoView() } }  // stays in view above the keyboard
+        OutlinedTextField(typed, { x -> typed = x.filter { it.isDigit() || it in ".," }.take(4) }, Modifier.width(84.dp).bringIntoViewRequester(at).semantics { contentDescription = "Exact temperature, from 0 to 2" }.onFocusChanged { if (had && !it.isFocused) keep.value(); had = it.isFocused }, placeholder = { Text("Own") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { focus.clearFocus() }) }
+}
+@Composable fun Options(m: Pane, close: () -> Unit) = Column(Modifier.imePadding().padding(20.dp, 0.dp, 20.dp, 32.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
     Text("Model", style = MaterialTheme.typography.titleMedium)
     m.m.models.filter { !m.code || it.online.isEmpty() }.forEach { x -> Row(Modifier.fillMaxWidth().clickable { m.choose("model", x.id); close() }, verticalAlignment = Alignment.CenterVertically) { RadioButton(x.id == m.model && !m.online, { m.choose("model", x.id); close() }); Column { Text(x.name); if (x.online.isNotEmpty()) Text("${x.online}. Online, costs money on your key", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) else if (!x.photos) Text("Can't see photos", style = MaterialTheme.typography.bodySmall, color = soft) } } }
     Text("Changing models takes a minute or more, because the laptop has to load the other one.", style = MaterialTheme.typography.bodySmall, color = soft); if (!m.code) TextButton({ close(); m.m.keysOpen = true; m.m.key(null) }, contentPadding = PaddingValues(0.dp)) { Text("Add your own API key") }; HorizontalDivider(Modifier.padding(vertical = 4.dp))
     if (m.code) CodeChoices(m) else {
-        Toggle("Think first", "Slower, but better at hard questions.", m.deep) { m.choose("deep", it) }
+        Styles(m); Toggle("Think first", "Slower, but better at hard questions.", m.deep) { m.choose("deep", it) }
         Toggle("Read answers aloud", "With your phone's own voice.", m.m.voice.aloud) { m.m.voice.choose("aloud", it) }
         Toggle("Send when I stop talking", "Otherwise you can check the text first.", m.m.voice.handsFree) { m.m.voice.choose("handsFree", it) }
         AskFirst(m, "It asks before each change and command, and before using the screen.", "In this chat it changes files, runs commands and uses the screen without asking. It still asks for risky things, like deleting.")

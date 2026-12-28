@@ -41,6 +41,7 @@ Check everything with `./install.sh check`.
 | See what it has learned | Menu, then **Learned**: memories, lessons, shortcuts and tools. Delete what is wrong. |
 | Go on with a task that got stuck | **Continue**, or tell it what to do. |
 | Load, unload, get or delete a model | **Settings**, **Models**. The bin deletes a model with its files. |
+| Make answers freer or stricter | Under the message box, click the model's name (laptop) or tap the options button (phone), **Style of the answers**: **Creative**, **Balanced** or **Precise**, or set the temperature yourself. |
 | See how well a model uses the screen | **Settings**, **Test bench**. One model or all get random tasks on practice websites and apps, on screen or silently. Then you see a scoreboard. |
 | Stop Juno while it uses the screen | Move the mouse or press a key, or the red **Stop** in the bar at the top of the app. |
 | Answer Juno's questions from the phone | Tap an answer on the notification. The phone has to be unlocked. |
