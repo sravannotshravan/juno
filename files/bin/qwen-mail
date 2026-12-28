@@ -465,13 +465,14 @@ def awake():
 def chat(messages, on_text=None, on_think=None, **extra):
     """One answer from Qwen. on_text and on_think get the whole answer / thinking so far each time more arrives."""
     l = json.load(urllib.request.urlopen(API + "/models", timeout=5))["data"]; ids = next((m["id"] for m in l if (m.get("status") or {}).get("value") == "loaded"), l[0]["id"])  # whichever model is loaded
-    d = {"model": ids, "max_completion_tokens": 8192, "messages": messages, "stream": True, **extra}
-    text, think, calls, end = "", "", {}, None
+    d = {"model": ids, "max_completion_tokens": 8192, "messages": messages, "stream": True, "stream_options": {"include_usage": True}, **extra}
+    text, think, calls, end, used = "", "", {}, None, 0
     with urllib.request.urlopen(urllib.request.Request(API + "/chat/completions", json.dumps(d).encode(), {"Content-Type": "application/json"}), timeout=1900) as r:  # it may wait for its turn on the graphics card
         for line in r:
             if not line.startswith(b"data:") or line[5:].strip() == b"[DONE]": continue
             j = json.loads(line[5:])
             if j.get("error"): raise RuntimeError(f"Qwen had a problem: {one_line(j['error'], 160)}")
+            used = (j.get("usage") or {}).get("prompt_tokens") or used
             for c in j.get("choices") or []:
                 g = c.get("delta") or {}; end = c.get("finish_reason") or end
                 if g.get("reasoning_content"):
@@ -485,7 +486,7 @@ def chat(messages, on_text=None, on_think=None, **extra):
                     k["id"] = t.get("id") or k["id"]
                     for n in ("name", "arguments"): k["function"][n] += (t.get("function") or {}).get(n) or ""
     if end not in ("stop", "tool_calls"): raise RuntimeError("Qwen did not finish its answer")
-    m = {"role": "assistant", "content": text}
+    m = {"role": "assistant", "content": text, "_used": used}
     if calls: m["tool_calls"] = [calls[k] for k in sorted(calls)]
     return m
 

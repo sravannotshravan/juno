@@ -23,7 +23,10 @@ A local assistant that chats, writes code, reads mail, uses the laptop's screen 
 
 - **Chats, codes, reads mail and makes pictures and videos**, all with models on the laptop.
 - **Uses the screen for you.** You see its name at the pointer and each click. Touch the mouse or a key and it stops at once.
-- **Asks before it matters.** Money, deleting, sending and private details are asked twice. You can answer from a notification on the phone.
+- **Asks before it matters.** Money, deleting, sending and private details are asked twice. You can answer from a notification on the phone, also when the app is closed.
+- **Shows what it is doing.** A live notification on Android has the current step, a progress bar while it compacts a long chat, and Stop. It is made for the status bar chip of Android 16 and for the islands and bars of phone makers, such as Samsung's Now Bar.
+- **Shows how full a chat is.** A context meter with two limits you can move: how long a chat may get, and when it is turned into notes.
+- **Takes screenshots, and drags and drops** files, cards, list items and sliders.
 - **Manages its models.** Load, unload, download and delete them in the app, on the laptop or the phone.
 - **Answers in your style.** Creative, Balanced or Precise for each chat, or your own temperature.
 - **Has a test bench.** One model or all of them get random tasks on practice websites and apps, such as booking a hotel or sorting files, on screen or silently, with a scoreboard at the end.

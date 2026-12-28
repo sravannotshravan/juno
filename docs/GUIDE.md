@@ -42,15 +42,18 @@ Check everything with `./install.sh check`.
 | Go on with a task that got stuck | **Continue**, or tell it what to do. |
 | Load, unload, get or delete a model | **Settings**, **Models**. The bin deletes a model with its files. |
 | Make answers freer or stricter | Under the message box, click the model's name (laptop) or tap the options button (phone), **Style of the answers**: **Creative**, **Balanced** or **Precise**, or set the temperature yourself. |
+| See how full a chat is, and change the limits | Click or tap the small ring with the percentage: **Context limit** and **Compaction limit**. |
+| Get a screenshot | Ask for it, or use the plus button. It is saved in Pictures/Screenshots. |
 | See how well a model uses the screen | **Settings**, **Test bench**. One model or all get random tasks on practice websites and apps, on screen or silently. Then you see a scoreboard. |
 | Stop Juno while it uses the screen | Move the mouse or press a key, or the red **Stop** in the bar at the top of the app. |
-| Answer Juno's questions from the phone | Tap an answer on the notification. The phone has to be unlocked. |
+| Answer Juno's questions from the phone | Tap an answer on the notification. The phone has to be unlocked. They come at any time while **Settings**, **Always listen** is on, which uses some battery. |
+| See what Juno is doing, on the phone | The live notification shows each step, with **Stop**. On a Galaxy it is in the Now Bar from One UI 8.5 on. |
 | Have it play a game | Just ask. It doesn't check each move, only what costs money, signs in or shares something. |
 | Free the graphics card, for a game | `qwen stop`, and close the ComfyUI window. |
 
 While Juno uses the screen, its name is at the pointer and each click is shown there. When you take over the mouse or keyboard, it stops at once and says **Manual takeover**. Write “continue” to let it go on.
 
-Anything about money, or that deletes, overwrites, sends something or shares private details, is asked twice, whatever you have switched off.
+Anything about money, or that deletes, overwrites, sends something or shares private details, is asked twice, whatever you have switched off. If the page says that something costs nothing, once is enough. Searching, filtering and refusing cookies are not asked about.
 
 A long task doesn't stop by itself after some steps: the model writes notes on what is done and goes on from them.
 
@@ -115,7 +118,7 @@ qwen-self undo                      # back to the version before
 | The phone can't connect | The laptop must be on, awake and online. `systemctl --user restart qwen-chat-link` |
 | “The Strata app has a model loaded” | Unload it in the Strata app. The lock can't manage that one. |
 | Juno stops by itself while it uses the screen | It takes any real mouse, touchpad or key as you taking over. Look for something that touches them. |
-| No questions on the phone | Allow notifications for Juno on the phone. They come only while something is running. |
+| No questions on the phone | In the app: **Settings**, **Notifications**. Allow them and switch on **Always listen**. If they come late, set Juno's battery use to Unrestricted. |
 | Clicks land in the wrong place | Right-click **Juno**, **Calibrate the screens** |
 | OpenSky doesn't start | `./setup.sh 07` |
 | OpenSky looks at the wrong screen | Right-click its icon, **Choose the screen again** |

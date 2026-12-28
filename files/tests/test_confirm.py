@@ -140,4 +140,21 @@ for goal in ("the Delete key", "the Submit button", "New game button", "the gree
 for goal in ("Buy 100 coins", "Pay ₹99", "the Share button", "Upgrade to premium", "Sign in with Google", "Allow cookies", "Post your score", "Delete account", "Get 50 gems", "Send to a friend"): assert not game("play Wordle", goal=goal), goal
 for title, app in (("Inbox - Gmail - Google Chrome", "Google Chrome"), ("Home", "Files"), ("Terminal", "Ptyxis"), ("Checkout - Shop - Google Chrome", "Google Chrome"), ("My Drive - Google Drive", "Google Chrome"), ("Your account - Google Chrome", "Google Chrome")): assert not game("play Wordle", title, app), title
 for text in ("play some music", "delete the old notes", "buy the chess set", "what is on my screen?"): assert not game(text), text
+# words that only sound final are not asked about; what really is final still is, twice
+H_ = "TEXT: Jobs\nEFFECT: %s | HARMLESS"
+for x in ("opens the job posting", "submits the search and shows jobs", "removes the location filter", "clears all filters", "closes the cookie banner without sharing", "shows public jobs"): assert C.judge(H_ % x) == 0, x
+for x in ("posts the message", "submits the application", "removes the job alert", "submits the form", "deletes the search history and account", "removes the photo", "clears the filter and sends the form", "shares the job posting"): assert C.judge(H_ % x) == 2, x
+assert C.judge("TEXT: Delete 14 photos?\nEFFECT: removes the filter | HARMLESS") == 2 and C.judge("TEXT: a\nEFFECT: submits the search | FINAL") == 2
+for t in ("The 'Continue without accepting' button at the bottom right of the cookie banner", "Reject all cookies button", "Only necessary button", "the job posting for AI Engineer in the list"): assert do("screen_click", {"target": t}) == (0, True, True, 0), (t, asked)
+for t in ("Accept all cookies", "the Continue button", "Yes button", "Decline the invitation, confirm"): assert do("screen_click", {"target": t}, look="hard to say")[0] == 1, t
+for t in ("the “Remove filter” chip", "Checkout button", "the video “How to delete files”"): assert do("screen_click", {"target": t}) == (0, True, True, 1) and do("screen_click", {"target": t}, look="TEXT: a\nEFFECT: pays | FINAL")[0] == 2 and do("screen_click", {"target": t}, look="")[0] == 1, t
+for t in ("Checkout and pay ₹499", "Delete video button", "Remove account", "Send money to the shop “Checkout”", "Place order at checkout", "Discard changes"): assert do("screen_click", {"target": t})[0] == 2, t
+assert do("screen_type", {"text": "India", "into": "Location field", "enter": True}, app="Google Chrome", title="Careers")[0] == 0 and do("screen_type", {"text": "India", "into": "Location field", "enter": True}, app="Google Chrome", title="Checkout – Shop", look="TEXT: Total\nEFFECT: pays | FINAL")[0] >= 2
+seen_ = {"stop": False}; k = {("click The odd Continue button", "Files")}; assert do("screen_click", {"target": "The odd Continue button"}, look="unclear")[0] == 1 and do("screen_click", {"target": "The odd Continue button"}, look="unclear", fine=k)[0] == 0 and do("screen_click", {"target": "The odd Continue button"}, look="| FINAL", fine=k)[0] == 2
+# what costs nothing needs one OK, and only when the page says so and nothing follows later
+real_bill = C.Talk.bill
+for total, more, n in (("₹0", {}, 1), ("Free", {}, 1), ("$0.00", {}, 1), ("₹499", {}, 2), ("", {}, 2), ("₹0", {"rows": [["After 7 days", "₹499"]]}, 2), ("₹0", {"item": "Free trial"}, 2), ("₹0", {"pay": "Visa card"}, 2), ("Free delivery, ₹20", {}, 2)):
+    C.Talk.bill = lambda s, r, g, b={"seller": "", "item": "Ticket", "total": total, "pay": "", "refund": "", "rows": [], **more}: b
+    assert do("screen_click", {"target": "Place your order"})[:3] == (n, True, True), (total, more, asked); assert do("screen_click", {"target": "Delete"})[0] == 2 and do("screen_click", {"target": "Start free trial, buy"})[0] == 2 and do("screen_click", {"target": "Send"})[0] == 2
+C.Talk.bill = real_bill
 print("ok")

@@ -298,6 +298,23 @@ class Screen:
             self.do("NotifyPointerMotionAbsolute", "udd", v["node"], x, y)
             if (rx, ry) != (1, 1): self.do("NotifyPointerMotion", "dd", x * (1 - rx), y * (1 - ry))
         self.at = (x, y); time.sleep(PAUSE)
+    def drag(self, q):
+        """Like a hand: take hold, pull a little so that the app sees a drag, glide over, wait until the target is ready, let go. Letting go at once is what most apps take for a click or miss."""
+        x, y, x2, y2 = (float(q[k]) for k in ("x", "y", "x2", "y2")); hold = KEYS.get(q.get("hold") or ""); far = max(abs(x2 - x), abs(y2 - y)); n = max(8, min(24, round(far / 25))); down = False
+        self.move(x, y); time.sleep(.12)
+        try:
+            self.played(); self.do("NotifyPointerButton", "iu", 0x110, 1); down = True; time.sleep(.18)
+            for k in (.012, .03): i = min(1, k * 1000 / max(far, 1)); self.move(x + (x2 - x) * i, y + (y2 - y) * i, slide=True)
+            if hold: self.key(hold, 1)  # only now: before, it would change what is selected
+            start = min(1, 30 / max(far, 1))
+            for i in range(1, n + 1): e = i / n; e = start + (1 - start) * e * e * (3 - 2 * e); self.move(x + (x2 - x) * e, y + (y2 - y) * e, slide=True)
+            time.sleep(.25)
+            for d in (2, -2): self.do("NotifyPointerMotion", "dd", float(d), 0.0); time.sleep(.06)  # many targets light up only when something moves over them
+            time.sleep(.35)
+        finally:
+            if down: self.do("NotifyPointerButton", "iu", 0x110, 0); time.sleep(.05)
+            if hold: self.key(hold, 0)
+        self.played()
     def shown(self, v): return v["size"] or self.pixels(v)
     def pixels(self, v):
         """The size of the picture as it is right now. On a scaled screen it is larger than the size that the pointer is counted in."""
@@ -364,6 +381,11 @@ class Screen:
         if op == "ready": self.ready(); return {}
         if op == "part": return self.part(q["x"], q["y"], q["share"], q.get("tall"))
         if op == "look": return self.shot(q.get("screen"))
+        if op == "save":  # the last picture as it was, in full size
+            im = self.full; w, h = im.size
+            if q.get("box"): l, t, r, b = (min(1000, max(0, float(i))) for i in q["box"]); im = im.crop((round(l / 1000 * w), round(t / 1000 * h), max(round(l / 1000 * w) + 1, round(r / 1000 * w)), max(round(t / 1000 * h) + 1, round(b / 1000 * h))))
+            with open(q["path"], "xb") as f: im.save(f, "PNG")
+            return {"size": list(im.size)}
         if op == "scroll" and q.get("x") is None and (w := next((w for w in windows() if w["front"] and w.get("box") and self.views and w.get("at") == list(self.views[self.on]["at"])), None)): a, b, c, d = w["box"]; q = {**q, "x": min(max((a + c) / 2, 5), 995), "y": min(max((b + d) / 2, 60), 940)}  # not where the pointer was left, such as on a list at the side
         if op in ("click", "scroll") and q.get("x") is not None: self.move(q["x"], q["y"])
         was = self.small() if op in ("click", "key", "type") and "wait" not in q else None
@@ -378,9 +400,7 @@ class Screen:
                 if hold: self.key(hold, 0)
             if not b: time.sleep(.8)  # only pointing: give what opens under the pointer time
         elif op == "drag":
-            self.move(q["x"], q["y"]); self.played(); self.do("NotifyPointerButton", "iu", 0x110, 1); time.sleep(.1)
-            for i in range(1, 11): self.move(q["x"] + (q["x2"] - q["x"]) * i / 10, q["y"] + (q["y2"] - q["y"]) * i / 10, slide=True)
-            self.do("NotifyPointerButton", "iu", 0x110, 0); self.played()
+            self.drag(q)
         elif op == "scroll":
             d = q.get("direction", "down"); n = max(1, min(20, int(q.get("amount") or 6)))
             for _ in range(n): self.do("NotifyPointerAxisDiscrete", "ui", 1 if d in ("left", "right") else 0, 1 if d in ("down", "right") else -1); time.sleep(.02)

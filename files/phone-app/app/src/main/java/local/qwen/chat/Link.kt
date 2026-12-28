@@ -73,7 +73,7 @@ class Link(private val context: Context, val store: Store) {
     /** Sends one request and passes on each event. Safe to repeat: a send carries a one-time number the laptop checks. */
     fun call(op: String, vararg q: Pair<String, Any?>, to: Pair<String, String?>? = null): Flow<JSONObject> = flow {
         val (id, relay) = to ?: ((laptop ?: throw LinkError("Pair with your laptop first.", true)) to store["relay"])
-        val slow = op in setOf("hub", "hub_files", "model_do")  // looking around on Hugging Face and unloading take their time
+        val slow = op in setOf("hub", "hub_files", "model_do", "screenshot")  // looking around on Hugging Face and unloading take their time
         val body = JSONObject().apply { q.forEach { (k, v) -> put(k, v) }; put("op", op) }.toString().toByteArray()
         var got = false
         for (attempt in 0..1) {
@@ -83,7 +83,7 @@ class Link(private val context: Context, val store: Store) {
                 withTimeout(90_000) { send.writeAll(body); send.finish() }
                 val line = ByteArrayOutputStream(); var done = false
                 while (true) {
-                    val b = withTimeout(if (slow) 360_000 else 45_000) { recv.read(65536u) }
+                    val b = withTimeout(if (slow) 360_000 else if (op == "watch") 100_000 else 45_000) { recv.read(65536u) }
                     if (b.isEmpty()) break
                     for (x in b) if (x == '\n'.code.toByte()) {
                         val e = JSONObject(line.toString("UTF-8")); line.reset(); got = true
