@@ -2,6 +2,8 @@
 import importlib.machinery, importlib.util, json, os, sys, tempfile, threading, time
 T = tempfile.mkdtemp(); os.environ["QWEN_CHAT_DIR"] = T; sys.dont_write_bytecode = True
 p = os.path.dirname(os.path.abspath(__file__)) + "/../bin/qwen-chat-link"; l = importlib.machinery.SourceFileLoader("juno", p); C = importlib.util.module_from_spec(importlib.util.spec_from_loader("juno", l)); l.exec_module(C)
+def new(n, f): l = importlib.machinery.SourceFileLoader(n, os.path.dirname(p) + "/" + f); m = importlib.util.module_from_spec(importlib.util.spec_from_loader(n, l)); l.exec_module(m); return m
+C.KIT, C.PDF = new("juno_kit", "juno-kit"), new("juno_pdf", "juno-pdf")  # the versions of this folder, not the installed ones
 C.CHATS = T + "/chats"; C.changed = lambda *a: None; C.GUIDE.tips = lambda a: ""; open(T + "/screen-token", "w").close(); C.time.sleep = lambda n, s=time.sleep: s(min(n, .01))
 old, script = T + "/there.txt", T + "/clean.sh"; open(old, "w").write("one\ntwo\n"); open(script, "w").write("cd /tmp\nrm -rf stuff\n")
 for c in ("rm a", "cd x && rm -rf y", "find . -name '*.o' -delete", "git reset --hard", "git push", f"echo hi > {old}", f"cp a {old}", f"mv a {old}", f"bash {script}", "pip uninstall x", "python3 -c 'import shutil; shutil.rmtree(\"x\")'", "sqlite3 a 'DROP TABLE x'", "sudo apt purge vim", "gh repo delete x"): assert C.final_command(c, T), c

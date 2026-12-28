@@ -66,4 +66,18 @@ v = t.tool("make_plot", {"kind": "line", "title": "T", "x": ["Mon", "Tue"], "ser
 for kind in ("bar", "pie", "hist", "scatter"): K.plot(T + f"/{kind}.png", {"kind": kind, "x": [1, 2, 3], "series": '[{"name": "a", "y": [3, 4, 5]}]'}); assert os.path.getsize(T + f"/{kind}.png") > 5000
 assert "have to be the same" in fails(K.plot, T + "/x.png", {"kind": "line", "x": [1], "series": [{"y": [1, 2]}]}); v = t.tool("look_at_file", {"path": F + "/a/plan.pdf"}, r()); assert v[2]["_shot"] and "page 1 of" in v[0]
 assert "Only sites on the internet" in fails(K.public, "localhost") and "Only sites" in fails(K.public, "192.168.1.1")
+# documents: screenshots with spaces in their names, real links, and mistakes that code can find
+from PIL import Image
+S_ = H + "/Pictures/Screenshots"; os.makedirs(S_); pic = S_ + "/Juno 2026-12-28 21-09-05 (1).png"; Image.new("RGB", (1853, 1048), "#e2980c").save(pic); Image.new("RGB", (90, 60), "red").save(S_ + "/b c.webp"); q = f"{F}/a/pics"
+text = f"# Cows\n![the cow]({pic})\n\n![](<{S_}/b c.webp>)\n\n![]({S_.replace('Screenshots', 'Screenshots')}/b%20c.webp)\n\n- [One](https://shop.example/p/itm1?pid=A&x=1)\n- **Link:** https://shop.example/dp/B0HNVQZGS4\n\n| A | B |\n|---|---|\n| x | [two](https://shop.example/dp/2) |\n"
+for e in ("docx", "pdf"):
+    v = t.tool("make_document", {"path": f"{q}.{e}", "text": text}, r()); assert "3 pictures, 3 links" in v[0] and "not right" not in v[0], v[0]
+z = zipfile.ZipFile(q + ".docx"); rel, x = z.read("word/_rels/document.xml.rels").decode(), z.read("word/document.xml").decode(); assert x.count("<w:drawing>") == 3 and x.count("<w:hyperlink ") == x.count("</w:hyperlink>") == 3 and "pid=A&amp;x=1" in rel and "![" not in x and [n for n in z.namelist() if "media" in n] == ["word/media/image1.png", "word/media/image2.png"], (z.namelist(), rel)
+import xml.dom.minidom
+for n in z.namelist():
+    if n.endswith((".xml", ".rels")): xml.dom.minidom.parseString(z.read(n))
+subprocess.run(["libreoffice", f"-env:UserInstallation=file://{T}/lo", "--headless", "--convert-to", "pdf", "--outdir", T, q + ".docx"], capture_output=True, timeout=90); assert len(subprocess.run(["pdfimages", "-list", T + "/pics.pdf"], capture_output=True, text=True).stdout.splitlines()) >= 5
+v = fails(lambda: t.tool("make_document", {"path": q + "2.docx", "text": "# A\n![](~/Pictures/nothing here.png)"}, r())); assert "nothing here.png" in v and not os.path.exists(q + "2.docx"), v
+D = C.Talk.doubts; assert len(D("- **Price:** ₹499 (MRP ₹2,299, 62% off)\n- ₹199 (MRP ₹778, 77% off)\n- ₹341 (MRP ₹769, 45% off)")) == 3 and not D("₹529 (MRP ₹999, 47% off)\n₹401 (MRP ₹999, 60% off)\n₹990 (MRP ₹1,500, 34% off)\n₹849 (MRP ₹1,499, 43% off)\nhttps://www.flipkart.com/x/p/itm9?pid=S&q=cow")
+v = t.tool("make_document", {"path": q + "3.docx", "text": "# A\n[View](https://www.amazon.in/s?k=run+cow)"}, r())[0]; assert "not right yet" in v and "only open a search" in v, v
 print("ok")

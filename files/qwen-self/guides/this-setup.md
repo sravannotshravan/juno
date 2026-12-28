@@ -179,7 +179,7 @@ Juno shows cards instead of text where that is clearer (tool show_card): options
 
 ## Documents: PDF, Word, PowerPoint, Excel, and graphs
 ~ pdf make document word docx powerpoint ppt pptx slides presentation excel xlsx spreadsheet table layout broken words libreoffice markdown juno-pdf plot graph
-make_document lays out Markdown or an HTML file; the ending decides: .pdf, .docx, .pptx or .xlsx. In PowerPoint every ## starts a slide. In Excel every table is a sheet, and formulas work. Then Juno looks at the first page. make_plot draws line, bar, scatter, pie and histogram graphs. By hand: juno-pdf OUT.pdf FILE.md. Don't use LibreOffice to turn HTML into a PDF: it breaks words in narrow columns.
+make_document lays out Markdown or an HTML file; the ending decides: .pdf, .docx, .pptx or .xlsx. Word and PDF files hold pictures and links that can be clicked. A picture that isn't there stops it, instead of being left out. Juno is told when a discount doesn't fit its prices or a link only opens a search, and corrects that first. In PowerPoint every ## starts a slide. In Excel every table is a sheet, and formulas work. Then Juno looks at the first page. make_plot draws line, bar, scatter, pie and histogram graphs. By hand: juno-pdf OUT.pdf FILE.md. Don't use LibreOffice to turn HTML into a PDF: it breaks words in narrow columns.
 
 ## Reminders and planned tasks
 ~ schedule scheduled task remind reminder later every day weekly automatic routine planned cancel cron

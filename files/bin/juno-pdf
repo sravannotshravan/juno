@@ -4,7 +4,7 @@
   juno-pdf OUT.pdf [--title "..."] < text.md        or        juno-pdf OUT.pdf FILE.md|FILE.html
 The page is drawn by Edge or Chrome with no access to the network and without scripts. Prints the number of pages.
 """
-import base64, html, html.parser, os, re, subprocess, sys, tempfile
+import base64, html, html.parser, os, re, subprocess, sys, tempfile, urllib.parse
 BROWSERS = ("/usr/bin/google-chrome", "/usr/bin/microsoft-edge", "/usr/bin/chromium")
 CSS = """@page{size:A4;margin:17mm 16mm 18mm;@bottom-right{content:counter(page) " / " counter(pages);font:9pt 'Ubuntu Sans',sans-serif;color:#6b7c7c}@bottom-left{content:"TITLE";font:9pt 'Ubuntu Sans',sans-serif;color:#6b7c7c}}
 *{box-sizing:border-box}body{font:10.5pt/1.5 'Ubuntu Sans','Noto Sans',sans-serif;color:#1a2a2d;margin:0;overflow-wrap:break-word}
@@ -12,16 +12,21 @@ h1{font-size:25pt;line-height:1.1;letter-spacing:-.02em;margin:0 0 5mm;font-weig
 p{margin:0 0 2.500mm;orphans:3;widows:3}ul,ol{margin:0 0 3mm;padding-left:5.500mm}li{margin:0 0 1mm;break-inside:avoid}li::marker{color:#c98407}a{color:#0d6668;text-decoration:none}hr{border:0;border-top:.3mm solid #cbd7d3;margin:5mm 0}
 table{border-collapse:collapse;width:100%;margin:2mm 0 5mm;font-size:9.500pt;line-height:1.38}thead{display:table-header-group}tr{break-inside:avoid}th,td{text-align:left;vertical-align:top;padding:1.900mm 2.600mm;border-bottom:.2mm solid #cbd7d3;overflow-wrap:normal;word-break:normal;hyphens:manual}th{background:#12323a;color:#fff;font-weight:650;vertical-align:bottom}tbody tr:nth-child(even) td{background:#f2f6f4}td:first-child{font-weight:600}td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}table.wide{font-size:8.300pt}table.wide th,table.wide td{padding:1.500mm 1.700mm}td.k,th.k{white-space:nowrap}
 blockquote,.note,.tip{margin:2mm 0 4mm;padding:2.500mm 4mm;border-left:1mm solid #e2980c;background:#fbf5e6;break-inside:avoid}.tip{border-color:#2c7a68;background:#eaf4f0}blockquote p:last-child{margin:0}code,pre{font-family:'Ubuntu Sans Mono',monospace;font-size:9pt;background:#eef2ee}code{padding:0 1mm}pre{padding:3mm 4mm;white-space:pre-wrap;break-inside:avoid}pre code{padding:0;background:none}img{max-width:100%;max-height:150mm;display:block;margin:2mm 0 4mm}.small,small{font-size:8.800pt;color:#5b6d6e}input{margin-right:2mm}"""
+PIC = re.compile(r"!\[[^\]]*\]\(\s*(?:<([^>\n]+)>|((?:[^()\n]|\([^()\n]*\))+?))(?:\s+\"[^\"\n]*\")?\s*\)")  # the path may hold spaces and brackets, as the names of screenshots do
+def where(src, base): return next((p for x in (src, urllib.parse.unquote(src)) if os.path.isfile(p := os.path.realpath(os.path.join(base, os.path.expanduser(re.sub(r"^file://", "", x.strip())))))), "")
+def missing(t, base="."):
+    """The pictures that a text names and that can't be put in."""
+    return [s for m in PIC.finditer(re.sub(r"```.*?```|`[^`\n]+`", "", t, flags=re.S)) if not picture(s := m[1] or m[2], base)]
 def picture(src, base):
     """A picture on this laptop, put into the page itself. Nothing is fetched."""
-    p = os.path.realpath(os.path.join(base, os.path.expanduser(re.sub(r"^file://", "", src)))); e = os.path.splitext(p)[1].lower().lstrip(".").replace("jpg", "jpeg")
+    p = where(src, base); e = os.path.splitext(p)[1].lower().lstrip(".").replace("jpg", "jpeg")
     if e not in ("png", "jpeg", "webp", "gif") or "/." in p or not os.path.isfile(p) or os.path.getsize(p) > 30 << 20: return ""
     return f'<img src="data:image/{e};base64,{base64.b64encode(open(p, "rb").read()).decode()}">'
 def inline(t, base="."):
     keep = []
     def put(h): keep.append(h); return f"\0{len(keep) - 1}\0"
-    t = re.sub(r"`([^`]+)`", lambda m: put("<code>" + html.escape(m[1]) + "</code>"), t); t = re.sub(r"!\[[^\]]*\]\(([^)\s]+)\)", lambda m: put(picture(m[1], base)), t)
-    t = html.escape(t, quote=False); t = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", lambda m: f'<a href="{html.escape(m[2])}">{m[1]}</a>', t); t = re.sub(r"&lt;br\s*/?&gt;", "<br>", t)
+    t = re.sub(r"`([^`]+)`", lambda m: put("<code>" + html.escape(m[1]) + "</code>"), t); t = PIC.sub(lambda m: put(picture(m[1] or m[2], base)), t)
+    t = html.escape(t, quote=False); t = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", lambda m: f'<a href="{html.escape(html.unescape(m[2]))}">{m[1]}</a>', t); t = re.sub(r"&lt;br\s*/?&gt;", "<br>", t); t = re.sub(r"(?<![\"'>=\w])(https?://[^\s<>\"\0]*[^\s<>\"\0.,;:!?)*])", lambda m: put(f'<a href="{m[1]}">{m[1]}</a>'), t)
     t = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: f"<b>{m[1] or m[2]}</b>", t); t = re.sub(r"(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])", r"<i>\1</i>", t); return re.sub(r"\0(\d+)\0", lambda m: keep[int(m[1])], t)
 def table(rows, head):
     """Short columns such as prices and times never wrap; long ones share what is left."""

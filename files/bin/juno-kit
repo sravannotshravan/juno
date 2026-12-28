@@ -231,15 +231,26 @@ def excel(p, text):
     return len(t)
 class Doc(html.parser.HTMLParser):
     """Turns the simple HTML of juno-pdf into the paragraphs and tables of a Word file."""
-    def __init__(self): super().__init__(convert_charrefs=True); self.o, self.run, self.st, self.b, self.i, self.m, self.lists, self.cell, self.box = [], [], "", 0, 0, 0, [], None, 0
+    def __init__(self): super().__init__(convert_charrefs=True); self.o, self.run, self.st, self.b, self.i, self.m, self.lists, self.cell, self.box = [], [], "", 0, 0, 0, [], None, 0; self.media, self.links, self.a = [], [], 0
     def flush(self, keep=False):
         if self.run or keep:
             n = f'<w:pStyle w:val="{self.st}"/>' if self.st else ""; n += f'<w:ind w:left="{360 * max(1, len(self.lists))}" w:hanging="260"/>' if self.lists else '<w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="E2980C"/></w:pBdr>' if self.box else ""
             (self.o if self.cell is None else self.cell).append(f"<w:p><w:pPr>{n}</w:pPr>{''.join(self.run)}</w:p>")
         self.run = []
-    def text(self, t): self.run.append("<w:r><w:rPr>" + ("<w:b/>" if self.b else "") + ("<w:i/>" if self.i else "") + ('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>' if self.m else "") + f'</w:rPr><w:t xml:space="preserve">{E_(t)}</w:t></w:r>')
+    def text(self, t): self.run.append("<w:r><w:rPr>" + ('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>' if self.m else "") + ("<w:b/>" if self.b else "") + ("<w:i/>" if self.i else "") + ('<w:color w:val="0D6668"/><w:u w:val="single"/>' if self.a else "") + f'</w:rPr><w:t xml:space="preserve">{E_(t)}</w:t></w:r>')
+    def pic(self, kind, raw):
+        """A picture as wide as the text at most, and never higher than two thirds of a page."""
+        import io; from PIL import Image
+        im = Image.open(io.BytesIO(raw)); w, h = im.size
+        if kind not in ("png", "jpeg", "gif"): o = io.BytesIO(); im.convert("RGBA").save(o, "PNG"); kind, raw = "png", o.getvalue()  # Word doesn't know the newer kinds
+        z = min((5000000 if self.cell is None else 1500000) / w, 6200000 / h, 9525); w, h = round(w * z), round(h * z)
+        if raw not in [x for _, x in self.media]: self.media.append((kind, raw))
+        n = [x for _, x in self.media].index(raw) + 1; self.pics = getattr(self, "pics", 0) + 1; i = self.pics
+        self.run.append(f'<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{w}" cy="{h}"/><wp:docPr id="{i}" name="Picture {i}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{i}" name="Picture {i}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="p{n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>')
     def handle_starttag(self, t, a):
-        if t in ("h1", "h2", "h3", "h4"): self.flush(); self.st = "Heading" + str(min(3, int(t[1])))
+        if t == "img" and (m := re.match(r"data:image/(\w+);base64,(.+)", dict(a).get("src") or "", re.S)): import base64; self.pic(m[1], base64.b64decode(m[2]))
+        elif t == "a" and (u := dict(a).get("href")): self.links.append(u); self.a += 1; self.run.append(f'<w:hyperlink r:id="l{len(self.links)}">')
+        elif t in ("h1", "h2", "h3", "h4"): self.flush(); self.st = "Heading" + str(min(3, int(t[1])))
         elif t in ("p", "div"): self.flush()
         elif t in ("ul", "ol"): self.flush(); self.lists.append([t, int(dict(a).get("start") or 1) - 1])
         elif t == "li": self.flush(); self.lists[-1][1] += 1; self.text("•  " if self.lists[-1][0] == "ul" else f"{self.lists[-1][1]}.  ")
@@ -252,7 +263,8 @@ class Doc(html.parser.HTMLParser):
         elif t == "tr": self.rows.append([])
         elif t in ("td", "th"): self.cell = []; self.b += t == "th"; self.head = t == "th"
     def handle_endtag(self, t):
-        if t in ("h1", "h2", "h3", "h4", "p", "div", "li"): self.flush(); self.st = ""
+        if t == "a" and self.a: self.a -= 1; self.run.append("</w:hyperlink>")
+        elif t in ("h1", "h2", "h3", "h4", "p", "div", "li"): self.flush(); self.st = ""
         elif t in ("ul", "ol"): self.flush(); self.lists.pop()
         elif t in ("b", "strong"): self.b -= 1
         elif t in ("i", "em"): self.i -= 1
@@ -271,13 +283,14 @@ class Doc(html.parser.HTMLParser):
         if d.strip() or self.run and d: self.text(d if self.m else re.sub(r"\s+", " ", d))
 def word(p, page):
     """page: simple HTML, as juno-pdf makes it from Markdown."""
-    d = Doc(); d.feed(page); d.close(); d.flush(); W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'; X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'; T = "application/vnd.openxmlformats-officedocument.wordprocessingml."
+    d = Doc(); d.feed(page); d.close(); d.flush(); W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"'; X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'; T = "application/vnd.openxmlformats-officedocument.wordprocessingml."
     st = lambda i, n, z, b, a: f'<w:style w:type="paragraph" w:styleId="{i}"><w:name w:val="{n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="{b}" w:after="{a}"/><w:outlineLvl w:val="{int(i[-1]) - 1}"/></w:pPr><w:rPr><w:b/><w:color w:val="12323A"/><w:sz w:val="{z}"/></w:rPr></w:style>'
     if not d.o: raise RuntimeError("There is nothing to put into the document.")
     with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", X + f'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="{T}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="{T}styles+xml"/></Types>')
+        z.writestr("[Content_Types].xml", X + f'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>{"".join(f'<Default Extension="{k}" ContentType="image/{k}"/>' for k in sorted({k for k, _ in d.media}))}<Override PartName="/word/document.xml" ContentType="{T}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="{T}styles+xml"/></Types>')
         z.writestr("_rels/.rels", X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
-        z.writestr("word/_rels/document.xml.rels", X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+        z.writestr("word/_rels/document.xml.rels", X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' + "".join(f'<Relationship Id="p{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image{i + 1}.{k}"/>' for i, (k, _) in enumerate(d.media)) + "".join(f'<Relationship Id="l{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="{html.escape(u)}" TargetMode="External"/>' for i, u in enumerate(d.links)) + "</Relationships>")
+        for i, (k, b) in enumerate(d.media): z.writestr(f"word/media/image{i + 1}.{k}", b)
         z.writestr("word/styles.xml", X + f'<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="100" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>{st("Heading1", "heading 1", 40, 0, 160)}{st("Heading2", "heading 2", 28, 280, 100)}{st("Heading3", "heading 3", 24, 200, 60)}</w:styles>')
         z.writestr("word/document.xml", X + f'<w:document {W}><w:body>{"".join(d.o)}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1100" w:right="1150" w:bottom="1100" w:left="1150" w:header="600" w:footer="600" w:gutter="0"/></w:sectPr></w:body></w:document>')
 
