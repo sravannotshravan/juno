@@ -302,3 +302,9 @@ Under the text, in both apps, the star shows what kind of step is running: brows
 Ask "write me a note" and you get a plain text file (.txt) in Documents, also sent to your phone.
 Qwen4-35B uses its whole context of 131,072 tokens (128K) for a chat in Juno. About 10,000 of them always stay free for the answer. A chat that is really full takes about a minute to read again. OpenCode keeps its own limits.
 Before Juno types into a field it looks whether there really is one at that place, which takes about a second. If not, nothing is clicked or typed, and it scrolls first. In a browser it presses ctrl+a only when a field has the cursor, because otherwise the whole page is selected.
+
+## What you give Juno is used completely
+When you give an address or similar details, Juno remembers every part of it. If a part, such as the house number, was never typed, it is told so, and the button that saves the address is not clicked until it looked again. When you say that something is wrong, Juno compares every part instead of defending what it did.
+Messages you send while it works are added to the job. A step that they don't change is finished first. Before it pays, and before it says that it is done, Juno goes through all of your messages again.
+While a page loads it waits until the page is there (screen_wait). For something only you can do, such as scanning a payment code, it tells you what to do and waits up to 10 minutes for the confirmation. Choosing how to pay is no longer asked twice if it is clearly harmless; paying always is.
+Dictation: a word that fits nowhere may have been misheard. Juno looks for a similar one in your chats and says which one it took. The microphone button in Juno's own message box gets the names from your chats as hints (Android 13 and later); the microphone on the keyboard can't.

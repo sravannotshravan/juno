@@ -19,12 +19,16 @@ class Voice(private val m: Model) {
     fun choose(k: String, v: Boolean) { if (k == "aloud") { aloud = v; if (!v) hush() } else handsFree = v; set.edit().putBoolean(k, v).apply() }
     fun can() = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(app)
 
+    /** What this chat and the newest ones are about: their titles, and the names in what was just said. */
+    private fun hints(p: Pane): ArrayList<String> { val o = LinkedHashSet<String>(); val said = p.bits.takeLast(12).filter { it.kind == "user" || it.kind == "text" }.joinToString(" \n") { it.text.take(3000) }
+        Regex("\\b\\p{Lu}[\\p{L}\\d&'-]{2,}(?: \\p{Lu}[\\p{L}\\d&'-]+){0,2}").findAll(said).forEach { if (o.size < 60) o += it.value }; p.past.take(15).forEach { o += it.title.take(60) }; return ArrayList(o.take(80)) }
     /** Listens once. What you say appears in the message box as you speak. */
     fun listen(p: Pane) {
         hush(); note = ""; if (hearing) { ear?.stopListening(); return }
         if (Build.VERSION.SDK_INT < 31 || !can()) { note = "Your phone has no offline speech recognition. Get “Speech Recognition & Synthesis” from Google in the Play Store, or use the microphone on your keyboard."; return }
         val e = SpeechRecognizer.createOnDeviceSpeechRecognizer(app); ear = e; hearing = true; before = p.text.trim().let { if (it.isEmpty()) "" else "$it " }
         val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag()).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        if (Build.VERSION.SDK_INT >= 33) hints(p).let { if (it.isNotEmpty()) ask.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, it) }  // so that a name from your chats isn't heard as something else. They stay on the phone
         e.setRecognitionListener(object : RecognitionListener {
             fun put(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.also { if (ear === e) p.text = before + it }
             override fun onPartialResults(b: Bundle?) { put(b) }
