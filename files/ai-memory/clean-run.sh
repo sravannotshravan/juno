@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run a tool server without the library paths an AppImage (Jan, Strata) sets for itself.
+# Run a tool server without the library paths an AppImage (such as Strata) sets for itself.
 unset LD_LIBRARY_PATH LD_PRELOAD PYTHONHOME PYTHONPATH PYTHONDONTWRITEBYTECODE \
   GI_TYPELIB_PATH GIO_EXTRA_MODULES GSETTINGS_SCHEMA_DIR GDK_BACKEND GDK_PIXBUF_MODULE_FILE \
   GTK_PATH GTK_EXE_PREFIX GTK_DATA_PREFIX GTK_THEME GTK_IM_MODULE_FILE \

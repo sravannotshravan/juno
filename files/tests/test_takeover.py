@@ -27,7 +27,7 @@ MODE[0] = "crash"; t, r = talk()  # a helper that breaks is not a takeover
 try: C.HAND(op="click"); assert 0
 except RuntimeError as e: assert "took over" not in str(e)
 assert not r["stop"]; t.let_go(r); MODE[0] = ""; C.HAND.close()
-# In Jan: the step fails with a clear word, and the next one asks again
+# In another chat app: the step fails with a clear word, and the next one asks again
 d = S.Desk(); S.loaded = lambda: "m"; MODE[0] = "busy"
 def step(n, a, r): r["screen"] = r["hand"] = True; C.USING.acquire(); C.USING.by = d; return C.HAND(op="click"), "", {}
 d.screen = step

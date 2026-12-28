@@ -113,13 +113,4 @@ AI coding app: projects and sessions at the left, conversation in the middle, pr
 In the prompt: / lists the commands (/new, /sessions, /models, /undo), @ attaches a file, ! runs a shell command. ctrl+shift+p opens the command palette with every action and its key.
 Trap: it may ask before it changes files or runs commands: let the user decide.
 
-app: jan
-name: Jan
-names: jan-desktop, jan.ai, local chat, local ai
-
-## Essentials
-~ recognise layout overview basics new chat model download
-Chat app for local AI models: chats at the left, conversation in the middle, model choice at the message box. ctrl+n new chat. The Hub downloads models (many GB: ask the user first). Settings is at the bottom left; it has a Shortcuts page with all keys.
-Trap: loading a second model can use up the graphics memory.
-
-<!-- Checked against: labels and key lists inside the installed programs (Thunderbird snap messenger.xhtml/.dtd, transmission-gtk and shotwell resources, rog-control-center strings, Steam's desktop file actions, rhythmbox-client - kdeconnect-cli - remmina help output), installed Rhythmbox help, opencode.ai docs (tui, keybinds), jan.ai docs via search results, Valve wiki via search results (steam://open/downloads, rungameid from general knowledge). -->
+<!-- Checked against: labels and key lists inside the installed programs (Thunderbird snap messenger.xhtml/.dtd, transmission-gtk and shotwell resources, rog-control-center strings, Steam's desktop file actions, rhythmbox-client - kdeconnect-cli - remmina help output), installed Rhythmbox help, opencode.ai docs (tui, keybinds), Valve wiki via search results (steam://open/downloads, rungameid from general knowledge). -->

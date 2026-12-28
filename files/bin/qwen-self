@@ -15,7 +15,7 @@ with the user's OK. The version before it is kept, and comes back by itself if a
   qwen-self apply WHY        test, keep the old version, switch on, check, and go back if it fails
   qwen-self undo             go back to the version before the last change
   qwen-self log              the last changes
-  qwen-self mcp              tool server for OpenCode and Jan
+  qwen-self mcp              tool server for OpenCode
 """
 import ast, collections, datetime, hashlib, importlib.machinery, importlib.util, json, os, re, shutil, socket, subprocess, sys, time, urllib.request
 sys.dont_write_bytecode = True

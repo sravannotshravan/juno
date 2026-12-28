@@ -129,7 +129,7 @@ def main():
     import fcntl
     os.makedirs(CONF, mode=0o700, exist_ok=True); lock = open(CONF + "/screen.lock", "a")
     try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError: raise SystemExit("The screen is being used by Juno or Jan right now. Try again in a moment.")
+    except OSError: raise SystemExit("The screen is being used by Juno or another app right now. Try again in a moment.")
     test = "--test" in sys.argv; win = Talk(sys.executable, "-I", os.path.abspath(__file__), "--window", *[a for a in sys.argv[1:] if a == "--aim"]); hand = None
     try:
         s = win.next(15); screens = s["screens"]; print("Screens:", ", ".join(f"{x['name']} {x['w']}x{x['h']} at {x['x']},{x['y']}" for x in screens), flush=True)

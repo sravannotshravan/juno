@@ -378,7 +378,7 @@ class Hand:
         p, self.p = self.p, None
         if p and p.poll() is None: p.kill()  # also ends a request that is still waiting, and lets go of the screen
 class OneUser:
-    """Only one answer at a time may use the screen, in Juno or in Jan. A program that ends lets go by itself."""
+    """Only one answer at a time may use the screen, in Juno or in another chat app. A program that ends lets go by itself."""
     def __init__(self): self.f = self.by = None
     def acquire(self, blocking=False):
         if self.f: return False

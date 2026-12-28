@@ -7,7 +7,7 @@ A local assistant that chats, writes code, reads mail, uses the laptop's screen 
 *Demo, 2:13. Prompts play at normal speed, and Juno's work is sped up. The song was replaced for copyright.*
 
 ```
- Phone (Juno)            Laptop: OpenSky, OpenCode, Jan, Zed
+ Phone (Juno)            Laptop: OpenSky, OpenCode, Zed
        │ encrypted link            │
        ▼                           ▼
  ┌──────────── the lock, 127.0.0.1:8090 ───────────┐
@@ -112,7 +112,7 @@ Clone it to `~/QwenSetup`: some parts expect it there. Every step can be run aga
 | 05 | Pictures and videos with ComfyUI | 42 GB | |
 | 06 | Gemma 4, Nemotron Bolt, Qwen3-VL 2B; `--nemochonk` for NemoChonk | 36 GB, +38 GB | |
 | 07 | OpenSky with voice and shortcuts | 0.4 GB | once |
-| 08 | Jan and Zed | 0.8 GB | |
+| 08 | Zed, a code editor | 0.1 GB | |
 | 09 | Builds the phone app | 1 GB | |
 | 10 | Clock for dual boot, ASUS controls | | yes |
 

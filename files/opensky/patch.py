@@ -5,7 +5,7 @@ No terminal and no system tools here: a misheard sentence should not open someth
 import hashlib, json, os, shutil, struct
 A = os.path.expanduser("~/.local/opt/opensky/resources/app.asar"); O = A + ".original"
 APPS = {"edge": ["microsoft-edge-stable"], "firefox": ["firefox"], "whatsapp": ["gtk-launch", "msedge-hnpfjngllnobngcgfapefoaidbinmjnm-Default"], "thunderbird": ["thunderbird"], "steam": ["steam"],
-        "zed": [os.path.expanduser("~/.local/zed.app/bin/zed")], "jan": ["gtk-launch", "jan"], "comfyui": ["gtk-launch", "comfyui"], "opencode": ["gtk-launch", "ai.opencode.desktop"],
+        "zed": [os.path.expanduser("~/.local/zed.app/bin/zed")], "comfyui": ["gtk-launch", "comfyui"], "opencode": ["gtk-launch", "ai.opencode.desktop"],
         "writer": ["libreoffice", "--writer"], "calc": ["libreoffice", "--calc"], "impress": ["libreoffice", "--impress"], "clocks": ["gnome-clocks"], "rhythmbox": ["rhythmbox"], "shotwell": ["shotwell"]}
 ALIASES = {"firefox browser": "firefox", "whatsapp web": "whatsapp", "libreoffice writer": "writer", "libreoffice calc": "calc", "libreoffice impress": "impress", "clock": "clocks", "comfy ui": "comfyui", "open code": "opencode"}
 CHANGES = {"linux.js": [("  notepad: [\"gnome-text-editor\"],\n};", "  notepad: [\"gnome-text-editor\"],\n  ..." + json.dumps(APPS) + ",\n};")],
