@@ -179,7 +179,7 @@ Juno shows cards instead of text where that is clearer (tool show_card): options
 
 ## Documents: PDF, Word, PowerPoint, Excel, and graphs
 ~ pdf make document word docx powerpoint ppt pptx slides presentation excel xlsx spreadsheet table layout broken words libreoffice markdown juno-pdf plot graph
-make_document lays out Markdown or an HTML file; the ending decides: .pdf, .docx, .pptx or .xlsx. Word and PDF files hold pictures and links that can be clicked. A picture that isn't there stops it, instead of being left out. Juno is told when a discount doesn't fit its prices or a link only opens a search, and corrects that first. In PowerPoint every ## starts a slide. In Excel every table is a sheet, and formulas work. Then Juno looks at the first page. make_plot draws line, bar, scatter, pie and histogram graphs. By hand: juno-pdf OUT.pdf FILE.md. Don't use LibreOffice to turn HTML into a PDF: it breaks words in narrow columns.
+make_document lays out Markdown or an HTML file; the ending decides: .pdf, .docx, .pptx or .xlsx. Word and PDF files hold pictures and links that can be clicked. A picture that isn't there stops it, instead of being left out. Juno sees only its last 3 to 6 pictures (online and small models: one), so before a document with facts from screenshots is done, each screenshot is read again by itself and the text is compared with those notes. That takes about 5 to 10 seconds per screenshot, once. It also knows this limit itself, notes facts as it goes and splits big jobs into parts. Juno is told when a discount doesn't fit its prices, a link only opens a search or was never really seen, or something better rated was left out of its picks, and corrects that first. Links come from page_address: it copies the exact address from the browser and puts back what you had copied. In PowerPoint every ## starts a slide. In Excel every table is a sheet, and formulas work. Then Juno looks at the first page. make_plot draws line, bar, scatter, pie and histogram graphs. By hand: juno-pdf OUT.pdf FILE.md. Don't use LibreOffice to turn HTML into a PDF: it breaks words in narrow columns.
 
 ## Reminders and planned tasks
 ~ schedule scheduled task remind reminder later every day weekly automatic routine planned cancel cron
@@ -290,3 +290,7 @@ qwen-chat-link: chat, tools, asking first, picture requests, Code. qwen-picture:
 ## Known limits
 ~ cannot can't limitation weakness not possible
 8 GB of graphics memory: one model at a time. Edited pictures are about one megapixel. Quick videos are soft, and faces can shift. A model does not learn by itself while it runs: its weights never change. What improves is the setup around it: scripts, guides, tests and lessons.
+
+## Earlier chats, and Juno's own notes on big jobs
+Ask "what did we find about the cow plushie?" and Juno searches your earlier chats on this laptop (chats_search) and reads the one that fits (chat_read), tasks of Code included. Of chats with mail or private files it sees only the date, and it asks you each time before it reads one. An online model asks before any of this.
+For jobs with more than two files, pages or items Juno keeps a working file (work_notes): the plan, the facts it found and what is done. It is work.md in the chat's own folder and goes when you delete the chat. If Juno forgets to write things down, it is reminded after every third part.

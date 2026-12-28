@@ -346,7 +346,7 @@ def setup(g):
         def wanted(self, r): return None
         def keep(self, b64): RUN["shot"] = b64; return super().keep(b64)
         def tool(self, n, a, r):
-            if not n.startswith(("screen_", "open_")) and n not in ("how_to", "calculate", "show_card"): raise RuntimeError("This is a test of using the screen. Only the screen tools, open_app and open_link work here.")
+            if not n.startswith(("screen_", "open_")) and n not in ("how_to", "calculate", "show_card", "work_notes"): raise RuntimeError("This is a test of using the screen. Only the screen tools, open_app and open_link work here.")
             return super().tool(n, a, r)
         def mine(self, g_):
             w = front(g_)

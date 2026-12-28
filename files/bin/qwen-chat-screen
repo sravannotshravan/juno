@@ -350,8 +350,21 @@ class Screen:
         except Exception: old = b""
         cp = lambda b: subprocess.run(["wl-copy"], input=b, timeout=3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         cp(t.encode()); time.sleep(.15); self.press("ctrl+v"); time.sleep(.4); cp(old)
+    def address(self):
+        """The address of the page in front, exactly as the browser has it. What was copied before is put back."""
+        run = lambda *a, **k: subprocess.run(a, timeout=3, **k); take = lambda t: run("wl-paste", "-n", "-t", t, capture_output=True).stdout; kind, old = "", b""
+        try: kinds = run("wl-paste", "-l", capture_output=True, text=True).stdout.split(); kind = next((k for k in kinds if k.startswith("image/")), "") or ("text" if any("text" in k.lower() or k == "STRING" for k in kinds) else ""); old = take(kind) if kind else b""
+        except (OSError, subprocess.SubprocessError): pass
+        put = lambda b, *t: run("wl-copy", *t, input=b, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            put(b"-"); self.press("ctrl+l"); time.sleep(.25); self.press("ctrl+c"); time.sleep(.3); got = take("text").decode("utf8", "replace").strip()
+        finally:
+            self.press("escape"); time.sleep(.1); self.press("escape")
+            put(old, *(("-t", kind) if kind.startswith("image/") else ())) if old else run("wl-copy", "--clear")
+        return {"url": got if re.fullmatch(r"https?://\S{3,8000}", got) else ""}
     def act(self, q):
         op = q["op"]
+        if op == "address": return self.address()
         if op == "say": self.tag("Say", "(ss)", str(q["text"])[:90], str(q.get("kind") or "")); return {}
         if op == "app": return self.app(q["name"])
         if op == "link" and (b := browser(q.get("browser"))):
