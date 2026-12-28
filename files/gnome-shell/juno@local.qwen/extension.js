@@ -94,7 +94,7 @@ export default class JunoCursor extends Extension {
     Windows() {
         const tracker = Shell.WindowTracker.get_default(), focus = global.display.focus_window;
         const kinds = [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG, Meta.WindowType.UTILITY];
-        return JSON.stringify(global.get_window_actors().map(a => a.meta_window).filter(w => w && kinds.includes(w.get_window_type()) && !w.is_skip_taskbar()).map(w => {
+        return JSON.stringify(global.get_window_actors().map(a => a.meta_window).filter(w => w && kinds.includes(w.get_window_type()) && (!w.is_skip_taskbar() || w.get_transient_for())).map(w => {
             const r = w.get_frame_rect(), m = Main.layoutManager.monitors[w.get_monitor()] ?? Main.layoutManager.primaryMonitor;
             return {
                 id: w.get_id(), app: tracker.get_window_app(w)?.get_name() ?? w.get_wm_class() ?? '', title: (w.get_title() ?? '').slice(0, 90), front: w === focus,

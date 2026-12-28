@@ -41,7 +41,7 @@ Check everything with `./install.sh check`.
 | See what it has learned | Menu, then **Learned**: memories, lessons, shortcuts and tools. Delete what is wrong. |
 | Go on with a task that got stuck | **Continue**, or tell it what to do. |
 | Load, unload, get or delete a model | **Settings**, **Models**. The bin deletes a model with its files. |
-| See how well a model uses the screen | **Settings**, **Test bench**. It solves tasks on practice websites and apps, on screen or silently, and shows a scoreboard. |
+| See how well a model uses the screen | **Settings**, **Test bench**. One model or all get random tasks on practice websites and apps, on screen or silently. Then you see a scoreboard. |
 | Stop Juno while it uses the screen | Move the mouse or press a key, or the red **Stop** in the bar at the top of the app. |
 | Answer Juno's questions from the phone | Tap an answer on the notification. The phone has to be unlocked. |
 | Have it play a game | Just ask. It doesn't check each move, only what costs money, signs in or shares something. |
@@ -91,7 +91,7 @@ qwen-self undo                      # back to the version before
 ```
 
 - **Another model for llama.cpp:** add it to `files/strata-ondemand/models.json` and to `files/opencode/opencode.json`. For a model without tool calls or with weak ones, `"small": true` holds it to a strict form in OpenSky.
-- **Another task for the test bench:** add it to `TASKS` in `files/bin/juno-bench`, and its page to `files/juno/practice.html`.
+- **Another task for the test bench:** write a function for it in `files/bin/juno-bench`, add it to `KINDS`, and what it needs to `files/juno/practice.html`. `files/tests/test_bench.py` tries 60 random versions of each.
 - **Another app for the screen guide:** add it to a file in `files/qwen-chat-guide/guides`, with a line that starts with `Keys:`.
 - **Another app for OpenSky to open:** add it in `files/opensky/patch.py`, close OpenSky, run the file.
 - **The phone app:** change it, raise `versionCode`, run `./setup.sh 09`.

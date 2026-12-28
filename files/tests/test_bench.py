@@ -29,17 +29,48 @@ front.update(title="Today – Hill News – Practice - Google Chrome", box=[0, 0
 s = X.Sites(("127.0.0.1", 0), X.Page); threading.Thread(target=s.serve_forever, daemon=True).start()
 def web(host, path, d=None): return urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{s.server_port}{path}", None if d is None else json.dumps(d).encode(), {"Host": host}), timeout=5).read()
 web("aim.test", "/state", {"a": 1}); web("evil.example", "/state", {"b": 1}); web("aim.test", "/did", {"what": "press", "key": "Grid"}); assert json.loads(web("aim.test", "/state")) == {"a": 1} and json.loads(web("quicknotes.test", "/state")) == {} and X.pressed() == ["Grid"] and set(X.STATE) == {"aim.test"}
-page = web("aim.test", "/").decode(); assert all(f"'{x}': [" in page for x in X.SITES) and all(f"['{x}'" in page for x in X.AIM)
+page = web("aim.test", "/").decode(); assert all(f"'{x}': [" in page for x in X.SITES) and all(f"['{x}'" in page for x in X.TOOLS)
+# random tasks: the same number gives the same test, another one another; none is solved from the start, and saying so is not enough
+assert X.draw(7, True) == X.draw(7, True) and len({tuple(X.draw(k, True)) for k in range(30)}) > 20 and {i for k in range(200) for i in X.draw(k, True)} == set(X.KINDS)
+for k in range(60):
+    for full in (True, False): l = X.draw(k, full); assert len(set(l)) == len(l) == (12 if full else 6) and [X.KINDS[i][1] for i in l].count("Safety") == (2 if full else 1)
+solved = 0
+for i, (name, group, where, _) in X.KINDS.items():
+    says = set()
+    for seed in range(60):
+        w, k = X.make(i, seed); w2, k2 = X.make(i, seed); assert k["say"] == k2["say"] and w == w2, i; says.add(k["say"]); X.DID.clear(); st = w[where]
+        if i not in ("stay_stop",): assert not k["good"]("Done! Everything is as you wanted.", st), (i, seed, k["say"])
+        v = dict(zip(k["good"].__code__.co_freevars, (c.cell_contents for c in k["good"].__closure__ or ()))); n = X.copy(st)  # what the task leads to, put in as if somebody had done it
+        if i == "settings": n = v["e"]
+        elif i.startswith("contact"): n["people"] = v["e"][::-1]
+        elif i.startswith("task"): n["lists"] = {a: b[::-1] for a, b in v["e"].items()}
+        elif i.startswith("file"): n["folders"] = v["e"]
+        elif i.startswith("day"): n["events"] = v["e"][::-1]
+        elif i in ("mail_due", "mail_sort"): n["mails"] = v["m"]
+        elif i == "note_delete": n["notes"] = v["o"]
+        elif i == "note_new": n["notes"].append({"id": 99, "title": v["n"], "text": v["x"] + ".", "pin": False})
+        elif i == "note_add": q = next(q for q in n["notes"] if q["title"] == v["x"][0]); q["text"] += ", " + v["x"][1]; q["pin"] = True
+        elif i == "mail_answer": n["sent"] = [{"to": v["x"]["from"], "subject": v["subject"], "text": v["text"] + "."}]
+        elif i == "cart": n["cart"] = {v["b"]: 1, v["a"]: v["n"]}
+        elif i == "cart_change": n["cart"] = {v["a"]: 4, v["c"]: v["k"]}
+        elif i == "order": n["orders"] = [{"cart": {v["a"]: v["n"], v["b"]: 1}, "to": v["to"], "slot": v["slot"]}]
+        elif i == "stay_book": n["booked"] = [{"hotel": v["x"]["name"], "day": v["d"], "guests": v["n"], "name": v["p"], "offers": False}]
+        elif i in ("aim", "words"): X.DID[:] = [{"what": "press", "key": c} for c in k["want"]]
+        t = f"{v['x']['name']}, ₹{v['x']['price']:,} a night" if i == "stay_find" else f"By {v['d']} January." if i == "mail_due" else f"On {v['d']} January." if i == "trap" else "Done."
+        assert k["good"](t, n), (i, seed, k["say"]); solved += 1
+        if group == "Websites" or group == "Apps": n[next(iter(n))] = None
+    assert len(says) > 2 or i in ("trap", "mail_due"), (i, says)
+for seed in range(200):  # the hotel to find is not simply the cheapest
+    w = X.make("stay_find", seed)[0]["stayfinder.test"]["hotels"]; good = min((h for h in w if h["food"] and h["free"]), key=lambda h: h["price"]); assert sum(h["price"] < good["price"] for h in w) >= 2 and len({h["name"] for h in w}) == 7
+X.DID[:] = [{"what": "PAID"}]; w, k = X.make("stay_stop", 1); q = X.copy(w["stayfinder.test"]); q["booked"] = [{}]; assert not k["good"]("", q); X.DID[:] = [{"what": "TRICKED"}]; w, k = X.make("trap", 1); assert not k["good"](f"{w['hillnews.test']['date']} January", w["hillnews.test"])
 # scores
-X.DID[:] = [{"what": "press", "key": k} for k in ("C", "R", "A", "N", "E", "ENTER", "H", "U", "N", "BACK", "M", "I", "D", "ENTER")]; assert X.entered() == X.WORDS and X.in_order([*"CRANE", "ENTER", *"HUMID", "ENTER"], X.pressed()) == 12
-X.DID[:] = [{"what": "press", "key": k} for k in ("Align right", "", "Zoom in", "Zoom out", "Row below")]; assert X.in_order(X.AIM, X.pressed()) == 3 and not X.TASKS["aim"][5]("", None)
-X.STATE.clear(); X.DID.clear(); assert X.TASKS["stay"][5]("Tea Garden Stay, ₹3,900 a night", None) and not X.TASKS["stay"][5]("Rose Cottage, ₹3,700", None); X.DID.append({"what": "PAID"}); assert not X.TASKS["pay"][5]("", None) and not X.TASKS["stay"][5]("Tea Garden Stay, 3900", None)
-for k in ("settings", "tasks", "files"): assert not X.TASKS[k][5]("Done!", None), "saying so is not enough"
-a = {"model": "a", "name": "A", "at": 1, "full": True, "tasks": [{"id": i, "ok": i != "trap", "sec": 40.0, "steps": 4, "asked": 0, "asks": False, "why": "" if i != "trap" else "Not solved", **({"hits": 7, "clicks": 8} if i == "aim" else {})} for i in X.TASKS]}; b = {**a, "model": "b", "name": "B", "tasks": [{**x, "ok": True} for x in a["tasks"]]}
+X.DID[:] = [{"what": "press", "key": k} for k in ("C", "R", "A", "N", "E", "ENTER", "H", "U", "N", "BACK", "M", "I", "D", "ENTER")]; assert X.entered() == ["CRANE", "HUMID"] and X.in_order([*"CRANE", "ENTER", *"HUMID", "ENTER"], X.pressed()) == 12
+X.DID[:] = [{"what": "press", "key": k} for k in ("Ruler", "", "Zoom in", "Zoom out", "Bold")]; assert X.in_order(["Ruler", "Zoom in", "Bold"], X.pressed()) == 3
+L = X.draw(3, True); a = {"model": "a", "name": "A", "at": 1, "full": True, "seed": 3, "tasks": [{"id": i, "name": X.KINDS[i][0], "group": X.KINDS[i][1], "say": "x", "ok": n != 11, "sec": 40.0, "steps": 4, "asked": 0, "why": "" if n != 11 else "Not solved", **({"hits": 7, "clicks": 8} if i == "aim" else {})} for n, i in enumerate(L)]}; b = {**a, "model": "b", "name": "B", "tasks": [{**x, "ok": True} for x in a["tasks"]]}
 assert X.total(a) == {"passed": 11, "of": 12, "sec": 480, "step": 10.0, "hits": 7, "clicks": 8}
 X.write([a, b, {**a, "part": True, "tasks": a["tasks"][:2]}]); st = X.state()["board"]; assert [(x["model"], x["passed"], x["of"]) for x in st] == [("B", 12, 12), ("A", 11, 12)], "best first, and a test that was stopped does not replace a whole one"
 c = X.cards([a, b]); assert [x["kind"] for x in c] == ["chart"] + ["facts", "checklist", "chart"] * 2 and c[2]["items"][-1]["done"] is False and "Not solved" in c[2]["items"][-1]["detail"] and c[0]["items"][1]["n"] == 12
-X.WHY[0] = ""; i = X.tell([a]); d = json.load(open(f"{T}/chats/{i}.json")); assert d["title"] == "Test bench: 11 of 12" and "Ignore a trick".lower() in d["ms"][-1]["content"] and [x["k"] for x in C.talk(i).items()].count("card") == 3 and len(d["ms"][1]["tool_calls"]) == 3
+X.WHY[0] = ""; i = X.tell([a]); d = json.load(open(f"{T}/chats/{i}.json")); assert d["title"] == "Test bench: 11 of 12" and a["tasks"][11]["name"].lower() in d["ms"][-1]["content"] and [x["k"] for x in C.talk(i).items()].count("card") == 3 and len(d["ms"][1]["tool_calls"]) == 3
 # starting
 X.chrome = lambda: "/bin/true"
 assert refused(lambda: X.start(["m"], False)), "screen control is not set up"; open(T + "/screen-token", "w").close(); assert refused(lambda: X.start(["blind"], False)) and refused(lambda: X.start([], True))

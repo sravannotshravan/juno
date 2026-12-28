@@ -182,7 +182,7 @@ class Model(val app: Application) : AndroidViewModel(app) {
     companion object { var live: Model? = null }
     init { live = this }
     override fun onCleared() { if (live === this) live = null; super.onCleared() }
-    var screen by mutableStateOf<JSONObject?>(null); private var open = listOf<String>(); private var watching: Job? = null; var watched = false; var halting by mutableStateOf(false); val bench = Bench(this)
+    var screen by mutableStateOf<JSONObject?>(null); private var open = listOf<String>(); private var watching: Job? = null; var watched = false; var halting by mutableStateOf(false)
     /** Who uses the laptop's screen, and every question that waits, from any chat. Also while the app is in the background, as long as something runs. */
     fun watch() { if (watching?.isActive == true || !paired) return; watching = viewModelScope.launch { var wait = 1000L
         while (paired) { try { link.call("watch").collect { if (it.optString("t") == "now") { watched = true; wait = 1000L; seen(it) } } } catch (e: Throwable) { if (e is CancellationException) throw e; screen = null; if ("needs an update" in (e.message ?: "")) { watched = false; return@launch } }; delay(wait); wait = minOf(wait * 2, 15_000) } } }
@@ -201,7 +201,7 @@ class Model(val app: Application) : AndroidViewModel(app) {
     fun follow(i: String) { for (p in listOf(chat, code)) if (p.id == i) p.again() }
     val link = Link(app, Store(app)); val set = app.getSharedPreferences("choices", 0)
     var paired by mutableStateOf(link.laptop != null); var locked by mutableStateOf(true); var busy by mutableStateOf(false); var note by mutableStateOf("")
-    val chat = Pane(this, false); val code = Pane(this, true); val watch = Watch(this); val brains = Brains(this); val voice = Voice(this); var tab by mutableIntStateOf(set.getInt("tab", 0)); val now get() = if (tab == 1) code else chat
+    val chat = Pane(this, false); val code = Pane(this, true); val watch = Watch(this); val brains = Brains(this); val bench = Bench(this); val voice = Voice(this); var tab by mutableIntStateOf(set.getInt("tab", 0)); val now get() = if (tab == 1) code else chat
     var models by mutableStateOf(listOf<Llm>()); var home by mutableStateOf(set.getString("home", "")!!); var laptop by mutableStateOf("")
     var files by mutableStateOf<Listing?>(null); var filesOpen by mutableStateOf(false); var hidden by mutableStateOf(false); var file by mutableStateOf<JSONObject?>(null); var filesNote by mutableStateOf("")
     private var looking: Job? = null; var visible = false; var menu by mutableStateOf(false); var pictures by mutableStateOf(false)
