@@ -135,4 +135,19 @@ def brain(*a, **k):
     return {"content": x}
 C.brain = brain; t = talk(tools=["screen"]); t.run = q = {**r(), "hand": True, "think": "", "text": ""}; z = time.time(); assert "Say in tell" in fails(lambda: t.wait_for({"until": "the payment is confirmed"}, q)); v = t.wait_for({"until": "the payment is confirmed", "tell": "Scan the code to pay ₹584", "seconds": 30}, q); assert "it is there now" in v[0] and not l and t.d["ms"][-1] == {"role": "note", "content": "Scan the code to pay ₹584"}, v
 C.Talk.screen, C.Talk.keep, C.Talk.open_now, C.Talk.which = seen; C.brain, C.HAND = keep_brain, hand
+# a document is shown while it is written: the text grows, and a harmless message doesn't throw it away
+assert [C.half(x, "text") for x in ('{"path":"a.docx","text":"Hi\\nyou', '{"text":"a \\', '{"text":"a\\u20', '{"text":"said \\"no\\" to', '{"path":"x', '{"text":"done"}')] == ["Hi\nyou", "a ", "a", 'said "no" to', "", "done"] and C.half('{"path":"~/Tea.docx","te', "path") == "~/Tea.docx"
+t = talk(id="4" * 16, ms=[]); steps = []; ends = [False]
+def brain(ms, on_text, on_think, on_call, **k):
+    if ends[0]: return {"content": "Done."}
+    ends[0] = True; on_text("I write it."); full = json.dumps({"path": "~/Documents/Tea.txt", "text": "Tea is good. " * 40})
+    for i in range(20, len(full), 60):
+        on_call("file_write", full[:i]); time.sleep(.05)
+        if i == 200: t.run["steer"].append({"role": "user", "content": "and add a picture", "_steer": True})
+        steps.append(next((x for x in t.items() if x["k"] == "tool" and x.get("state") == "run"), None))
+    return {"content": "I write it.", "tool_calls": [{"id": "z", "type": "function", "function": {"name": "file_write", "arguments": full}}]}
+C.brain = brain; t.say("write about tea", ""); z = time.time()
+while t.run and time.time() - z < 20: time.sleep(.05)
+g = [x for x in steps if x]; assert g and g[-1]["scene"] == "write" and "Tea.txt" in g[-1]["title"] and len(g[0].get("live", "")) < len(g[-1]["live"]) and "Tea is good" in g[-1]["live"] and os.path.exists(H + "/Documents/Tea.txt"), (steps[:2], [m.get("content") for m in t.d["ms"]])
+C.brain = keep_brain
 print("ok")

@@ -462,8 +462,8 @@ def awake():
     try: return any((m.get("status") or {}).get("value", "loaded") == "loaded" for m in json.load(urllib.request.urlopen(API + "/models", timeout=5))["data"])
     except (OSError, ValueError, KeyError): return False
 
-def chat(messages, on_text=None, on_think=None, **extra):
-    """One answer from Qwen. on_text and on_think get the whole answer / thinking so far each time more arrives."""
+def chat(messages, on_text=None, on_think=None, on_call=None, **extra):
+    """One answer from Qwen. on_text and on_think get the whole answer / thinking so far each time more arrives, on_call the name of a tool and what is written for it so far."""
     l = json.load(urllib.request.urlopen(API + "/models", timeout=5))["data"]; ids = next((m["id"] for m in l if (m.get("status") or {}).get("value") == "loaded"), l[0]["id"])  # whichever model is loaded
     d = {"model": ids, "max_completion_tokens": 8192, "messages": messages, "stream": True, "stream_options": {"include_usage": True}, **extra}
     text, think, calls, end, used = "", "", {}, None, 0
@@ -485,6 +485,7 @@ def chat(messages, on_text=None, on_think=None, **extra):
                     k = calls.setdefault(t.get("index", 0), {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
                     k["id"] = t.get("id") or k["id"]
                     for n in ("name", "arguments"): k["function"][n] += (t.get("function") or {}).get(n) or ""
+                    if on_call: on_call(k["function"]["name"], k["function"]["arguments"])
     if end not in ("stop", "tool_calls"): raise RuntimeError("Qwen did not finish its answer")
     m = {"role": "assistant", "content": text, "_used": used}
     if calls: m["tool_calls"] = [calls[k] for k in sorted(calls)]

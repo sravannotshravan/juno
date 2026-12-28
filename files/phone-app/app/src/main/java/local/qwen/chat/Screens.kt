@@ -285,7 +285,7 @@ private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for
         items(m.asks, { it.id }) { Column(Modifier.animateItem().padding(bottom = 12.dp)) { AskCard(m, it) } }
         items(m.forms, { it.getString("id") }) { Column(Modifier.animateItem().padding(bottom = 12.dp)) { FormCard(m, it) } }
         if (m.working && m.asks.isEmpty() && m.forms.isEmpty()) item(key = "now") { val x = m.bits.lastOrNull(); if (packing(x)) Compacting(x!!.part) else { val run = x?.kind == "tool" && x.state == "run"; val last = if (run) null else m.bits.takeLast(12).lastOrNull { it.kind == "user" || it.kind == "tool" && it.detail.isNotEmpty() }
-            Doing(if (run) x!!.title.trimEnd('…') else if (x?.kind == "text") "Writing" else "Thinking", if (run) x!!.scene else "", if (run) x!!.live.ifEmpty { x.detail } else last?.detail ?: "", m.m.see) { m.m.see = it } } }
+            Doing(if (run) x!!.title.trimEnd('…') else if (x?.kind == "text") "Writing" else "Thinking", if (run) x!!.scene else if (x?.kind == "text") "write" else "", if (run) x!!.live.ifEmpty { x.detail } else last?.detail ?: "", m.m.see) { m.m.see = it } } }
         if (m.canRetry && !m.working) item(key = "retry") { Button({ m.retry() }, enabled = !m.sending) { Icon(R.drawable.ic_refresh, null); Spacer(Modifier.width(8.dp)); Text(if (m.more) "Continue" else "Try again") } }
         if (m.trouble.isNotEmpty()) item(key = "trouble") { Text(m.trouble, color = MaterialTheme.colorScheme.error) }
         item(key = "end") { Spacer(Modifier.height(1.dp)) } }
