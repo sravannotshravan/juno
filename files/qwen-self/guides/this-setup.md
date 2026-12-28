@@ -297,3 +297,8 @@ For jobs with more than two files, pages or items Juno keeps a working file (wor
 
 ## The animations while Juno works, and "Show output"
 Under the text, in both apps, the star shows what kind of step is running: browsing the web, using your computer, reading, writing, remembering (earlier chats and memories) or coding, with the step itself in words. While it thinks, the star just turns. "Show output" opens what the step brings out: what a command prints while it runs, the text being written, or the result of the last step. It stays open until you hide it. Finished steps are in the line "5 steps so far". With animations switched off in the system, the pictures stand still.
+
+## Notes you ask for, the full context, and typing into fields
+Ask "write me a note" and you get a plain text file (.txt) in Documents, also sent to your phone.
+Qwen4-35B uses its whole context of 131,072 tokens (128K) for a chat in Juno. About 10,000 of them always stay free for the answer. A chat that is really full takes about a minute to read again. OpenCode keeps its own limits.
+Before Juno types into a field it looks whether there really is one at that place, which takes about a second. If not, nothing is clicked or typed, and it scrolls first. In a browser it presses ctrl+a only when a field has the cursor, because otherwise the whole page is selected.

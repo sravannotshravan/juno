@@ -43,4 +43,8 @@ def slow(ms, a, b, **k):
     return {"content": "Goal: x. " * 240}
 C.brain = slow; assert t.compact(r); C.changed = ch; p = [x[0] for x in parts if x[0]]; assert p == sorted(p) and p[0] < .1 and p[-1] >= .9 and any(.05 < x < .46 for x in p), p; assert all(a == b == c for a, b, c in parts if a) and "part" not in r and t.d["ms"][-1].get("_sum")
 assert C.doing_now("file_write", {"path": "/a/b/notes.txt"}) == "Writing notes.txt…" and C.doing_now("mail_search", {"query": "secret"}) == "Searching your mail…" and C.doing_now("odd", {}) == "Working…"
+# a model that holds 128K gives all of it to the chat, but never so much that no room is left for the answer
+for b_ in (.1, .3, .6):
+    t = talk("3" * 16); t.d.update(room=131072, buffer=b_); t.d["ms"] = [{"role": "user", "content": "word " * 200000}, {"role": "assistant", "content": "ok"}, {"role": "user", "content": "go"}]; g = t.gauge(); assert g["max"] == g["room"] == 131072 and g["at"] <= 131072 - 12000, g
+    n = len(json.dumps(t.context(light=True), ensure_ascii=False)) * t.weight(); assert n <= 131072 - 9000, (b_, n)
 print("meter and questions: ok")
