@@ -40,7 +40,14 @@ Check everything with `./install.sh check`.
 | Switch the model | Tap its name in the app. All tools and memories stay the same. |
 | See what it has learned | Menu, then **Learned**: memories, lessons, shortcuts and tools. Delete what is wrong. |
 | Go on with a task that got stuck | **Continue**, or tell it what to do. |
+| Load, unload, get or delete a model | **Settings**, **Models**. The bin deletes a model with its files. |
+| See how well a model uses the screen | **Settings**, **Test bench**. It solves tasks on practice websites and apps, on screen or silently, and shows a scoreboard. |
+| Stop Juno while it uses the screen | Move the mouse or press a key, or the red **Stop** in the bar at the top of the app. |
+| Answer Juno's questions from the phone | Tap an answer on the notification. The phone has to be unlocked. |
+| Have it play a game | Just ask. It doesn't check each move, only what costs money, signs in or shares something. |
 | Free the graphics card, for a game | `qwen stop`, and close the ComfyUI window. |
+
+While Juno uses the screen, its name is at the pointer and each click is shown there. When you take over the mouse or keyboard, it stops at once and says **Manual takeover**. Write “continue” to let it go on.
 
 Anything about money, or that deletes, overwrites, sends something or shares private details, is asked twice, whatever you have switched off.
 
@@ -65,7 +72,8 @@ A long task doesn't stop by itself after some steps: the model writes notes on w
 | `files/phone-app` | The Android app |
 | `files/juno`, `files/bin/juno` | The app on the laptop |
 | `files/gnome-shell` | Juno's name and glow at the pointer |
-| `sim` | Practice tasks on made-up websites, scored by what really happened |
+| `files/bin/juno-bench`, `files/juno/practice.html` | The test bench in the app: practice websites and apps, tasks, scoreboard |
+| `sim` | More practice tasks for developers, in a hidden desktop, scored by what really happened |
 | `files/tests` | Tests, run before every change goes live |
 | `docs` | This guide, and the source of the PDF (`docs/build.sh`) |
 
@@ -83,6 +91,7 @@ qwen-self undo                      # back to the version before
 ```
 
 - **Another model for llama.cpp:** add it to `files/strata-ondemand/models.json` and to `files/opencode/opencode.json`. For a model without tool calls or with weak ones, `"small": true` holds it to a strict form in OpenSky.
+- **Another task for the test bench:** add it to `TASKS` in `files/bin/juno-bench`, and its page to `files/juno/practice.html`.
 - **Another app for the screen guide:** add it to a file in `files/qwen-chat-guide/guides`, with a line that starts with `Keys:`.
 - **Another app for OpenSky to open:** add it in `files/opensky/patch.py`, close OpenSky, run the file.
 - **The phone app:** change it, raise `versionCode`, run `./setup.sh 09`.
@@ -104,6 +113,8 @@ qwen-self undo                      # back to the version before
 | The model doesn't answer | `systemctl --user restart strata-ondemand`, then `journalctl --user -u strata-ondemand -n 50` |
 | The phone can't connect | The laptop must be on, awake and online. `systemctl --user restart qwen-chat-link` |
 | “The Strata app has a model loaded” | Unload it in the Strata app. The lock can't manage that one. |
+| Juno stops by itself while it uses the screen | It takes any real mouse, touchpad or key as you taking over. Look for something that touches them. |
+| No questions on the phone | Allow notifications for Juno on the phone. They come only while something is running. |
 | Clicks land in the wrong place | Right-click **Juno**, **Calibrate the screens** |
 | OpenSky doesn't start | `./setup.sh 07` |
 | OpenSky looks at the wrong screen | Right-click its icon, **Choose the screen again** |

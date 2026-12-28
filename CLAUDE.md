@@ -32,6 +32,8 @@ If hardware or Ubuntu version differ from the README, say so first. With less th
 - **Two apps, one service.** The phone app (`files/phone-app`) and the laptop app (`files/juno`) use the same requests in `qwen-chat-link`. Change both, and keep names and wording the same.
 - **Asked twice.** Money and whatever can't be undone goes through `twice()`. New tools that delete, pay or send must use it. `files/tests/test_confirm.py` covers it.
 - **Practice before you ship.** After changes to screen control or the questions, run `sim/run.sh` (about 12 minutes, real model, hidden desktop). Add a task for every mistake that happened for real.
+- **Test bench.** `files/bin/juno-bench` answers Juno's questions by itself, so it may do that only in its own practice windows (`ours`, `mine`). `files/tests/test_bench.py` covers it. Its on-screen mode takes over the screen, so ask first, or use Silent.
+- **Deleting models.** `juno-models` deletes only what `parts()` names: files in the models' folders that no other model needs. `files/tests/test_models.py` covers it, in folders of its own.
 - **Pointer name.** GNOME loads changes to `files/gnome-shell` only at the next login. Try them in a separate headless GNOME first.
 - **OpenSky.** Never start it with `--no-sandbox`. After an update run `files/opensky/patch.py`; it stops if the version doesn't fit.
 - **Phone app.** `applicationId` stays `local.qwen.mail`, or the app can't be updated. Raise `versionCode`.

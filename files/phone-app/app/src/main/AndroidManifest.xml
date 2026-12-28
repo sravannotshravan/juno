@@ -24,6 +24,7 @@
         <activity-alias android:name=".Share" android:targetActivity=".MainActivity" android:exported="true" android:label="Juno">
             <intent-filter><action android:name="android.intent.action.SEND" /><action android:name="android.intent.action.SEND_MULTIPLE" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="*/*" /></intent-filter>
         </activity-alias>
+        <receiver android:name=".Reply" android:exported="false" />
         <service android:name=".Working" android:exported="false" android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

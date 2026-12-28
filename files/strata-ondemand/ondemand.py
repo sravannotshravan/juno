@@ -38,7 +38,10 @@ def own():
 def presets():
     """The models that can be used now. One whose files are still being downloaded is left out until they are all there."""
     l = {i: p["strata"] if "strata" in p else {"llama": p["llama"]} for i, p in own().items() if "strata" in p or "llama" in p}
-    with open(MODELS) as f: return {i: p for i, p in {**l, **json.load(f)}.items() if isinstance(p, str) or os.path.exists(LLAMA) and all(os.path.exists(os.path.expanduser(x)) for x in p["llama"] if x.endswith(".gguf"))}
+    try:
+        with open(os.path.join(os.path.dirname(MODELS), "gone.json")) as f: gone = set(json.load(f))  # deleted in Juno
+    except (OSError, ValueError, TypeError): gone = set()
+    with open(MODELS) as f: return {i: p for i, p in {**l, **json.load(f)}.items() if i not in gone and isinstance(p, str) or not isinstance(p, str) and os.path.exists(LLAMA) and all(os.path.exists(os.path.expanduser(x)) for x in p["llama"] if x.endswith(".gguf"))}
 
 def get_ids(port):
     try:

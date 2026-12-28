@@ -2,7 +2,7 @@
 import collections, hashlib, http.server, importlib.machinery, importlib.util, json, os, sys, tempfile, threading, time, urllib.parse
 sys.dont_write_bytecode = True
 T = os.path.realpath(tempfile.mkdtemp(prefix="juno-models-test-")); HERE = os.path.dirname(os.path.abspath(__file__))
-os.environ.update(JUNO_MODELS_DIR=T + "/lock", JUNO_MODELS_FILES=T + "/hf", JUNO_MODELS_PRESETS=T + "/presets"); os.makedirs(T + "/lock")
+os.environ.update(JUNO_MODELS_DIR=T + "/lock", JUNO_MODELS_FILES=T + "/hf", JUNO_MODELS_PRESETS=T + "/presets", JUNO_MODELS_STRATA=T + "/strata-home", JUNO_MODELS_WEIGHTS=T + "/weights"); os.makedirs(T + "/lock")
 def module(n, f): l = importlib.machinery.SourceFileLoader(n, HERE + f); x = importlib.util.module_from_spec(importlib.util.spec_from_loader(n, l)); l.exec_module(x); return x
 fresh = lambda: module("models", "/../bin/juno-models"); m = fresh(); bad = []
 def ok(what, good):
@@ -99,7 +99,7 @@ no("one Strata doesn't offer", "doesn't offer", m.fetch_strata, "other")
 lock = module("lock", "/../strata-ondemand/ondemand.py"); lock.OWN, lock.MODELS, lock.PRESETS = m.OWN, T + "/lock/models.json", T + "/presets"; lock.LLAMA = __file__
 os.remove(f); lock.restore(row["id"], o["strata"]); ok("lost settings come back", json.load(open(f)) == o["launch"])
 own = m.own(); m.save(m.OWN, {**own, "builtin": {"name": "Wrong", "size": 1, "photos": False, "room": 1, "llama": ["-m", __file__]}, "broken": 5}); l = lock.presets()
-ok(f"an added model never replaces one of the setup's: {l}", l["builtin"] == "qwen" and one in l and "broken" not in l); no("deleting one of the setup's", "Only models you added", m.remove, "builtin"); m.save(m.OWN, own)
+ok(f"an added model never replaces one of the setup's: {l}", l["builtin"] == "qwen" and one in l and "broken" not in l); no("deleting one whose files are not known", "nothing was deleted", m.remove, "builtin"); m.save(m.OWN, own)
 
 # ---------- loading, and what the page shows ----------
 def says(**k): LOCK.update({"loaded": [], "answers": 0, "pictures": 0, "waiting": 0, "loading": None, "unloading": False}, **k); return m.state()
@@ -116,4 +116,19 @@ for i in ("hf-link", "..", "../keep", ""): no(f"deleting outside, {i!r}", "somew
 ok("nothing outside was touched", os.path.exists(T + "/keep/x") and os.path.exists(T + "/lock/models.json")); m.save(m.OWN, own)
 m.remove(one); ok("deleted, and not loaded at the start any more", one not in m.own() and not os.path.exists(f"{T}/hf/{one}") and m.state()["boot"] is None and os.path.isdir(f"{T}/hf"))
 m.remove(row["id"]); ok("taken off the list, with its settings", row["id"] not in m.own() and not os.path.exists(f))
-import shutil; shutil.rmtree(T, ignore_errors=True); sys.exit("; ".join(bad) if bad else 0)
+# ---------- deleting what came with the setup ----------
+import shutil; W = T + "/weights"; SH = T + "/strata-home"; D = SH + "/Strata-data"
+def put(f, n=4096): os.makedirs(os.path.dirname(f), exist_ok=True); open(f, "wb").write(b"x" * n)
+json.dump({"builtin": "qwen", "second": "chonk", "sister": "qwen2", "small": {"llama": ["-m", W + "/small.gguf", "--mmproj", W + "/eye.gguf"]}, "twin": {"llama": ["-m", W + "/twin.gguf", "--mmproj", W + "/eye.gguf"]}, "far": {"llama": ["-m", T + "/keep/far.gguf"]}}, open(T + "/lock/models.json", "w"))
+for f in ("small", "eye", "twin"): put(f"{W}/{f}.gguf")
+put(T + "/keep/far.gguf"); put(D + "/models/fam/a.gguf"); put(D + "/models/fam/a-2.gguf"); put(D + "/packs/builtin/dense.bin"); put(D + "/dflash2/fam-dflash2.pack"); put(D + "/dflash2/other-dflash2.pack"); put(D + "/models/chonk/c.gguf"); put(SH + "/terminal/1/engine")
+conf = lambda i, *l: (os.makedirs(SH + "/install", exist_ok=True), json.dump({"files": list(l), "engine": SH + "/terminal/1/engine", "vision": {"max_tokens": 1024}}, open(f"{SH}/install/strata-{i}.json", "w")))
+conf("builtin", D + "/models/fam/a.gguf", D + "/packs/builtin"); conf("second", D + "/models/chonk/c.gguf"); m = fresh(); set_up(m); says()
+ok("the whole family, its pack and its drafter", m.parts("builtin") == [D + "/dflash2/fam-dflash2.pack", D + "/models/fam", D + "/packs/builtin"]); ok("a file that a twin needs is left out", m.parts("small") == [W + "/small.gguf"]); ok("files outside of the models' folder are never named", m.parts("far") == []); ok("how much it frees", m.weight("small") == 4096)
+conf("sister", D + "/models/fam/a-2.gguf"); ok("with a sister in the folder only its own file goes", m.parts("builtin") == [D + "/models/fam/a.gguf", D + "/packs/builtin"]); m.remove("builtin")
+ok("deleted, the rest is untouched", not os.path.exists(D + "/models/fam/a.gguf") and not os.path.exists(D + "/packs/builtin") and all(map(os.path.exists, (D + "/models/fam/a-2.gguf", D + "/dflash2/fam-dflash2.pack", D + "/dflash2/other-dflash2.pack", D + "/models/chonk/c.gguf", SH + "/terminal/1/engine", SH + "/install/strata-second.json"))))
+ok("it is off every list, and its settings are remembered", "builtin" in m.gone() and m.gone()["builtin"]["vision"] == 1024 and "builtin" not in lock.presets() and "second" in lock.presets())
+m.remove("small"); ok("a llama.cpp model", not os.path.exists(W + "/small.gguf") and os.path.exists(W + "/eye.gguf")); m.remove("twin"); ok("the last twin takes the shared file with it", not os.path.exists(W + "/eye.gguf"))
+says(loaded=["second"]); no("deleting a loaded one of the setup's", "Unload it first", m.remove, "second"); says()
+m.ask_ = m.ask; m.ask = lambda p, *a, **k: {"data": [{"id": "second"}]} if p == "/v1/models" else m.ask_(p, *a, **k); no("deleting the only one", "only model here", m.remove, "second"); ok("and it is still there", os.path.exists(D + "/models/chonk/c.gguf"))
+shutil.rmtree(T, ignore_errors=True); sys.exit("; ".join(bad) if bad else 0)

@@ -131,4 +131,13 @@ try:
 finally:
     for n in os.listdir(F): os.remove(F + "/" + n)
     os.rmdir(F)
+# in a game that the user asked for, its moves are not checked; money, sharing and every other window are
+def game(text, title="Wordle - Google Chrome", app="Google Chrome", goal="the ENTER key", more=()):
+    t = C.Talk({"id": "0" * 16, "title": "", "model": "m", "room": 9000, "tools": ["screen"], "deep": False, "ask": True, "ms": [{"role": "user", "content": x} for x in (*more, text)]}); return t.just_a_game({"windows": [{"app": app, "title": title, "front": True}]}, goal)
+for text in ("play Wordle", "solve today's sudoku", "play the word game on wordgrid.test", "Can you beat level 3 of this game?", "play chess against the computer"): assert game(text), text
+assert game("go on", more=("play Wordle",)) and not game("now read my mail and tell me what it says about the trip to Ooty", more=("play Wordle",)) and not game("open the page", more=())
+for goal in ("the Delete key", "the Submit button", "New game button", "the green Continue button", "the OK button"): assert game("play Wordle", goal=goal), goal
+for goal in ("Buy 100 coins", "Pay ₹99", "the Share button", "Upgrade to premium", "Sign in with Google", "Allow cookies", "Post your score", "Delete account", "Get 50 gems", "Send to a friend"): assert not game("play Wordle", goal=goal), goal
+for title, app in (("Inbox - Gmail - Google Chrome", "Google Chrome"), ("Home", "Files"), ("Terminal", "Ptyxis"), ("Checkout - Shop - Google Chrome", "Google Chrome"), ("My Drive - Google Drive", "Google Chrome"), ("Your account - Google Chrome", "Google Chrome")): assert not game("play Wordle", title, app), title
+for text in ("play some music", "delete the old notes", "buy the chess set", "what is on my screen?"): assert not game(text), text
 print("ok")

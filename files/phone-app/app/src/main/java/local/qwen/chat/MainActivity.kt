@@ -20,7 +20,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -128,11 +128,15 @@ class Pane(val m: Model, val code: Boolean) {
                 val a = e.getJSONArray("asks").objects().map { Ask(it.getString("id"), it.getString("title"), it.getString("what"), it.getString("detail"), it.optBoolean("all", true), it.word("yes", "Allow"), it.word("no", "Don't allow"), it.word("more", ""), it.word("mode", ""), it.optJSONObject("bill")?.toString() ?: "") }; if (a != asks.toList()) { asks.clear(); asks.addAll(a) }
                 val f = e.getJSONArray("forms").objects(); if (f.map { it.getString("id") } != forms.map { it.getString("id") }) { forms.clear(); forms.addAll(f) }
                 if (working && !was && m.visible) Working.start(app)
-                if (!m.visible && asks.size + forms.size > had) Working.tell(app, "Your laptop is waiting for your OK")
-                if (!working && was) { if (m.visible && m.now === this) m.voice.answer(this); m.rest(); if (!m.visible) Working.tell(app, "Your laptop has finished") }
+                if (!m.visible && asks.size + forms.size > had && !m.watched) Working.tell(app, "Your laptop is waiting for your OK")
+                if (!working && was) { if (m.visible && m.now === this) m.voice.answer(this); m.rest(); if (!m.visible) done() }
             }
         }
     }
+    /** The answer as a notification, with what you can pick on its card, or room to write back. */
+    private fun done() { val i = id ?: return; val l = bits.subList(bits.indexOfLast { it.kind == "user" } + 1, bits.size); val t = l.lastOrNull { it.kind == "text" }?.text?.trim() ?: ""; if (t.isEmpty() && l.none { it.card != null }) return Working.tell(app, "Your laptop has finished")
+        val say = { x: String -> JSONObject().put("op", "say").put("mode", mode).put("id", i).put("text", x).put("model", model) }; val pick = l.lastOrNull { it.card?.optString("kind") == "options" }?.card?.getJSONArray("items")?.objects()?.take(2)?.map { it.getString("title") } ?: emptyList()
+        Working.ask(app, "done$i", title.ifEmpty { "Juno" }, t.ifEmpty { "Juno has finished." }.replace("**", "").take(600), pick.map { Working.Act(it.take(28), say("I'd like this one: $it")) } + Working.Act("Reply", say(""), true), false) }
     fun send() {
         val t = text.trim(); val p = photo; if (t.isEmpty() && p == null && docs.isEmpty() || sending) return; val d = docs.toList()
         val my = id; val nonce = UUID.randomUUID().toString(); sending = true; trouble = ""; Working.start(app); m.viewModelScope.launch { delay(20_000); if (!working && !sending) m.rest() }
@@ -175,6 +179,26 @@ class Pane(val m: Model, val code: Boolean) {
 }
 
 class Model(val app: Application) : AndroidViewModel(app) {
+    companion object { var live: Model? = null }
+    init { live = this }
+    override fun onCleared() { if (live === this) live = null; super.onCleared() }
+    var screen by mutableStateOf<JSONObject?>(null); private var open = listOf<String>(); private var watching: Job? = null; var watched = false; var halting by mutableStateOf(false); val bench = Bench(this)
+    /** Who uses the laptop's screen, and every question that waits, from any chat. Also while the app is in the background, as long as something runs. */
+    fun watch() { if (watching?.isActive == true || !paired) return; watching = viewModelScope.launch { var wait = 1000L
+        while (paired) { try { link.call("watch").collect { if (it.optString("t") == "now") { watched = true; wait = 1000L; seen(it) } } } catch (e: Throwable) { if (e is CancellationException) throw e; screen = null; if ("needs an update" in (e.message ?: "")) { watched = false; return@launch } }; delay(wait); wait = minOf(wait * 2, 15_000) } } }
+    private fun seen(e: JSONObject) { val was = screen != null || open.isNotEmpty(); screen = e.optJSONObject("screen"); val l = e.getJSONArray("asks").objects(); val now = l.map { key(it) }
+        open.filter { it !in now }.forEach { Working.drop(app, it) }; if (!visible) l.filter { key(it) !in open }.forEach { ring(it) }; open = now
+        if (visible && !was && (screen != null || l.isNotEmpty())) Working.start(app) else if (was && screen == null && l.isEmpty()) rest() }
+    private fun key(x: JSONObject) = x.optJSONObject("ask")?.let { it.getString("id") + it.getString("title") } ?: x.getJSONObject("form").getString("id")
+    private fun ring(x: JSONObject) { val a = x.optJSONObject("ask"); val send = { d: String -> JSONObject().put("op", "decide").put("ask", a!!.getString("id")).put("decision", d) }
+        if (a != null) { val more = a.word("more", ""); Working.ask(app, key(x), a.getString("title") + "?", a.getString("what").take(500), listOfNotNull(Working.Act(a.word("yes", "Allow"), send("once")), if (more.isEmpty()) null else Working.Act(more, send("full")), Working.Act(a.word("no", "Don't allow"), send("reject"))), true); return }
+        val f = x.getJSONObject("form"); val l = f.getJSONArray("fields").objects().filter { !it.optBoolean("hidden") }; val q = l.singleOrNull(); val o = q?.optJSONArray("options")?.objects() ?: emptyList(); val kind = q?.optString("type") ?: ""  // one question with a few answers, or one to write: straight from the notification. Anything else in the app
+        val acts = if (q != null && kind != "multiselect" && o.size in 1..3) o.map { v -> Working.Act(v.optString("label").ifEmpty { v.optString("value") }.take(28), JSONObject().put("op", "answer").put("form", f.getString("id")).put("answer", JSONObject().put(q.getString("key"), v.get("value")))) } else emptyList()
+        Working.ask(app, key(x), q?.optString("description")?.ifEmpty { null } ?: f.getString("title"), if (o.isEmpty()) "Open Juno to answer." else o.joinToString("\n") { "• " + it.optString("label").ifEmpty { it.optString("value") } }, acts, true) }
+    fun halt() { val s = screen ?: return; if (halting) return; halting = true; viewModelScope.launch { try { if (s.optBoolean("test")) one("bench", "do" to "stop") else one("stop", "mode" to "chat", "id" to s.getString("id")) } catch (e: Throwable) { Toast.makeText(app, fail(e), Toast.LENGTH_LONG).show() } finally { halting = false } } }
+    fun toChat(i: String, t: String) { keysOpen = false; learnedOpen = false; filesOpen = false; file = null; menu = false; show(0); if (chat.id != i) chat.open(Past(i, t, 0, "", "", true)) }
+    fun toScreen() { val s = screen ?: return; if (s.optBoolean("test")) keysOpen = true else toChat(s.getString("id"), s.optString("title")) }
+    fun follow(i: String) { for (p in listOf(chat, code)) if (p.id == i) p.again() }
     val link = Link(app, Store(app)); val set = app.getSharedPreferences("choices", 0)
     var paired by mutableStateOf(link.laptop != null); var locked by mutableStateOf(true); var busy by mutableStateOf(false); var note by mutableStateOf("")
     val chat = Pane(this, false); val code = Pane(this, true); val watch = Watch(this); val brains = Brains(this); val voice = Voice(this); var tab by mutableIntStateOf(set.getInt("tab", 0)); val now get() = if (tab == 1) code else chat
@@ -183,7 +207,7 @@ class Model(val app: Application) : AndroidViewModel(app) {
     private var looking: Job? = null; var visible = false; var menu by mutableStateOf(false); var pictures by mutableStateOf(false)
     fun show(t: Int) { if (t != tab) { tab = t; set.edit().putInt("tab", t).apply(); if (t < 2 && paired && now.past.isEmpty()) now.history() } }
     val slide = androidx.compose.animation.core.Animatable(if (tab == 1) 1f else 0f)
-    fun rest() { if (!chat.working && !code.working && moving.isEmpty()) Working.stop(app) }
+    fun rest() { if (!chat.working && !code.working && moving.isEmpty() && screen == null && open.isEmpty()) { Working.stop(app); if (!visible) { watching?.cancel(); watching = null } } }
 
     fun fail(e: Throwable): String {
         if (e is CancellationException) throw e
@@ -192,8 +216,8 @@ class Model(val app: Application) : AndroidViewModel(app) {
     }
     suspend fun one(op: String, vararg q: Pair<String, Any?>): JSONObject { var r = JSONObject(); link.call(op, *q).collect { r = it }; return r }
 
-    fun pair(c: String) = viewModelScope.launch { busy = true; note = ""; try { link.pair(c, Build.MODEL); paired = true; locked = false; chat.forget(); code.forget(); hello() } catch (e: Throwable) { note = fail(e) } finally { busy = false } }
-    fun unpair() { link.forget(); paired = false; chat.forget(); code.forget() }
+    fun pair(c: String) = viewModelScope.launch { busy = true; note = ""; try { link.pair(c, Build.MODEL); paired = true; locked = false; chat.forget(); code.forget(); hello(); watch() } catch (e: Throwable) { note = fail(e) } finally { busy = false } }
+    fun unpair() { link.forget(); paired = false; screen = null; watching?.cancel(); chat.forget(); code.forget() }
     var sharing by mutableStateOf(false); var edits by mutableStateOf(false); var online by mutableIntStateOf(0)  // counts up whenever the laptop is reached again: pictures that failed then load by themselves
     var moving by mutableStateOf("")  // a file on its way, for the screens to show
     val incoming = mutableStateListOf<Doc>(); var incomingText by mutableStateOf("")  // shared from another app, waiting for the user to say where to
@@ -249,9 +273,10 @@ class Model(val app: Application) : AndroidViewModel(app) {
         files = Listing(r.getString("path"), r.getString("show"), r.getString("up"), r.getJSONArray("items").objects().map { it.getString("name") to it.getBoolean("dir") }, r.getBoolean("more")) } catch (e: Throwable) { filesNote = fail(e) } } }
     fun show(path: String) { looking?.cancel(); filesNote = ""; looking = viewModelScope.launch { try { file = one("file", "path" to path) } catch (e: Throwable) { val w = fail(e); if ("text file" in w && sharing) get(path, "open") { filesNote = it } else filesNote = w } } }  // not text: it opens in an app of the phone
     private var left = 0L
-    fun away() { visible = false; voice.quiet(); left = SystemClock.elapsedRealtime() }
-    fun back() { visible = true; Working.clear(app); if (chat.working || code.working) Working.start(app); val gone = if (left > 0) SystemClock.elapsedRealtime() - left else 0; left = 0  // counted once: turning the phone starts the screen again without having left
+    fun away() { visible = false; voice.quiet(); left = SystemClock.elapsedRealtime(); rest() }
+    fun back() { visible = true; Working.clear(app); watch(); if (chat.working || code.working || screen != null) Working.start(app); val gone = if (left > 0) SystemClock.elapsedRealtime() - left else 0; left = 0  // counted once: turning the phone starts the screen again without having left
         if (gone > 60_000) locked = true
+        if (gone > 20_000 && screen == null) { watching?.cancel(); watching = null; watch() }
         if (gone > 20_000 && !chat.working && !code.working && !chat.sending && !code.sending && moving.isEmpty()) { link.drop(); chat.again(); code.again() } }
 }
 
@@ -264,7 +289,7 @@ class MainActivity : ComponentActivity() {
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net)
         setContent {
             Juno {
-                Surface(Modifier.fillMaxSize()) { when { m.locked && (m.paired || mail.paired) -> Locked(::unlock); mail.open != null && m.tab == 2 -> local.qwen.mail.Reader(mail); m.file != null -> FileView(m); m.filesOpen -> Files(m); m.learnedOpen -> Learned(m); m.keysOpen -> Settings(m); else -> Main(m, mail) }; if (!m.locked && m.paired) Incoming(m) }
+                Surface(Modifier.fillMaxSize()) { val using = m.screen.takeIf { !m.locked && m.paired }; Column { using?.let { Using(m, it) }; Box(Modifier.weight(1f).then(if (using != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) { when { m.locked && (m.paired || mail.paired) -> Locked(::unlock); mail.open != null && m.tab == 2 -> local.qwen.mail.Reader(mail); m.file != null -> FileView(m); m.filesOpen -> Files(m); m.learnedOpen -> Learned(m); m.keysOpen -> Settings(m); else -> Main(m, mail) } } }; if (!m.locked && m.paired) Incoming(m) }
             }
         }
     }

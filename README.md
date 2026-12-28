@@ -19,6 +19,14 @@ A local assistant that chats, writes code, reads mail, uses the laptop's screen 
  Nemotron Bolt, Qwen3-VL 2B             Wan 2.2
 ```
 
+## What it does
+
+- **Chats, codes, reads mail and makes pictures and videos**, all with models on the laptop.
+- **Uses the screen for you.** You see its name at the pointer and each click. Touch the mouse or a key and it stops at once.
+- **Asks before it matters.** Money, deleting, sending and private details are asked twice. You can answer from a notification on the phone.
+- **Manages its models.** Load, unload, download and delete them in the app, on the laptop or the phone.
+- **Has a test bench.** Any model that sees pictures can be tested on 12 tasks on practice websites and apps, on screen or silently, with a scoreboard.
+
 ## Start
 
 You need Ubuntu 26.04 with GNOME, an NVIDIA card with 8 GB or more, 32 GB of memory and about 115 GB of free space, or 195 GB for everything.

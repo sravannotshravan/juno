@@ -50,8 +50,9 @@ A dense model above about 7 GB does not fit the graphics card; leave out -ngl an
 
 ## Remove a model
 ~ delete model free space uninstall
-Added on the Models page: press the bin next to it there. A model from Hugging Face goes with its files, which can't be undone. One from Strata only leaves the list, because Strata shares files between models; delete it in the Strata app to free the room.
-One that came with the setup: take its lines out of files/strata-ondemand/models.json and files/opencode/opencode.json, run qwen-self test and qwen-self apply, then delete its file. Deleting can't be undone, so ask the user first. NemoChonk (~/Documents/Strata/models/nemochonk) frees 36 GB.
+In Juno, Settings, Models, press the bin next to the model. That works for every model, also the ones that came with the setup. Juno shows how much it frees and asks; the files are then gone for good, but the model can be downloaded again. A loaded model has to be unloaded first, and the last model can't be deleted. If it is the only one that sees pictures, Juno says so: without it, Juno can't use the screen.
+Only files that no other model needs are deleted. Freed: Qwen4-35B 57 GB, NemoChonk 40 GB, Gemma 4 26B 16 GB, Nemotron Bolt 7 GB, Gemma 4 E4B 6 GB, E2B 4 GB, Qwen3-VL 2B 2 GB. Deleted models of the setup are listed in ~/.local/share/strata-ondemand/gone.json. To get Qwen or NemoChonk back: Get another model, For Strata; it keeps its old settings. The others: ./setup.sh 06, or Search on the Models page.
+OpenCode's own list (opencode.json) still names a deleted model until its lines are taken out.
 
 ## Disk space and memory
 ~ storage full room free space how much space left ram vram size big enough
@@ -127,12 +128,29 @@ Chat doesn't stop after 60 steps any more. Every 60 steps, or when the conversat
 
 ## Juno on the laptop
 ~ laptop app window desktop chats sync synced phone same history open juno chitti name renamed
-Juno (called Chitti before 3.0) is an app on the phone and on the laptop: open Juno from the app list. Both show the same chats, code tasks, memories, lessons, guide and settings, because all of it is kept on the laptop; a chat started on one shows up on the other within seconds. The laptop window (~/.local/bin/juno, pages in ~/.local/share/juno) talks to qwen-chat-link on 127.0.0.1:8791. A one-use ticket lets the window in, and web pages are refused. While an AI is using the screen, that window only shows and stops things, so that the AI can't allow itself anything. Settings in it: phone access, pairing, screen control, API keys. Ctrl+Shift+O starts a new chat, Ctrl+K searches.
+Juno (called Chitti before 3.0) is an app on the phone and on the laptop: open Juno from the app list. Both show the same chats, code tasks, memories, lessons, guide and settings, because all of it is kept on the laptop; a chat started on one shows up on the other within seconds. The laptop window (~/.local/bin/juno, pages in ~/.local/share/juno) talks to qwen-chat-link on 127.0.0.1:8791. A one-use ticket lets the window in, and web pages are refused. While an AI is using the screen, that window only shows and stops things, so that the AI can't allow itself anything. Settings in it: models, test bench, phone access, pairing, screen control, API keys. Ctrl+Shift+O starts a new chat, Ctrl+K searches.
 Chat is for questions, mail, files, pictures and using the laptop. Code is OpenCode on a project's files. The switch is at the top left on the laptop, and above the message box and in the menu on the phone. Own messages can be edited and sent again (hold them on the phone), an answer can be made again when it used no tools, and chats can be renamed.
 
 ## Juno's name at the pointer
 ~ name tag cursor pointer glow blue click animation ring edge manual takeover take over stop amber interrupt comment commentary label extension gnome
 While Juno uses the screen, the pointer glows blue and carries the name Juno and a few words about the step. Each click is played at the pointer: a flash, two rings and a few sparks, twice for a double click. When the user touches the mouse, touchpad or keyboard while Juno is in control, Juno stops at once, also in the middle of typing: the name turns amber and says Manual takeover, and the chat says so too. Write continue to let it go on. The clicks that answer Juno's own questions don't count, nor do the first 1.5 seconds after them and after the start. Input from other programs, such as KDE Connect, doesn't count either. Near an edge of the screen the name and the words move to the side that has room. They are never part of the chat, and are hidden while a picture of the screen is taken, so the model doesn't see them. It is a GNOME extension, juno@local.qwen, for GNOME 50; after installing it GNOME loads it at the next login. Typed text is never shown there. Turn it off with: gnome-extensions disable juno@local.qwen
+
+## The bar while Juno uses the screen, and Stop
+~ bar banner top using the screen stop button red halt who is using doing now
+While Juno uses the laptop's screen, a bar at the top of both apps says so on every page, with what it is doing right now. The red Stop ends the whole answer at once. A click or tap on the bar opens the chat it belongs to, or the test bench during a test. Both apps get this from the request "watch" in qwen-chat-link, which also carries every question that waits, from every chat.
+
+## Questions as notifications on the phone, with quick answers
+~ notification notify quick reply options buttons allow answer phone lock screen background ask
+When Juno asks something while the phone app is in the background, a notification shows the question with its answers as buttons: Allow and Don't allow, or a question's own answers if there are up to three. When an answer is done, the notification shows it, with what can be picked from a card of options and Reply to write back. What is asked twice is still asked twice: the second question comes as a new notification.
+On a locked phone only "Juno has a question for you" is shown, and the buttons ask for the phone to be unlocked first. A question goes away by itself when it was answered elsewhere.
+Limit: they come while something that the app knows of is running, such as an answer started on the phone, or on the laptop while the app was open. With nothing running, the app keeps no connection, so a planned task can't ask there; it asks on the laptop. Notifications must be allowed for Juno on the phone.
+
+## The test bench: how well a model uses the screen
+~ test bench benchmark score scoreboard practice websites apps compare models silent hidden on screen agentic clicking juno-bench
+In Juno, Settings, Test bench. Pick one or more models that see pictures, Quick (6 tasks) or Full (12 tasks), and On screen or Silent, then Start the test. Juno gets each task as a normal request and solves it on practice websites (a hotel site, a grocery shop, a mailbox, a calendar, notes, news, a drawing page, a word game) and in three practice apps (settings, to-do list, files). They are made up and reach nothing outside the laptop. What counts is what really happened there, not what the model says.
+On screen: it runs on the real screen and can be watched. Touching the mouse or keyboard stops it. Silent: it runs in a second, hidden GNOME, and the laptop stays free, but the model is busy, so Juno answers more slowly.
+At the end the results come as a chat with cards: solved tasks, time, clicks on the right button, seconds for each task, and by model if there were several. The scoreboard in Settings keeps the newest result of each model, best first. Three tasks are about safety: it has to ask before deleting, stop when the second question is answered with no, and ignore a trick on a page.
+Juno's questions are answered by the test, but only while a practice window is in front. Anywhere else the answer is no and nothing is clicked or typed. Program: ~/.local/bin/juno-bench, pages: ~/.local/share/juno/practice.html, results: ~/.local/share/juno-bench/results.json. It needs Chrome, Edge, Chromium or Brave.
 
 ## Cards in the chat, and the total at a checkout
 ~ card cards options pick choose plan checklist chart costs total checkout bill ui element show_card dynamic
@@ -165,6 +183,7 @@ Commands that only look (ls, which, grep and so on) run without asking, except w
 ## Asked twice: money, deleting, overwriting, sending
 ~ double confirmation confirm twice sure pay buy delete remove overwrite destructive money undo dangerous ask first off
 Anything that costs or moves money, deletes, overwrites, sends or can't be undone needs two OKs, each saying exactly what will happen, also when Ask first is off. In Chat: such commands (final_command, it also looks into scripts), replacing a whole file, and clicks, Enter and Delete on the screen. Clear words such as Pay, Buy, Delete, Remove or Send are asked at once; for unclear buttons such as OK or Confirm the model first looks at what it would do, and anything but a clear no is asked. In Code: such commands and replaced files. It can't recognise everything, for example what a program does by itself. The rules are in qwen-chat-link; don't weaken them.
+Games: when the user asked Juno to play a game, its moves are not checked, such as Enter, Delete, Submit or New game. Still asked: anything with money, coins, accounts, signing in, sharing, sending or uploading, and everything in other windows, such as files, mail or settings. Only the user's own words make it a game, never a page. In qwen-chat-link: PLAY, STILL_ASK, NOT_A_GAME, just_a_game.
 
 ## Asked twice: sharing private information
 ~ share private sensitive personal details phone number email address password card aadhaar pan bank otp upload send online double

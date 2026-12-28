@@ -349,6 +349,17 @@ class Screen:
         if op == "link":
             if not apart("link", "/usr/bin/gio", "open", q["url"]): subprocess.Popen(["/usr/bin/gio", "open", q["url"]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)  # not waited for: it can stay for as long as the browser does
             return {}
+        if op == "front":  # waits for a window with these words in its name, brings it to the front, and goes to its screen
+            e = time.time() + float(q.get("wait", 8)); asked = 0
+            while time.time() < e:
+                w = next((w for w in reversed(windows()) if q["title"] in f"{w['app']} {w['title']}"), None)
+                if w and w["front"] and not shell():
+                    self.open(); k = next((k for k, v in enumerate(self.views) if list(v["at"]) == w.get("at")), self.on)
+                    if k != self.on: self.on = k; self.move(995, 500)
+                    return {"front": True}
+                if w and w.get("id") and time.time() - asked > 1: asked = time.time(); desktop("Front", w["id"])
+                time.sleep(.2)
+            return {"front": False}
         self.open()
         if op == "ready": self.ready(); return {}
         if op == "part": return self.part(q["x"], q["y"], q["share"], q.get("tall"))

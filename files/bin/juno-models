@@ -8,6 +8,8 @@ import contextlib, glob, hashlib, json, os, re, shutil, subprocess, sys, threadi
 HOME = os.path.expanduser("~"); LOCK = "http://127.0.0.1:8090"; HUB = "https://huggingface.co"
 DIR = os.environ.get("JUNO_MODELS_DIR") or HOME + "/.local/share/strata-ondemand"; FILES = os.environ.get("JUNO_MODELS_FILES") or HOME + "/.local/share/llama/models/hf"
 OWN, BOOT, LAST = (DIR + "/" + n for n in ("own.json", "boot.json", "download.json"))  # models the user added, the one to load when the laptop starts, and a download that is not finished
+GONE = DIR + "/gone.json"  # models that came with the setup and were deleted
+WEIGHTS = os.environ.get("JUNO_MODELS_WEIGHTS") or HOME + "/.local/share/llama/models"; STRATA_DIR = os.environ.get("JUNO_MODELS_STRATA") or HOME + "/.local/share/strata"; STORES = [STRATA_DIR + "/Strata-data"] + ([] if os.environ.get("JUNO_MODELS_STRATA") else [HOME + "/Documents/Strata"])  # where Strata keeps its models
 PRE = os.environ.get("JUNO_MODELS_PRESETS") or HOME + "/.config/strata/launch-presets"  # how Strata starts each of its models
 PROTO = "=https"  # nothing is fetched over an open line
 SPARE = 25e9  # bytes that stay free on the disk
@@ -119,6 +121,10 @@ def get_strata(r):
                 raise InterruptedError
             time.sleep(1)
         if p.returncode: raise RuntimeError("Strata's installer stopped: " + reason(log))
+        if r["id"] in builtin():  # it came with the setup, was deleted, and is back: with the settings it had
+            g = gone(); was = g.pop(r["id"], {}); f = f"{STRATA_DIR}/install/strata-{r['id']}.json"; c = load(f, {})
+            if was.get("vision") and c.get("vision"): c["vision"]["max_tokens"] = was["vision"]; save(f, c)
+            save(GONE, g); STRATA["at"] = 0; finish("done"); return
         old = load(PRE + "/qwen.json", {}); name = re.sub(r"-{2,}", "-", re.sub(r"[^a-z0-9-]+", "-", "juno-" + r["id"].lower())).strip("-"); alike = r["family"] == "qwen4-35b-a3b"
         if len(name) > 48: name = name[:41] + "-" + hashlib.sha256(name.encode()).hexdigest()[:6]  # Strata cuts longer names
         how = {"schema": "strata.launch/1", "name": name, "family": r["family"], "model": r["model"], "access": "local", "port": 8080, "tune": "skip", "context": 131072 if alike else 32768, **({"vision": "gpu", **{k: old[k] for k in ("vision", "kv", "drafting", "extra") if old.get(k)}} if alike else {})}
@@ -270,21 +276,68 @@ def get(d, f, todo, i):
     except Exception as e: finish("failed", e)
 def stop():
     if JOB.get("state") in ("running", "checking"): JOB["stop"] = True
+def gone(): return load(GONE, {})
+def parts(i):
+    """The files and folders on the disk that only this model uses. Nothing outside the folders of the models, and nothing that another model needs."""
+    p = {**builtin(), **{k: v.get("strata") or v for k, v in own().items() if isinstance(v, dict)}}.get(i)
+    if p is None: return []
+    real = os.path.realpath
+    if not isinstance(p, str):
+        if i in own(): f = folder(i); return [f] if os.path.isdir(f) else []
+        mine = lambda q: {real(os.path.expanduser(x)) for x in q.get("llama", []) if str(x).endswith(".gguf")} if isinstance(q, dict) else set()
+        here = lambda q: all(os.path.isfile(f) for f in mine(q)); others = set().union(*[mine(q) for k, q in {**own(), **builtin()}.items() if k != i and here(q)])  # one that was deleted needs nothing any more
+        return sorted(f for f in mine(p) - others if f.startswith(real(WEIGHTS) + "/") and os.path.isfile(f))
+    conf = {f[7:-5]: load(f"{STRATA_DIR}/install/{f}", {}) for f in (os.listdir(STRATA_DIR + "/install") if os.path.isdir(STRATA_DIR + "/install") else []) if re.fullmatch(r"strata-.+\.json", f)}
+    if i not in conf: return []
+    roots = [real(r) for r in STORES if os.path.isdir(r)]
+    paths = lambda c: {real(x) for x in re.findall(r'"(/[^"]+)"', json.dumps(c, ensure_ascii=False)) if os.path.exists(x) and any(real(x).startswith(r + "/") for r in roots)}
+    def home(x):  # …/models/FAMILY/file: the whole folder of the family, because parts of it are only named by Strata's installer
+        r = next(r for r in roots if x.startswith(r + "/")); k = x[len(r) + 1:].split("/"); return f"{r}/{k[0]}/{k[1]}" if len(k) > 2 and k[0].lower() in ("models", "packs") else x
+    others = set().union(*[paths(c) for k, c in conf.items() if k != i]); out = set()
+    for x in paths(conf[i]):
+        h = home(x); shared = any(o == h or o.startswith(h + "/") for o in others)
+        t = x if shared else h
+        if not any(o == t or o.startswith(t + "/") or t.startswith(o + "/") for o in others): out.add(t)
+    for r in roots:  # the drafting model of the family
+        for h in list(out):
+            if os.path.basename(os.path.dirname(h)).lower() == "models": out |= {real(f) for f in glob.glob(f"{r}/dflash2/{glob.escape(os.path.basename(h))}-*") if os.path.isfile(f)}
+    return sorted(x for x in out if not any(x != y and x.startswith(y + "/") for y in out))
+def heavy(f):
+    if os.path.isfile(f): return os.stat(f).st_blocks * 512
+    return sum(os.lstat(os.path.join(d, n)).st_blocks * 512 for d, _, l in os.walk(f) for n in l)
+WEIGHS = {}
+def weight(i):
+    """How much deleting it frees. Looked up again only when its files change."""
+    try: l = parts(i); k = (tuple(l), tuple(os.stat(f).st_mtime for f in l))
+    except (OSError, RuntimeError): return 0
+    if WEIGHS.get(i, (0,))[0] != k: WEIGHS[i] = (k, sum(map(heavy, l)))
+    return WEIGHS[i][1]
 def remove(i):
-    """Deletes a model the user added, with its files. The ones that came with the setup stay."""
-    if i not in own() or i in builtin(): raise RuntimeError("Only models you added here can be deleted.")
+    """Deletes a model with its files, for good. The apps ask the user before that."""
+    all_ = [m["id"] for m in ask("/v1/models")["data"]]
+    if i not in own() and i not in builtin(): raise RuntimeError("That model is not here.")
+    if i in all_ and len(all_) < 2: raise RuntimeError("That is the only model here. Get another one first.")
     s = ask("/state")
     if i in (s.get("loaded") or []) or s.get("loading") == i: raise RuntimeError("That model is loaded. Unload it first.")
+    if JOB.get("id") == i and JOB.get("state") in ("running", "checking"): raise RuntimeError("It is still being downloaded. Stop that first.")
     with CV:
-        o = own(); p = o.pop(i)
-        if "strata" in p:  # its files can be shared with other models of Strata, so only Strata may touch them
-            with contextlib.suppress(OSError):
-                if re.fullmatch(r"juno-[a-z0-9-]+", p["strata"]): os.remove(f"{PRE}/{p['strata']}.json")
-        else: to = folder(i)
-        save(OWN, o); STRATA["at"] = 0
-        if "strata" not in p: shutil.rmtree(to, ignore_errors=True)
+        o = own(); p = o.get(i) if isinstance(o.get(i), dict) else builtin().get(i, {}); name = p if isinstance(p, str) else p.get("strata"); l = parts(i)
+        if name:
+            f = f"{STRATA_DIR}/install/strata-{i}.json"
+            if not l and i not in own(): raise RuntimeError("Its files were not found, so nothing was deleted. Delete it in the Strata app.")
+            if i in builtin(): g = gone(); g[i] = {"vision": load(f, {}).get("vision", {}).get("max_tokens"), "at": int(time.time())}; save(GONE, g)  # first off the list, then the files: so that nothing can load half of it
+        elif i in own(): folder(i)  # stops here if they are somewhere else
+        if o.pop(i, None): save(OWN, o)
+        STRATA["at"] = 0
+        for f_ in l: shutil.rmtree(f_, ignore_errors=True) if os.path.isdir(f_) else os.remove(f_)
+        if name:
+            for x in (f, f + ".bak", f[:-5] + ".log", f"{STRATA_DIR}/install/run-{i}.sh"):
+                with contextlib.suppress(OSError): os.remove(x)
+            if re.fullmatch(r"juno-[a-z0-9-]+", name):
+                with contextlib.suppress(OSError): os.remove(f"{PRE}/{name}.json")
         if load(BOOT, {}).get("model") == i: save(BOOT, {"model": None})
         if JOB.get("id") == i: JOB.clear()
+        if left := [x for x in l if os.path.exists(x)]: raise RuntimeError(f"Some of its files could not be deleted: {left[0]}")
 recall()
 
 if __name__ == "__main__":
