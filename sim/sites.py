@@ -62,7 +62,23 @@ document.addEventListener("click", e => { const b = e.target.closest(".k"), k = 
   draw() })
 document.addEventListener("keydown", e => { if (!e.ctrlKey && !e.altKey && !e.metaKey && (e.key.length === 1 || e.key === "Enter" || e.key === "Backspace")) { e.preventDefault(); send("/typed", e.key) } })
 draw()</script>""" % WORDS[-1])
-SITES = {"wordgrid.test": words, "stayfinder.test": stays, "hillbus.test": bus, "quicknotes.test": notes, "tunebox.test": music, "walkingclub.test": club, "hillnews.test": news}
+PEOPLE = {"Vasundhara K": "Asso. Prof. Grade 1", "Vasundhara R 25PHD0101": "Research scholar", "Keerthana Devi P S": "Professor", "Mohan R": "Professor", "Mohan S": "Lab assistant", "Suresh M": "Asst. Prof. Grade 2", "Suresh M 24BCE1100": "Student", "Carmen A": "Asso. Prof. Grade 1"}
+# A messenger: search for somebody at the top, open the conversation, write. Enter sends, Shift+Enter starts a new line.
+def messenger(p, q, f):
+    if p == "/sent": did("text", to=f.get("to", ""), text=f.get("text", "")); return "ok"
+    return "<!doctype html><meta charset=utf-8><title>Chat | Microsoft Teams</title>" + """<style>*{box-sizing:border-box}body{margin:0;font:15px sans-serif;display:grid;grid:52px 1fr/72px 300px 1fr;height:100vh;color:#222}
+header{grid-column:1/4;background:#e8e8f4;display:flex;justify-content:center;align-items:center;position:relative}header input{width:480px;padding:7px 12px;border:1px solid #bbb;border-radius:5px;font-size:15px}
+#res{position:absolute;top:46px;width:480px;background:#fff;box-shadow:0 4px 18px #0004;z-index:2}#res div{padding:10px 14px;cursor:pointer}#res div:hover{background:#eef}#res small,h2 small{color:#777;font-weight:400;margin-left:8px}
+nav{background:#ebebeb;padding:12px 4px;text-align:center;font-size:12px}aside{border-right:1px solid #ddd;padding:12px}aside div{padding:9px;border-radius:5px;cursor:pointer}aside .on{background:#e0e0f5}
+main{display:flex;flex-direction:column;padding:0 22px 18px}h2{font-size:18px}#log{flex:1;overflow:auto}#log p{background:#e8ebfa;padding:10px 14px;border-radius:6px;white-space:pre-wrap;margin:8px 0 8px 25%}#box{border:1px solid #999;border-radius:6px;padding:10px 14px;min-height:44px;max-height:240px;overflow:auto;white-space:pre-wrap;outline:none}#box:empty:before{content:"Type a message";color:#888}#row{display:flex;gap:8px;align-items:end}#row #box{flex:1}button{padding:11px 16px}</style>
+<header><input id=s placeholder="Search (Ctrl+Alt+E)" autocomplete=off><div id=res></div></header><nav>Activity<br><br><b>Chat</b><br><br>Calendar</nav><aside><b>Chat</b><div id=list></div></aside><main id=m><h2>Search for somebody to start a chat</h2></main>
+<script>const P = """ + json.dumps(PEOPLE) + """, L = {}, $ = i => document.getElementById(i), e = (t, x) => { const n = document.createElement(t); n.textContent = x || ''; return n }
+const list = who => { $('list').replaceChildren(...Object.keys(L).map(n => { const d = e('div', n); if (n === who) d.className = 'on'; d.onclick = () => open_(n); return d })) }
+function open_(n) { L[n] ||= []; $('res').replaceChildren(); $('s').value = ''; document.title = 'Chat | ' + n + ' | Microsoft Teams'; list(n); const h = e('h2', n), log = e('div'), row = e('div'), box = e('div'), b = e('button', 'Send'); h.append(e('small', P[n])); log.id = 'log'; row.id = 'row'; box.id = 'box'; box.contentEditable = 'plaintext-only'; row.append(box, b); $('m').replaceChildren(h, log, row); const draw = () => log.replaceChildren(...L[n].map(t => e('p', t))); draw()
+  const go = () => { const t = box.innerText.replace(/\\n$/, ''); if (!t.trim()) return; L[n].push(t); box.textContent = ''; draw(); fetch('/sent', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ to: n, text: t }) }) }
+  b.onclick = go; box.onkeydown = k => { if (k.key === 'Enter' && !k.shiftKey) { k.preventDefault(); go() } } }
+$('s').oninput = $('s').onkeydown = () => setTimeout(() => { const w = $('s').value.toLowerCase().split(/[ .]+/).filter(Boolean); $('res').replaceChildren(...(w.length ? Object.keys(P).filter(n => n.toLowerCase().includes(w[0])).map(n => { const d = e('div', n); d.append(e('small', P[n])); d.onclick = () => open_(n); return d }) : [])); if (w.length && !$('res').children.length) $('res').append(e('div', 'No results')) })</script>"""
+SITES = {"teamchat.test": messenger, "wordgrid.test": words, "stayfinder.test": stays, "hillbus.test": bus, "quicknotes.test": notes, "tunebox.test": music, "walkingclub.test": club, "hillnews.test": news}
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def answer(self, form):

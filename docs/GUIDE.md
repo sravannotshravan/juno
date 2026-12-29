@@ -44,6 +44,7 @@ Check everything with `./install.sh check`.
 | Load, unload, get or delete a model | **Settings**, **Models**. The bin deletes a model with its files. |
 | Make answers freer or stricter | Under the message box, click the model's name (laptop) or tap the options button (phone), **Style of the answers**: **Creative**, **Balanced** or **Precise**, or set the temperature yourself. |
 | See how full a chat is, and change the limits | Click or tap the small ring with the percentage, or open **Settings**, **Length of chats**: **Context limit** and **Compaction limit**. They count for all chats, on the laptop and the phone. |
+| Send a message to somebody, or to a list of people | Just ask, and name them exactly. Juno asks once, for the first message. The others you named get theirs without a question. Whoever it can't find exactly is left out, and named at the end. |
 | Work in a terminal together with Juno | The **Shell** button at the top (laptop), or **+**, then **Shell** (phone). Both of you type in the same one. |
 | Read further up while an answer is being written | Scroll up. To follow the newest text again, scroll back down or tap the arrow. |
 | Get a screenshot | Ask for it, or use the plus button. It is saved in Pictures/Screenshots. |
@@ -58,7 +59,7 @@ Check everything with `./install.sh check`.
 
 While Juno uses the screen, its name is at the pointer and each click is shown there. When you take over the mouse or keyboard, it stops at once and says **Manual takeover**. Write “continue” to let it go on.
 
-Anything about money, or that deletes, overwrites, sends something or shares private details, is asked twice, whatever you have switched off. If the page says that something costs nothing, once is enough. Searching, filtering and refusing cookies are not asked about.
+Anything about money, or that deletes, overwrites, sends mail or shares private details, is asked twice, whatever you have switched off. Messages you asked for, such as on Teams or WhatsApp, are asked once, for the first one. If the page says that something costs nothing, once is enough. Searching, filtering and refusing cookies are not asked about.
 
 A long task doesn't stop by itself after some steps: the model writes notes on what is done and goes on from them.
 
