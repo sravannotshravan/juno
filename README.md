@@ -19,13 +19,26 @@ A local assistant that chats, writes code, reads mail, uses the laptop's screen 
  Nemotron Bolt, Qwen3-VL 2B             Wan 2.2
 ```
 
+## You can see what it's doing
+
+![Eighteen small animations: Juno's star browses the web, uses the computer, reads, writes, paints a picture, sends mail, waits, asks a question and more](docs/juno-animations.webp)
+
+Many tools for local models show a spinner or a wall of logs. In Juno, one star acts out the work. It flies around a globe while Juno browses, runs along the lines of a letter while it reads your mail, and paints a landscape while your picture is made. One look at the phone is enough to know what the laptop is doing.
+
+- **Tied to the real work.** Each scene belongs to a kind of step, and the step itself is written next to it. For pictures and videos, the percentage and the painting follow the image model's real progress.
+- **Honest.** The envelope only flies off after you tapped Send. If the mail wasn't sent, it comes back with the reason.
+- **Details when you want them.** **Show output** opens what a step brings out, such as what a command prints while it runs.
+- **Light.** The star and its scenes are drawn in code, with no video files, on the laptop and on Android alike. If you turned animations off in your system, they stand still.
+
+[Watch every animation in the app](https://github.com/sravannotshravan/juno/releases/download/v4.0/Juno-every-animation.mp4) (93 seconds)
+
 ## What it does
 
 - **Chats, codes, reads mail and makes pictures and videos**, all with models on the laptop.
 - **Uses the screen for you.** You see its name at the pointer and each click. Touch the mouse or a key and it stops at once.
 - **Asks before it matters.** Money, deleting, sending and private details are asked twice. You can answer from a notification on the phone, also when the app is closed.
 - **Checks its own work.** Before a document is done, Juno reads its screenshots again and compares prices, links and picks. On big jobs it keeps a file with the plan and the facts, and it can search your earlier chats, by words and by meaning.
-- **Shows what it is doing.** Small animations show whether it browses, reads, writes, remembers, codes or uses the computer, and **Show output** opens what comes out of a step. A live notification on Android has the current step, a progress bar while it compacts a long chat, and Stop. It is made for the status bar chip of Android 16 and for the islands and bars of phone makers, such as Samsung's Now Bar. Some Samsung phones label this notification "Gemini Intelligence" and give it a glowing background. That is the phone's own label: Juno has nothing to do with Gemini and sends nothing to it.
+- **Keeps you posted on the phone.** A live notification on Android has the current step, a progress bar while it compacts a long chat or makes a picture, and Stop. It is made for the status bar chip of Android 16 and for the islands and bars of phone makers, such as Samsung's Now Bar. Some Samsung phones label this notification "Gemini Intelligence" and give it a glowing background. That is the phone's own label: Juno has nothing to do with Gemini and sends nothing to it.
 - **Shows how full a chat is.** A context meter with two limits you can move: how long a chat may get, and when it is turned into notes.
 - **Takes screenshots, and drags and drops** files, cards, list items and sliders.
 - **Manages its models.** Load, unload, download and delete them in the app, on the laptop or the phone.
