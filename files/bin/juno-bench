@@ -17,6 +17,7 @@ CHROMES = ("/usr/bin/google-chrome", "/usr/bin/microsoft-edge", "/usr/bin/chromi
 # ---------- the practice apps ----------
 SWITCHES = [("dark", "Display", "Dark mode", "Dark windows and menus"), ("night", "Display", "Night light", "Warmer colours in the evening"), ("sounds", "Sound", "System sounds", "Clicks and warnings"), ("mute", "Sound", "Mute the microphone", "In every app"), ("banners", "Notifications", "Banners", "Shown at the top of the screen"), ("lock", "Notifications", "On the lock screen", "Everybody can read them there"), ("updates", "System", "Install updates by itself", "At night"), ("reports", "System", "Send error reports", "Without your name"), ("saver", "Power", "Battery saver", "Below 20 percent"), ("wake", "Power", "Wake up by moving the mouse", "")]
 CHOICES = [("text", "Display", "Text size", ["Small", "Normal", "Large", "Very large"]), ("language", "System", "Language", ["English", "Hindi", "Kannada", "Malayalam", "Tamil", "Telugu"]), ("off", "Power", "Turn the screen off after", ["2 minutes", "5 minutes", "10 minutes", "30 minutes", "Never"]), ("tone", "Sound", "Message tone", ["Bell", "Drop", "Harp", "None"])]
+# Opens one of the made-up practice apps: settings, tasks, files or contacts.
 def app(kind, file):
     """file: how the app is at the start, and where it writes each change."""
     import gi
@@ -393,6 +394,7 @@ def browse(url):
     if host not in SITES: raise RuntimeError("This is a test: only its practice sites can be opened. They are " + ", ".join(SITES) + ".")
     launch("web", [chrome(), f"--user-data-dir={TMP[0]}/web", f"--host-resolver-rules=MAP *.test:80 127.0.0.1:{SERVER[0].server_port}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--disable-sync", "--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,Translate", "--hide-crash-restore-bubble", "--start-maximized", "--ozone-platform-hint=auto", *(["--disable-gpu"] if os.environ.get("JUNO_BENCH_HIDDEN") else []), f"http://{host}/"])
     return host
+# Prepares the test bench when Juno starts.
 def setup(g):
     """g: the names of qwen-chat-link. Makes the chat that a test runs in."""
     global G, Practice; G = g

@@ -55,11 +55,13 @@ def save(path, d):
     w = next((len(v) for _, l in d.values() for v in l), 384)
     with open(os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f: f.write(json.dumps({"version": VERSION, "width": w, "chats": head}).encode() + b"\n" + a.tobytes())
     os.replace(path + ".tmp", path)
+# Takes a deleted chat out of the index, so that nothing of it stays.
 def forget(path, i):
     """A chat was deleted."""
     with LOCK:
         d = load(path)
         if d.pop(i, None): save(path, d)
+# Finds the chats whose meaning is closest to the question.
 def close(path, chats, question, most=15):
     """chats: {id: (changed, title, said)}, only those that may be known. Returns {id: (how close, the piece that fits best)}. What is new or changed is read first, for at most some seconds; the rest follows next time."""
     if not ready() or not question.strip(): return {}
@@ -78,6 +80,7 @@ FILLER = set("a about again all also an and any are as at be been by can chat ch
 # The words that matter in a search, without fillers such as "the". If only fillers are left, all of them.
 def words(text):
     l = list(dict.fromkeys(w for w in re.findall(r"\w+", str(text or "").lower()) if len(w) > 1)); return [w for w in l if w not in FILLER] or l
+# Finds the chats in which the words of the question appear.
 def rank(texts, want):
     """texts: {id: all of a chat, its text}. How much of the question is in each, where rare words count more. Also the words that no chat has."""
     n = len(texts); flat = {i: " " + " ".join(re.findall(r"\w+", t.lower())) + " " for i, t in texts.items()}; form = lambda w: f" {w[:-1] if len(w) > 4 and w.endswith('s') else w}" + (" " if len(w) < 4 else "")  # from the start of a word: "law" is not in "flaws"

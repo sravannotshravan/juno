@@ -100,6 +100,7 @@ def healthy():
         with urllib.request.urlopen(f"http://127.0.0.1:{UPSTREAM[1]}/health", timeout=3) as r: return r.status == 200
     except OSError: return False
 
+# Changes a prompt so that the loaded model understands it.
 def fitted(model, body):
     """llama.cpp switches thinking on and off in its own way."""
     if isinstance(presets().get(model), str): return body

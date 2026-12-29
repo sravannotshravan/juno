@@ -81,6 +81,7 @@ def _split(text, size):
     return parts
 
 
+# Reads the hand-written guides and splits them into chapters.
 def _read_guides():
     """guides/*.md: 'app:', 'name:', 'names:' lines start an app; '## ' a section;
     a '~' line below it holds extra search words that are never shown."""

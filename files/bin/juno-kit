@@ -83,6 +83,7 @@ def after(ts, repeat):
             while repeat == "weekdays" and n.weekday() > 4: n += datetime.timedelta(days=1)
     return n.timestamp()
 REPEAT = ("hourly", "daily", "weekdays", "weekly", "monthly")
+# Plans a reminder or a task for a time, once or again and again.
 def remind(text, at="", minutes=None, repeat="", task=None):
     """task: what a task needs to run, such as its model. Without it, this is a reminder."""
     t = re.sub(r"\s+", " ", str(text or "")).strip()[:300 if task is None else 3000]
@@ -148,6 +149,7 @@ def players(env):
     play = lambda n: "Playing" in sh("/usr/bin/gdbus", "call", "--session", "--dest", n, "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.freedesktop.DBus.Properties.Get", "org.mpris.MediaPlayer2.Player", "PlaybackStatus", env=env)[1]; return sorted(l, key=lambda n: not play(n))
 # What the system says about the volume now.
 def volume(env): return sh("/usr/bin/wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@", env=env)[1]
+# Changes something on the laptop right away, such as the volume.
 def laptop(what, env=None):
     """volume 40, volume up, volume down, mute, unmute, brightness 60, playing (what plays now and where), play, pause, next, previous, dark, light, quiet, notifications, lock."""
     w = re.sub(r"[\s_%]+", " ", str(what or "").lower()).strip(); S = "@DEFAULT_AUDIO_SINK@"
@@ -304,6 +306,7 @@ class Doc(html.parser.HTMLParser):
     # Takes over the text between elements, with extra spaces removed except in code.
     def handle_data(self, d):
         if d.strip() or self.run and d: self.text(d if self.m else re.sub(r"\s+", " ", d))
+# Makes a Word file.
 def word(p, page):
     """page: simple HTML, as juno-pdf makes it from Markdown."""
     d = Doc(); d.feed(page); d.close(); d.flush(); W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"'; X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'; T = "application/vnd.openxmlformats-officedocument.wordprocessingml."

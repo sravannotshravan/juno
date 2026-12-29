@@ -66,6 +66,7 @@ class Nvidia:
                         "mclock": self.ask("nvmlDeviceGetClockInfo", h, 2), "power": p and p / 1000, "cap": cap and cap / 1000, "state": self.ask("nvmlDeviceGetPerformanceState", h), "limits": "--" if why is None else ", ".join(limits) or ("Nothing, it's idle" if why & 1 else "Nothing"), "hot": bool((why or 0) & 0x60)})
         return out
 
+# Reads all sensors of the laptop, such as temperatures.
 def hwmon():
     """Every kernel sensor: {chip: (folder, [(label, °C)])}"""
     out = {}

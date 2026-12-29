@@ -153,6 +153,7 @@ def reason(log):
             if d.get("event") == "error" and d.get("message"): return re.sub(r"\s+", " ", f"{d['message']} {d.get('hint') or ''}").strip()[:220]
     return re.sub(r"\s+", " ", next((x for x in reversed(l) if not x.startswith("{")), "it gave no reason."))[:220]
 
+# The models that can be downloaded from Hugging Face, for one of the lists on the page.
 def listed(kind, words=""):
     """recommended, trending or search: [{repo, name, by, about, photos, likes, downloads, runs}]."""
     if kind == "recommended":
