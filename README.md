@@ -21,7 +21,7 @@ A local assistant that chats, writes code, reads mail, uses the laptop's screen 
 
 ## You can see what it's doing
 
-![Eighteen small animations: Juno's star browses the web, uses the computer, reads, writes, paints a picture, sends mail, waits, asks a question and more](docs/juno-animations.webp)
+![Nineteen small animations: Juno's star browses the web, uses the computer, works in the shell, reads, writes, paints a picture, sends mail, waits, asks a question and more](docs/juno-animations.webp)
 
 Many tools for local models show a spinner or a wall of logs. In Juno, one star acts out the work. It flies around a globe while Juno browses, runs along the lines of a letter while it reads your mail, and paints a landscape while your picture is made. One look at the phone is enough to know what the laptop is doing.
 
@@ -30,7 +30,7 @@ Many tools for local models show a spinner or a wall of logs. In Juno, one star 
 - **Details when you want them.** **Show output** opens what a step brings out, such as what a command prints while it runs.
 - **Light.** The star and its scenes are drawn in code, with no video files, on the laptop and on Android alike. If you turned animations off in your system, they stand still.
 
-[Watch every animation in the app](https://github.com/sravannotshravan/juno/releases/download/v4.0/Juno-every-animation.mp4) (93 seconds)
+[Watch every animation in the app](docs/juno-every-animation.mp4) (99 seconds)
 
 ## What it does
 
