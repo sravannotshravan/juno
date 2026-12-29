@@ -45,7 +45,7 @@ H('The ideas behind it')
 L('**Local by default.** Models, chats, files and pictures stay on the laptop. Chapter 13 lists exactly what goes out.','**One model at a time.** 8 GB of graphics memory doesn’t hold two.','**The laptop is the single source of truth.** Phone and laptop show the same chats because neither keeps its own.','**Safety is code, not a request in the prompt.** A model can forget an instruction. It can’t skip a function that has to return yes first.','**Nothing the model reads is an order.** Pages, mail, files and text on the screen are treated as untrusted.','**Every change can be undone.** The setup keeps its last 20 versions and goes back by itself when a change breaks it.')
 H('The hardware it is built for')
 T(['Part','This laptop'],[['Model','ASUS TUF Gaming A14 FA401WV, Ryzen AI 9 HX 370'],['Graphics','NVIDIA RTX 4060 Laptop with 8 GB'],['Memory','32 GB, of which 30 GB can be used'],['System','Ubuntu 26.04, GNOME 50, Wayland']],[25,75])
-SM('This guide was written on 27 December 2026 and brought up to date on 29 December 2026, from the source code at commit f97e07f, phone app 4.5. Where it gives a measured number, chapter 17 says how it was measured.')
+SM('This guide was written on 27 December 2026 and brought up to date on 29 December 2026, from the source code at commit f97e07f, phone app 4.6. Where it gives a measured number, chapter 17 says how it was measured.')
 
 C('The whole system')
 b=box(10,8,220,56,'Phone app',['Kotlin and Compose'],'p')+box(260,8,220,56,'Laptop window',['HTML, CSS, JavaScript'],'p')+box(510,8,200,56,'Other apps',['OpenCode, OpenSky, Zed'],'p')
@@ -364,7 +364,7 @@ T(['App','How it is connected','Good to know'],[['OpenSky','Uses the models thro
 P('Only one of Juno and such a chat app can use the screen at a time, by a shared lock file. **OpenSky doesn’t know that lock**, so don’t let it use the screen while Juno does. Models started in the Strata app or in a terminal also skip the line.')
 
 C('Known limits')
-L('**One laptop.** Built and tested on one machine. The whole setup hasn’t been run on a freshly installed laptop yet.','**8 GB.** One thing at a time, and every switch between chat and pictures costs a reload.','**Facts read from the screen can be wrong.** Check prices and dates yourself before you act on them.','**The phone app has crashed now and then.** The cause isn’t certain. Since 4.1.4 it reports where it happened.','**Not tested on a real phone yet:** version 4.5, with the shell and the animations. They ran on a virtual one. The shell in Code mode has not been tried in the apps.','**GNOME updates** can break the extension at the pointer and the pointer correction. Calibrate again after one.','**The laptop has to be on**, awake and online for the phone to reach it.','**The code is dense**, above all `qwen-chat-link`. Part two explains every function.')
+L('**One laptop.** Built and tested on one machine. The whole setup hasn’t been run on a freshly installed laptop yet.','**8 GB.** One thing at a time, and every switch between chat and pictures costs a reload.','**Facts read from the screen can be wrong.** Check prices and dates yourself before you act on them.','**The phone app has crashed now and then.** The cause isn’t certain. Since 4.1.4 it reports where it happened.','**Not tested on a real phone yet:** version 4.6, with the shell and the animations. They ran on a virtual one. The shell in Code mode has not been tried in the apps.','**GNOME updates** can break the extension at the pointer and the pointer correction. Calibrate again after one.','**The laptop has to be on**, awake and online for the phone to reach it.','**The code is dense**, above all `qwen-chat-link`. Part two explains every function.')
 H('Ideas for later (suggestions, not agreed plans)')
 P('Split `qwen-chat-link` into parts, try it on a second laptop, and share the screen lock with OpenSky.')
 
@@ -423,7 +423,7 @@ OUT=R+'/Juno-architecture.pdf'; pages={}
 # Puts the guide together and prints it as a PDF. Finds the page of each chapter for the contents.
 def build():
     toc='<section class="toc"><h1>Contents</h1>'+''.join((f'<p class="pt">Part two: every function in the code</p>' if i==FIRST else '')+f'<a href="#c{i}"><b>{i}</b><span>{m(t)}</span><i>{pages.get(i,"")}</i></a>' for i,t in enumerate(TOC,1))+'</section>'
-    cover=f'<div class="cover">{star}<h1>Juno architecture guide</h1><p>How a private AI assistant on one laptop thinks, sees, clicks, asks and remembers, and why it is built that way.</p><p class="d">29 December 2026, phone app 4.5</p></div>'
+    cover=f'<div class="cover">{star}<h1>Juno architecture guide</h1><p>How a private AI assistant on one laptop thinks, sees, clicks, asks and remembers, and why it is built that way.</p><p class="d">29 December 2026, phone app 4.6</p></div>'
     open('g.html','w').write(f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Juno architecture guide</title><style>{CSS}</style></head><body>{cover}{toc}{"".join(E)}</body></html>')
     subprocess.run(['google-chrome','--headless=new','--disable-gpu','--no-first-run','--user-data-dir='+os.getcwd()+'/prof','--no-pdf-header-footer','--print-to-pdf='+OUT,'file://'+os.getcwd()+'/g.html'],capture_output=True,timeout=170)
     t=subprocess.run(['pdftotext','-layout',OUT,'-'],capture_output=True,text=True).stdout.split('\f')
