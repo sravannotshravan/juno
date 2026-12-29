@@ -11,9 +11,10 @@ Run `./setup.sh` to see the steps, and `./setup.sh 01` and so on to run one. Wha
 5. **05 Pictures and videos.** Nothing but time: 42 GB.
 6. **06 More models.** 36 GB. It goes on where it stopped if you interrupt it. `./setup.sh 06 --nemochonk` also fetches NemoChonk.
 7. **07 OpenSky.** Your password once, for a rule that lets it keep its sandbox on.
-8. **08 Jan and Zed.** Start Jan once and close it, then run the step again, so that it can be connected. In Zed, give “Local AI” any word as its key.
+8. **08 Zed.** In Zed, give “Local AI” any word as its key.
 9. **09 Phone app.** Accept Google's licences for the build tools. It makes a signing key in `~/.local/share/qwen-mail-link/android-signing`. **Keep a private copy**: without it, updates won't install over the app.
 10. **10 Extras.** Asks before each one.
+11. **11 Search engine.** Your password, because it runs in Docker. Then Juno searches with its own SearXNG on this laptop. Without this step it searches with Exa.
 
 Then connect the phone:
 
@@ -42,7 +43,9 @@ Check everything with `./install.sh check`.
 | Go on with a task that got stuck | **Continue**, or tell it what to do. |
 | Load, unload, get or delete a model | **Settings**, **Models**. The bin deletes a model with its files. |
 | Make answers freer or stricter | Under the message box, click the model's name (laptop) or tap the options button (phone), **Style of the answers**: **Creative**, **Balanced** or **Precise**, or set the temperature yourself. |
-| See how full a chat is, and change the limits | Click or tap the small ring with the percentage: **Context limit** and **Compaction limit**. |
+| See how full a chat is, and change the limits | Click or tap the small ring with the percentage, or open **Settings**, **Length of chats**: **Context limit** and **Compaction limit**. They count for all chats, on the laptop and the phone. |
+| Work in a terminal together with Juno | The **Shell** button at the top (laptop), or **+**, then **Shell** (phone). Both of you type in the same one. |
+| Read further up while an answer is being written | Scroll up. To follow the newest text again, scroll back down or tap the arrow. |
 | Get a screenshot | Ask for it, or use the plus button. It is saved in Pictures/Screenshots. |
 | See how well a model uses the screen | **Settings**, **Test bench**. One model or all get random tasks on practice websites and apps, on screen or silently. Then you see a scoreboard. |
 | Stop Juno while it uses the screen | Move the mouse or press a key, or the red **Stop** in the bar at the top of the app. |
@@ -106,9 +109,10 @@ qwen-self undo                      # back to the version before
 ## 5. Stay safe
 
 - It asks before it changes files, runs commands or uses the screen. Risky commands always ask.
+- In the shared shell the same questions come for Juno's commands, and administrator commands (`sudo`) are always asked twice. Juno can neither see nor type your passwords. If you typed in the shell first, it asks before it joins in, because it can read what is there.
 - Mail can carry text that tries to give the model orders. Once a chat has read mail, every step on the screen or in files needs your OK.
 - Only paired phones get in, each with its own key. Remove one in **Juno** and in **Qwen Mail**.
-- What leaves the laptop: search words, web pages it opens, mail you send, and everything in **OpenSky (Claude)** if you use that entry with a key of your own.
+- What leaves the laptop: search words (to public search engines), web pages it opens, mail you send, and everything in **OpenSky (Claude)** if you use that entry with a key of your own.
 - Never put these in a repository: `~/.config/qwen-chat`, `~/.config/qwen-mail`, `~/.local/share/qwen-chat`, `~/.local/share/qwen-mail-link`, `~/.config/opencode/AGENTS.md`.
 
 ## 6. When something goes wrong
@@ -120,6 +124,8 @@ qwen-self undo                      # back to the version before
 | The phone can't connect | The laptop must be on, awake and online. `systemctl --user restart qwen-chat-link` |
 | “The Strata app has a model loaded” | Unload it in the Strata app. The lock can't manage that one. |
 | Juno stops by itself while it uses the screen | It takes any real mouse, touchpad or key as you taking over. Look for something that touches them. |
+| Online search finds nothing | `sudo docker restart juno-search`, or `./setup.sh 11` |
+| The shell doesn't react | Something may still be running in it: press **Ctrl+C**, on the phone **^C**. Or end it and open a new one. |
 | No questions on the phone | In the app: **Settings**, **Notifications**. Allow them and switch on **Always listen**. If they come late, set Juno's battery use to Unrestricted. |
 | Clicks land in the wrong place | Right-click **Juno**, **Calibrate the screens** |
 | OpenSky doesn't start | `./setup.sh 07` |
