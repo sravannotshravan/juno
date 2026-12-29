@@ -39,7 +39,7 @@ Many tools for local models show a spinner or a wall of logs. In Juno, one star 
 - **Asks before it matters.** Money, deleting, sending and private details are asked twice. You can answer from a notification on the phone, also when the app is closed.
 - **Checks its own work.** Before a document is done, Juno reads its screenshots again and compares prices, links and picks. On big jobs it keeps a file with the plan and the facts, and it can search your earlier chats, by words and by meaning.
 - **Keeps you posted on the phone.** A live notification on Android has the current step, a progress bar while it compacts a long chat or makes a picture, and Stop. It is made for the status bar chip of Android 16 and for the islands and bars of phone makers, such as Samsung's Now Bar. Some Samsung phones label this notification "Gemini Intelligence" and give it a glowing background. That is the phone's own label: Juno has nothing to do with Gemini and sends nothing to it.
-- **Shows how full a chat is.** A context meter with two limits you can move: how long a chat may get, and when it is turned into notes.
+- **Shows how full a chat is.** A context meter with two limits you set once for all chats: how long a chat may get, and when it is turned into notes.
 - **Shares a shell with you.** A real terminal on the laptop in which you and Juno both type, also from the phone. Juno can neither see nor type your passwords.
 - **Takes screenshots, and drags and drops** files, cards, list items and sliders.
 - **Manages its models.** Load, unload, download and delete them in the app, on the laptop or the phone.

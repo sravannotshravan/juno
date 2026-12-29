@@ -37,13 +37,17 @@ private fun full(c: JSONObject) = (c.optInt("used").toFloat() / maxOf(1, c.optIn
         val dot = @Composable { col: Color, t: String -> Row(verticalAlignment = Alignment.CenterVertically) { Canvas(Modifier.size(8.dp)) { drawCircle(col) }; Spacer(Modifier.width(5.dp)); Text(t, color = own, style = MaterialTheme.typography.bodySmall) } }
         @OptIn(ExperimentalLayoutApi::class) FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { if (c.optInt("own") > 0) dot(own, "Instructions and tools ${k(c.optInt("own"))}"); if (c.optInt("photos") > 0) dot(pic, "Pictures ${k(c.optInt("photos"))}"); dot(g, "Chat ${k(c.optInt("chat"))}") } }
     if (m.code) { Text("OpenCode compacts by itself when ${k((c?.optInt("room") ?: top) - (c?.optInt("at") ?: top - 12000))} tokens are left.", Modifier.padding(top = 6.dp), color = soft, style = MaterialTheme.typography.bodySmall); return@Column }
+    Limits(m.m, top) }
+/** The two sliders: how long a chat may get, and when it is compacted. They count for all chats, so they are also in Settings. */
+@Composable fun Limits(m: Model, top: Int) = Column(Modifier.fillMaxWidth()) { var bad by remember { mutableStateOf("") }; if (top <= 0) return@Column
     var lim by remember(m.limit, top) { mutableFloatStateOf((if (m.limit in 1 until top) m.limit else top).toFloat()) }; var buf by remember(m.buffer) { mutableFloatStateOf(if (m.buffer > 0) m.buffer else .3f) }; val low = minOf(16000f, top / 2f)
     val line = @Composable { t: String, v: String -> Row(Modifier.fillMaxWidth().padding(top = 10.dp), Arrangement.SpaceBetween) { Text(t); Text(v, color = soft) } }
     line("Context limit", if (lim >= top - 500) "${k(top)}, all it can hold" else k(lim.toInt()))
-    Slider(lim, { lim = Math.round(it / 1000) * 1000f; if (lim > top - 1000) lim = top.toFloat() }, Modifier.semantics { contentDescription = "Context limit" }, valueRange = low..top.toFloat(), onValueChangeFinished = { m.choose("limit", if (lim >= top - 500) 0 else lim.toInt()) })
+    Slider(lim, { lim = Math.round(it / 1000) * 1000f; if (lim > top - 1000) lim = top.toFloat() }, Modifier.semantics { contentDescription = "Context limit" }, valueRange = low..top.toFloat(), onValueChangeFinished = { m.setLimit("limit", if (lim >= top - 500) 0 else lim.toInt()) { bad = it } })
     line("Compaction limit", "${Math.round((1 - buf) * 100)}%, at about ${k((lim * (1 - buf)).toInt())}")
-    Slider(1 - buf, { buf = 1 - Math.round(it * 20) / 20f }, Modifier.semantics { contentDescription = "Compaction limit" }, valueRange = .4f.. .9f, steps = 9, onValueChangeFinished = { m.choose("buffer", buf) })
-    Text("${k((lim * buf).toInt())} tokens stay free as the buffer. Lower limits make long chats quicker, but Juno forgets small details sooner.", color = soft, style = MaterialTheme.typography.bodySmall) }
+    Slider(1 - buf, { buf = 1 - Math.round(it * 20) / 20f }, Modifier.semantics { contentDescription = "Compaction limit" }, valueRange = .4f.. .9f, steps = 9, onValueChangeFinished = { m.setLimit("buffer", buf) { bad = it } })
+    Text("${k((lim * buf).toInt())} tokens stay free as the buffer. Both limits count for all your chats, here and on the laptop. Lower limits make long chats quicker, but Juno forgets small details sooner.", color = soft, style = MaterialTheme.typography.bodySmall)
+    if (bad.isNotEmpty()) Text(bad, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
 /** The big star of an empty page flies to where the small one turns, and becomes it. */
 class Flight { var from: Rect? = null; var to by mutableStateOf<Rect?>(null); var ready by mutableStateOf(false); val p = Animatable(1f); val on get() = ready || p.value < 1f; var landed by mutableIntStateOf(0) }

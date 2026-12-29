@@ -62,7 +62,7 @@ class Pane(val m: Model, val code: Boolean) {
     val asks = mutableStateListOf<Ask>(); val forms = mutableStateListOf<JSONObject>(); var deciding by mutableStateOf(false)
     var model by mutableStateOf(set.getString("model", "")!!); var online by mutableStateOf(false)
     var tools by mutableStateOf(set.getStringSet("tools", ALL)!!.toSet()); var deep by mutableStateOf(set.getBoolean("deep", true)); var temp by mutableStateOf(set.getFloat("temp", -1f))  // below 0: the model's own
-    var sentAt = 0L; var ctx by mutableStateOf<JSONObject?>(null); var limit by mutableIntStateOf(set.getInt("limit", 0)); var buffer by mutableFloatStateOf(set.getFloat("buffer", 0f))  // 0: as it comes
+    var sentAt = 0L; var ctx by mutableStateOf<JSONObject?>(null);
     var folder by mutableStateOf(set.getString("folder", "")!!); var askFirst by mutableStateOf(true); var plan by mutableStateOf(false)
     var past by mutableStateOf(listOf<Past>()); var search by mutableStateOf(""); var pastNote by mutableStateOf("")
     var text by mutableStateOf(""); var photo by mutableStateOf<ByteArray?>(null); private var original: Uri? = null; private var up = ""; private var ext = ""; var photoInfo by mutableStateOf(""); var progress by mutableStateOf(""); var saving by mutableStateOf(""); var shape by mutableStateOf("")  // not empty: what you write is a picture to make
@@ -112,7 +112,7 @@ class Pane(val m: Model, val code: Boolean) {
     fun go(work: suspend () -> Unit) { m.viewModelScope.launch { work() } }
     // Opens the shell. In a new chat, that starts the chat.
     fun openShell() { if (id != null) { shellOpen = true; return }; if (code) { trouble = "Start a task first. Its shell opens in the same folder."; return }
-        run { val r = one("shell_new", "model" to model, "tools" to JSONArray(tools.toList()), "deep" to deep, "temp" to warm(temp), "limit" to limit.takeIf { it > 0 }, "buffer" to buffer.takeIf { it > 0 }?.toDouble(), "ask" to askFirst); if (id == null) { id = r.getString("id"); title = "Shell"; follow(); shellOpen = true } } }
+        run { val r = one("shell_new", "model" to model, "tools" to JSONArray(tools.toList()), "deep" to deep, "temp" to warm(temp), "ask" to askFirst); if (id == null) { id = r.getString("id"); title = "Shell"; follow(); shellOpen = true } } }
     // Ends the shell, with everything that runs in it.
     fun endShell() = run({ shellOpen = false }) { one("shell_do", "mode" to mode, "id" to id, "do" to "close") }
     // Gets the list of chats, also by search words.
@@ -122,7 +122,7 @@ class Pane(val m: Model, val code: Boolean) {
     var done by mutableStateOf(false); private set
     // Forgets the open chat and starts with an empty one.
     fun fresh() { following?.cancel(); id = null; shell = null; shellOpen = false; done = false; shots.evictAll(); bits.clear(); asks.clear(); forms.clear(); title = ""; trouble = ""; working = false; canRetry = false; loading = false; online = false; askFirst = true; plan = false; photo = null; docs.clear(); shape = ""; m.voice.quiet(); m.rest()
-        set.getString("model", "")!!.let { x -> if (m.models.any { it.id == x }) model = x }; tools = set.getStringSet("tools", ALL)!!.toSet(); deep = set.getBoolean("deep", true); temp = set.getFloat("temp", -1f); limit = set.getInt("limit", 0); buffer = set.getFloat("buffer", 0f); ctx = null; set.getString("folder", "")!!.let { if (it.isNotEmpty()) folder = it } }
+        set.getString("model", "")!!.let { x -> if (m.models.any { it.id == x }) model = x }; tools = set.getStringSet("tools", ALL)!!.toSet(); deep = set.getBoolean("deep", true); temp = set.getFloat("temp", -1f); ctx = null; set.getString("folder", "")!!.let { if (it.isNotEmpty()) folder = it } }
     // Opens an earlier chat.
     fun open(p: Past) { fresh(); id = p.id; title = p.title; if (code) folder = p.path; follow() }
     // Deletes a chat.
@@ -155,7 +155,7 @@ class Pane(val m: Model, val code: Boolean) {
             "more" -> { val i = e.getInt("i"); if (i < bits.size) bits[i] = bits[i].copy(text = bits[i].text + e.getString("v")) }
             "state" -> {
                 val was = working; val had = asks.size + forms.size; title = e.optString("title"); working = e.getBoolean("busy"); canRetry = e.optBoolean("retry"); more = e.optBoolean("more"); model = e.getString("model"); trouble = ""
-                if (e.has("tools")) { tools = e.getJSONArray("tools").strings().toSet(); deep = e.getBoolean("deep"); temp = e.optDouble("temp", -1.0).toFloat(); e.optJSONObject("ctx")?.let { limit = it.optInt("limit", 0); buffer = it.optDouble("buffer", .3).toFloat() }; askFirst = e.getBoolean("ask") }
+                if (e.has("tools")) { tools = e.getJSONArray("tools").strings().toSet(); deep = e.getBoolean("deep"); temp = e.optDouble("temp", -1.0).toFloat(); if (!code) e.optJSONObject("ctx")?.let(m::limits); askFirst = e.getBoolean("ask") }
                 if (e.has("folder")) { folder = e.getString("folder"); askFirst = e.getBoolean("ask"); plan = e.getString("agent") == "plan"; online = e.getBoolean("online") }
                 val a = e.getJSONArray("asks").objects().map { Ask(it.getString("id"), it.getString("title"), it.getString("what"), it.getString("detail"), it.optBoolean("all", true), it.word("yes", "Allow"), it.word("no", "Don't allow"), it.word("more", ""), it.word("mode", ""), it.optJSONObject("bill")?.toString() ?: "") }; if (a != asks.toList()) { asks.clear(); asks.addAll(a) }
                 val f = e.getJSONArray("forms").objects(); if (f.map { it.getString("id") } != forms.map { it.getString("id") }) { forms.clear(); forms.addAll(f) }
@@ -172,7 +172,7 @@ class Pane(val m: Model, val code: Boolean) {
         val my = id; val nonce = UUID.randomUUID().toString(); sending = true; sentAt = SystemClock.elapsedRealtime(); trouble = ""; said = nonce; Working.start(app); m.viewModelScope.launch { delay(20_000); if (!working && !sending) m.rest() }
         post = run({ if (said == nonce) { sending = false; progress = ""; said = "" } }) {
             val q = mutableListOf<Pair<String, Any?>>("mode" to mode, "id" to my, "text" to t, "photo" to p?.let { Base64.encodeToString(it, Base64.NO_WRAP) }, "model" to model, "nonce" to nonce); if (shape.isNotEmpty()) q += "picture" to shape
-            if (my == null) q += if (code) listOf("folder" to folder, "ask" to askFirst, "agent" to if (plan) "plan" else "build") else listOf("tools" to JSONArray(tools.toList()), "deep" to deep, "temp" to warm(temp), "limit" to limit.takeIf { it > 0 }, "buffer" to buffer.takeIf { it > 0 }?.toDouble(), "ask" to askFirst)
+            if (my == null) q += if (code) listOf("folder" to folder, "ask" to askFirst, "agent" to if (plan) "plan" else "build") else listOf("tools" to JSONArray(tools.toList()), "deep" to deep, "temp" to warm(temp), "ask" to askFirst)
             m.voice.hush(); if (p != null) q += "original" to upload()
             if (d.isNotEmpty()) q += "files" to JSONArray(d.map { x -> m.upload(x.uri!!, x.up, x.name) { progress = it }.put("name", x.name) })
             val r = one("say", *q.toTypedArray()); text = ""; photo = null; docs.removeAll(d); Hub.mine += r.optString("id", my ?: "")
@@ -206,10 +206,10 @@ class Pane(val m: Model, val code: Boolean) {
     /** Changes a choice for this conversation, or for new ones when none is open. */
     fun choose(k: String, v: Any) {
         if (id == null) when (k) {
-            "model" -> { model = v as String; if (m.models.find { it.id == v }?.online.isNullOrEmpty()) set.edit().putString("model", v).apply() }; "deep" -> { deep = v as Boolean; set.edit().putBoolean("deep", v).apply() }; "temp" -> { temp = v as Float; set.edit().putFloat("temp", v).apply() }; "limit" -> { limit = v as Int; set.edit().putInt("limit", v).apply() }; "buffer" -> { buffer = v as Float; set.edit().putFloat("buffer", v).apply() }
+            "model" -> { model = v as String; if (m.models.find { it.id == v }?.online.isNullOrEmpty()) set.edit().putString("model", v).apply() }; "deep" -> { deep = v as Boolean; set.edit().putBoolean("deep", v).apply() }; "temp" -> { temp = v as Float; set.edit().putFloat("temp", v).apply() }
             "tools" -> { @Suppress("UNCHECKED_CAST") (v as Set<String>).let { tools = it; set.edit().putStringSet("tools", it).apply() } }
             "ask" -> askFirst = v as Boolean; "agent" -> plan = v == "plan"; "folder" -> { folder = v as String; set.edit().putString("folder", v).apply() }
-        } else run { one("set", "mode" to mode, "id" to id, k to when { v is Set<*> -> JSONArray(v.toList()); k == "temp" -> warm(v as Float); k == "limit" -> (v as Int).takeIf { it > 0 }; k == "buffer" -> Math.round((v as Float) * 100) / 100.0; else -> v }) }
+        } else run { one("set", "mode" to mode, "id" to id, k to when { v is Set<*> -> JSONArray(v.toList()); k == "temp" -> warm(v as Float); else -> v }) }
     }
     /** A screenshot of the laptop, in full size, as the photo of the next message. */
     fun snap() { if (progress.isNotEmpty()) return; trouble = ""; progress = "Taking a screenshot…"; run({ progress = "" }) { val r = one("screenshot"); val f = java.io.File(app.cacheDir, "laptop.png"); withContext(Dispatchers.IO) { f.writeBytes(Base64.decode(r.getString("image"), Base64.DEFAULT)) }; pick(Uri.fromFile(f)).join() } }
@@ -243,6 +243,13 @@ class Model(val app: Application) : AndroidViewModel(app) {
     val link = Hub.link(app); val set = app.getSharedPreferences("choices", 0)
     var paired by mutableStateOf(link.laptop != null); var locked by mutableStateOf(true); var busy by mutableStateOf(false); var note by mutableStateOf("")
     val chat = Pane(this, false); val code = Pane(this, true); val watch = Watch(this); val brains = Brains(this); val bench = Bench(this); val voice = Voice(this); var tab by mutableIntStateOf(set.getInt("tab", 0)); val now get() = if (tab == 1) code else chat
+    /** The context limit and the compaction limit. They count for all chats. 0: as it comes. */
+    var limit by mutableIntStateOf(0); private set; var buffer by mutableFloatStateOf(0f); private set
+    // Takes over the limits as the laptop tells them.
+    fun limits(o: JSONObject) { limit = o.optInt("limit", 0); buffer = o.optDouble("buffer", .0).let { if (it.isNaN()) 0f else it.toFloat() } }
+    // Changes one of them, for all chats. If that fails, the old value comes back.
+    fun setLimit(k: String, v: Number, bad: (String) -> Unit) { val old = limit to buffer; if (k == "limit") limit = v.toInt() else buffer = v.toFloat()
+        viewModelScope.launch { try { limits(one("limits", k to if (k == "limit") v.toInt().takeIf { it > 0 } ?: JSONObject.NULL else Math.round(v.toFloat() * 100) / 100.0)) } catch (e: CancellationException) { throw e } catch (e: Throwable) { limit = old.first; buffer = old.second; bad(fail(e)) } } }
     var models by mutableStateOf(listOf<Llm>()); var home by mutableStateOf(set.getString("home", "")!!); var laptop by mutableStateOf("")
     var files by mutableStateOf<Listing?>(null); var filesOpen by mutableStateOf(false); var see by mutableStateOf(false); var hidden by mutableStateOf(false); var file by mutableStateOf<JSONObject?>(null); var filesNote by mutableStateOf("")
     private var looking: Job? = null; var visible = false; var menu by mutableStateOf(false); var pictures by mutableStateOf(false)
@@ -306,7 +313,7 @@ class Model(val app: Application) : AndroidViewModel(app) {
         try {
             val r = one("status"); models = r.getJSONArray("models").objects().map { Llm(it.getString("id"), it.getString("name"), it.getBoolean("photos"), it.optString("online"), it.optInt("room")) }
             for (x in listOf(chat, code)) if (x.id == null && models.none { it.id == x.model }) x.model = models.firstOrNull()?.id ?: ""
-            pictures = r.optBoolean("pictures"); sharing = r.optBoolean("sharing"); edits = r.optBoolean("edits"); home = r.getString("home"); if (code.folder.isEmpty()) code.folder = home; set.edit().putString("home", home).apply()
+            pictures = r.optBoolean("pictures"); sharing = r.optBoolean("sharing"); r.optJSONObject("limits")?.let(::limits); edits = r.optBoolean("edits"); home = r.getString("home"); if (code.folder.isEmpty()) code.folder = home; set.edit().putString("home", home).apply()
             laptop = when (r.getString("qwen")) { "on" -> "The model is loaded and ready."; "asleep" -> "The model is asleep. It loads when you ask something."; else -> "The model's service is not running." } + if (r.getBoolean("opencode")) "\nOpenCode is running." else "\nOpenCode is not running. It starts when you use Code mode."
             Trouble.tell(app) { one("crash", "text" to it) }
         } catch (e: Throwable) { laptop = fail(e) }

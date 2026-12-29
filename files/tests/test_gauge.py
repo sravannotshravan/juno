@@ -15,13 +15,19 @@ t.counted(c, {"_used": round(c["letters"] * .25)}); assert t.d["_k"] == .25 and 
 t.counted(t.gauge(), {"_used": 0}); t.counted(t.gauge(), {}); assert t.d["_k"] == .25; t.counted(t.gauge(), {"_used": 10 ** 9}); assert t.d["_k"] == .5
 # the buffer, and that it moves the point
 t = talk(); t.d["_k"] = .27; t.d["ms"] = [{"role": "user", "content": "word " * 11000}]; out = queue.Queue(); assert not t.long()
-C.op_set({"mode": "chat", "id": t.d["id"], "buffer": .6}, None, out); assert t.d["buffer"] == .6 and t.gauge()["at"] == 16000 and t.long()
+C.op_set({"mode": "chat", "id": t.d["id"], "buffer": .6}, None, out); assert C.limits()["buffer"] == .6 and "buffer" not in t.d and t.gauge()["at"] == 16000 and t.long()
 C.op_set({"mode": "chat", "id": t.d["id"], "buffer": .1}, None, out); assert t.gauge()["at"] == 36000 and not t.long()
-C.op_set({"mode": "chat", "id": t.d["id"], "buffer": None}, None, out); assert t.d["buffer"] is None and C.view({"id": t.d["id"]})[1]["ctx"]["at"] == 28000
+C.op_set({"mode": "chat", "id": t.d["id"], "buffer": None}, None, out); assert C.limits()["buffer"] is None and C.view({"id": t.d["id"]})[1]["ctx"]["at"] == 28000
 for b_ in (.1, .3, .6):  # what the model gets always holds more than the point where it is compacted, so nothing is dropped unseen before that
-    t = talk(buffer=b_, _k=.27); big = [{"role": "user", "content": f"{n} " + "word " * 1000} for n in range(40)]; n = 0
+    C.set_limits({"buffer": b_}); t = talk(_k=.27); big = [{"role": "user", "content": f"{n} " + "word " * 1000} for n in range(40)]; n = 0
     while not t.long(): t.d["ms"].append(big[n]); t.d["ms"].append({"role": "assistant", "content": "ok"}); n += 1; kept = sum(m["role"] == "user" for m in t.context()[1:]); assert kept == n, (b_, kept, n)
-# the user's own limit for the whole chat: smaller is kept, larger than the model can hold is not, and the tools always fit
+C.set_limits({"buffer": None})
+# both limits count for every chat, whatever an older version kept in a chat, and also for one that starts later
+a, b = talk("4" * 16, limit=9000, buffer=.6), talk("5" * 16); assert a.gauge()["at"] == b.gauge()["at"] == 28000
+C.op_limits({"limit": 30000, "buffer": .5}, None, out); l = [x for x in iter(lambda: out.get_nowait() if not out.empty() else None, None)][-1]; assert (l["limit"], l["buffer"]) == (30000, .5) and [(x.gauge()["room"], x.gauge()["at"]) for x in (a, b)] == [(30000, 15000)] * 2
+n = C.TALKS[C.new_talk({"limit": 9000, "buffer": .1}, M, "new")]; assert n.gauge()["room"] == 30000 and "limit" not in n.d; C.op_limits({"buffer": .3}, None, out); assert C.limits() == {"limit": 30000, "buffer": .3}, "changing one leaves the other"
+C.op_status({}, None, out); assert any(x.get("limits") == {"limit": 30000, "buffer": .3} for x in iter(lambda: out.get_nowait() if not out.empty() else None, None)); C.op_limits({"limit": None, "buffer": None}, None, out)
+# the user's own limit: smaller is kept, larger than the model can hold is not, and the tools always fit
 assert [C.most(x) for x in (None, "", 0, True, 100, 20000, 10 ** 9)] == [None, None, None, None, 8000, 20000, 2000000]
 t = talk(_k=.27); C.op_set({"mode": "chat", "id": t.d["id"], "limit": 25000}, None, out); g = t.gauge(); assert (g["room"], g["max"], g["limit"], g["at"]) == (25000, 40000, 25000, 17500), g
 C.op_set({"mode": "chat", "id": t.d["id"], "limit": 90000}, None, out); assert t.gauge()["room"] == 40000; C.op_set({"mode": "chat", "id": t.d["id"], "limit": 8000}, None, out); g = t.gauge(); assert g["room"] >= g["own"] * 1.3 and g["at"] > g["own"], g
@@ -47,6 +53,6 @@ C.brain = slow; assert t.compact(r); C.changed = ch; p = [x[0] for x in parts if
 assert C.doing_now("file_write", {"path": "/a/b/notes.txt"}) == "Writing notes.txt…" and C.doing_now("mail_search", {"query": "secret"}) == "Searching your mail…" and C.doing_now("odd", {}) == "Working…"
 # a model that holds 128K gives all of it to the chat, but never so much that no room is left for the answer
 for b_ in (.1, .3, .6):
-    t = talk("3" * 16); t.d.update(room=131072, buffer=b_); t.d["ms"] = [{"role": "user", "content": "word " * 200000}, {"role": "assistant", "content": "ok"}, {"role": "user", "content": "go"}]; g = t.gauge(); assert g["max"] == g["room"] == 131072 and g["at"] <= 131072 - 12000, g
+    t = talk("3" * 16); C.set_limits({"buffer": b_}); t.d.update(room=131072); t.d["ms"] = [{"role": "user", "content": "word " * 200000}, {"role": "assistant", "content": "ok"}, {"role": "user", "content": "go"}]; g = t.gauge(); assert g["max"] == g["room"] == 131072 and g["at"] <= 131072 - 12000, g
     n = len(json.dumps(t.context(light=True), ensure_ascii=False)) * t.weight(); assert n <= 131072 - 9000, (b_, n)
 print("meter and questions: ok")

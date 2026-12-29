@@ -563,6 +563,13 @@ def slack(v):
 def most(v):
     """The most tokens of a chat that the model may hold, or None for all it can."""
     return max(8000, min(2_000_000, int(v))) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and v > 0 else None
+# The context limit and the compaction limit. The user sets them once, for every chat, in either app.
+def limits():
+    d = qm.load("limits.json", {}); return {"limit": most(d.get("limit")), "buffer": slack(d.get("buffer"))}
+# Changes one or both of them.
+def set_limits(q):
+    with LLOCK: qm.save("limits.json", {**limits(), **({"limit": most(q["limit"])} if "limit" in q else {}), **({"buffer": slack(q["buffer"])} if "buffer" in q else {})})
+LLOCK = threading.Lock()
 def warmth(t, hand):
     """What the model is told about it. While it uses the screen it never gets freer than usual: a loose choice of words there is a wrong click."""
     return {} if t is None or hand and t > 1 else {"temperature": t, **({"top_p": .9} if t > 1 else {})}
@@ -606,22 +613,22 @@ class Talk:
     # How many tokens a letter takes in this chat, learned from the model's own count.
     def weight(self): return min(.5, max(.18, self.d.get("_k") or 1 / 3.4))  # tokens for each letter, as the model itself counted them last time
     # The part of the memory that stays free before the chat is compacted: 30% unless the user changed it.
-    def buffer(self): return self.d.get("buffer") or .3
+    def buffer(self): return limits()["buffer"] or .3
     def spare(self):
         """What always stays free for the answer, when the chat may use all that a model holds."""
         return 10000 if self.d["room"] >= 131072 else 0
     def room(self):
-        """How many tokens this chat may take: what the model can hold, or the user's own lower limit. Never less than what the tools need plus some chat."""
-        a, l = self.d["room"], self.d.get("limit"); return min(a, max(l, int(self.base * self.weight() * 1.6))) if l else a
+        """How many tokens this chat may take: what the model can hold, or the user's own lower limit for all chats. Never less than what the tools need plus some chat."""
+        a, l = self.d["room"], limits()["limit"]; return min(a, max(l, int(self.base * self.weight() * 1.6))) if l else a
     # The tools the model may use in this answer.
     def tools_now(self, r): return [t for k in self.kinds() for t in TOOLS[k]] + (PICTURE if os.path.isdir(COMFY_DIR) and not r.get("words") else []) + SETUP + CARDS + DAILY
     def gauge(self):
         """How full the model's memory for this chat is, in tokens, and at what point it is compacted."""
-        key = (len(self.d["ms"]), self.since(), self.d["model"], self.d["room"], self.d.get("limit"), tuple(self.d["tools"]), self.d.get("buffer"), self.d.get("_k"))
+        key = (len(self.d["ms"]), self.since(), self.d["model"], self.d["room"], tuple(limits().values()), tuple(self.d["tools"]), self.d.get("_k"))
         if self.full and self.full[0] == key: return self.full[1]
         tools = len(json.dumps(self.tools_now(self.run or {}))); self.base = tools + self.told + 9000; ms = self.context(light=True); k = self.weight(); self.base = fixed = len(ms[0]["content"]) + self.told + tools; room = self.room(); pics = sum(not isinstance(m["content"], str) for m in ms[1:]); text = sum(len(m["content"]) if isinstance(m["content"], str) else 0 for m in ms[1:]) + sum(len(json.dumps(m["tool_calls"])) for m in ms[1:] if m.get("tool_calls"))
         own, photos, chat = (round(x * k) for x in (fixed, pics * 4000, text)); at = round(min(.95 * room, self.d["room"] - 1.2 * self.spare(), max((1 - self.buffer()) * room, own + .2 * room)))  # a small model is not compacted all the time only because the tools fill it
-        self.full = key, {"room": room, "used": own + photos + chat, "at": at, "own": own, "photos": photos, "chat": chat, "letters": fixed + pics * 4000 + text, "buffer": self.buffer(), "max": self.d["room"], "limit": self.d.get("limit")}; return self.full[1]
+        self.full = key, {"room": room, "used": own + photos + chat, "at": at, "own": own, "photos": photos, "chat": chat, "letters": fixed + pics * 4000 + text, "buffer": self.buffer(), "max": self.d["room"], "limit": limits()["limit"]}; return self.full[1]
     def counted(self, g, m):
         """Learns from the model's own count how many tokens a letter takes, so that the meter is right."""
         n = m.get("_used")
@@ -2217,7 +2224,7 @@ def op_key_remove(q, dev, out):
     out.put({"t": "ok"})
 # Request: what the app needs at the start: models, whether they are loaded, OpenCode, and what is allowed.
 def op_status(q, dev, out):
-    out.put({"t": "ok", "laptop": socket.gethostname(), "models": [{k: m[k] for k in ("id", "name", "photos", "added", "room") if k in m} for m in local_models()] + [{k: m[k] for k in ("id", "name", "photos", "online", "room")} for m in online_models()], "qwen": L.qwen_state(), "opencode": OC.up, "home": HOME, "pictures": os.path.isdir(COMFY_DIR), "sharing": True, "edits": True})
+    out.put({"t": "ok", "laptop": socket.gethostname(), "models": [{k: m[k] for k in ("id", "name", "photos", "added", "room") if k in m} for m in local_models()] + [{k: m[k] for k in ("id", "name", "photos", "online", "room")} for m in online_models()], "qwen": L.qwen_state(), "opencode": OC.up, "home": HOME, "pictures": os.path.isdir(COMFY_DIR), "sharing": True, "edits": True, "limits": limits()})
 
 def op_models(q, dev, out):
     """The models page: what is here, what is loaded, and how a download is going."""
@@ -2482,7 +2489,7 @@ def op_say(q, dev, out):
 # Starts an empty chat with the settings that came with the request.
 def new_talk(q, mo, title):
     i = secrets.token_hex(8); now = int(time.time())
-    with TLOCK: TALKS[i] = Talk({"id": i, "title": title, "created": now, "updated": now, "model": mo["id"], "room": mo["room"], "tools": [t for t in TOOLS if t in (q.get("tools") if q.get("tools") is not None else TOOLS)], "deep": bool(q.get("deep", True)), "temp": heat(q.get("temp")), "buffer": slack(q.get("buffer")), "limit": most(q.get("limit")), "ask": q.get("ask", True) is not False, "ms": []})
+    with TLOCK: TALKS[i] = Talk({"id": i, "title": title, "created": now, "updated": now, "model": mo["id"], "room": mo["room"], "tools": [t for t in TOOLS if t in (q.get("tools") if q.get("tools") is not None else TOOLS)], "deep": bool(q.get("deep", True)), "temp": heat(q.get("temp")), "ask": q.get("ask", True) is not False, "ms": []})
     return i
 # Takes in a message: checks it, finds or starts the chat or coding task, and starts the answer.
 def say(q, original=None, files=()):
@@ -2529,11 +2536,12 @@ def op_set(q, dev, out):
             if "tools" in q: t.d["tools"] = [x for x in TOOLS if x in q["tools"]]
             if "deep" in q: t.d["deep"] = bool(q["deep"])
             if "temp" in q: t.d["temp"] = heat(q["temp"])
-            if "buffer" in q: t.d["buffer"] = slack(q["buffer"])
-            if "limit" in q: t.d["limit"] = most(q["limit"])
             if "ask" in q: t.d["ask"] = q["ask"] is not False
             t.save()
+        if "limit" in q or "buffer" in q: set_limits(q)  # older phone apps send them with a chat. They count for all chats all the same
     changed(); out.put({"t": "ok"})
+# Request: changes the context limit or the compaction limit, for all chats.
+def op_limits(q, dev, out): set_limits(q); changed(); out.put({"t": "ok", **limits()})
 
 def op_stop(q, dev, out):
     """Always comes first. With a nonce it is about a message that is still being sent: that one ends too, wherever it is."""

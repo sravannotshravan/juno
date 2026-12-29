@@ -156,7 +156,7 @@ b=box(10,12,330,40,'Older steps, results and pictures',[],'p')+box(350,12,150,40
 SVG(720,146,b,'Compacting changes only what the model is sent. The app still shows the whole chat, and nothing is deleted.')
 L('Your own messages are kept word for word, up to 9,000 characters. If there are more, the first one and the newest ones stay.','The cut is never made between a tool call and its result.','If the notes come out empty or too short, they are thrown away and the chat goes on as before.','While it happens, the app shows a full scene: the lines of the chat spiral into Juno’s star. A tap explains it.')
 H('The context meter')
-P('A small ring in both apps shows how full the chat is. A tap opens two sliders: the **context limit**, the most tokens this chat may take, and the **compaction limit**, how full it gets before notes are written. The number comes from the model’s own count of the last answer, plus an estimate of what came since.')
+P('A small ring in both apps shows how full the chat is. A tap opens two sliders: the **context limit**, the most tokens a chat may take, and the **compaction limit**, how full it gets before notes are written. Both count for all chats, and are also in Settings. The number comes from the model’s own count of the last answer, plus an estimate of what came since.')
 H('Pictures of the screen')
 P('Each picture is expensive to read. Qwen keeps the last 3 to 6 of them, other models only the newest. The oldest are dropped several at a time rather than one by one, because each time the start of the prompt changes, the model has to read it again.')
 H('Big jobs')

@@ -180,7 +180,7 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
 /** Your laptop, and your own keys for online models. */
 @Composable fun Settings(m: Model) { val route by m.link.route.collectAsState(); var sure by remember { mutableStateOf(false) }; var add by remember { mutableStateOf(false) }; var gone by remember { mutableStateOf<JSONObject?>(null) }; val out = { m.keysOpen = false }; BackHandler { out() }; val d = m.keys
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) { Column(Modifier.weight(1f).verticalScroll(rememberScrollState(), reverseScrolling = false).padding(22.dp, 20.dp), Arrangement.spacedBy(10.dp)) {
-        Text("Settings", style = big(52, -.045f)); Text("Models", Modifier.padding(top = 8.dp).semantics { heading() }, style = big(26, -.02f)); Brains(m.brains)
+        Text("Settings", style = big(52, -.045f)); val hold = m.models.filter { it.online.isEmpty() }.maxOfOrNull { it.room } ?: 0; if (hold > 0) { Text("Length of chats", Modifier.padding(top = 8.dp).semantics { heading() }, style = big(26, -.02f)); Text("For all chats, old and new.", color = soft); Limits(m, hold) }; Text("Models", Modifier.padding(top = 8.dp).semantics { heading() }, style = big(26, -.02f)); Brains(m.brains)
         Text("Test bench", Modifier.padding(top = 18.dp).semantics { heading() }, style = big(26, -.02f)); BenchPage(m.bench, m)
         Notices()
         Text(m.link.store["name"] ?: "Your laptop", Modifier.padding(top = 18.dp), style = big(26, -.02f)); Text(listOf(m.laptop, route, "Your laptop must be on, awake and online. Chats are kept on the laptop, not on this phone.").filter { it.isNotEmpty() }.joinToString("\n\n"), color = soft)
