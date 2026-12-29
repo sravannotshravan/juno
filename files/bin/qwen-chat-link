@@ -495,7 +495,7 @@ def same_word(a, b): return a == b or min(len(a), len(b)) >= 5 and difflib.Seque
 # Whether a person or group fits what the user wrote: yes, no with what they wrote instead, or None when they wrote nothing like it. "Vasundhara K" is not "Vasundhara M".
 def fits(who, text):
     ids = [x for x in re.findall(r"[A-Za-z]*\d[A-Za-z\d]*", who) if len(x) >= 6]; base = re.split(r"[,(|]", who)[0]; have = [w for w in re.findall(r"[^\W\d_]+", base.lower()) if w not in NO_NAME]; seen = None
-    for m in re.finditer(r"[^\W\d_]+(?:(?:[ ]|\.[ ]?)[^\W\d_]+)*", text):
+    for m in re.finditer(r"[^\W\d_]+(?:(?:[ ]|\.[ ]?|[ ]?@[ ]?)[^\W\d_]+)*", text):
         l = [(w, w.lower()) for w in re.findall(r"[^\W\d_]+", m[0])]
         for i, (_, w) in enumerate(l):
             if len(w) < 3 or w in NO_NAME or not any(same_word(w, h) for h in have): continue
@@ -503,6 +503,7 @@ def fits(who, text):
             while part(a - 1): a -= 1
             while part(b + 1): b += 1
             if a and l[a - 1][1] == "not": continue  # "M, not K"
+            if a == b and l[a][0].islower() and not re.search(r"(?:\b(?:to|and|or|message|msg|text|tell|ask|ping|dm|whatsapp|with)|,)\s*$", text[:m.start()] + " ".join(x for x, _ in l[:a]), re.I): continue  # "some" in a sentence is no name, "message rahul" is one
             if ids and not all(x.lower() in text.lower() for x in ids): seen = seen or f"{' '.join(x for x, _ in l[a:b + 1])}, without the ID {ids[0]}"; continue
             left = list(have); ok = True
             for _, x in l[a:b + 1]:
