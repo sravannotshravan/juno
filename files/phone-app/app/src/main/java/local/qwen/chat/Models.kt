@@ -21,7 +21,7 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 // A text from the laptop, or nothing if it sent none.
-private fun JSONObject.word(k: String) = if (isNull(k)) "" else optString(k)
+fun JSONObject.word(k: String) = if (isNull(k)) "" else optString(k)
 // A number of bytes as readable text.
 private fun gb(n: Long) = if (n >= 1e9) String.format(java.util.Locale.ROOT, if (n < 1e10) "%.1f GB" else "%.0f GB", n / 1e9) else "${Math.round(n / 1e6)} MB"
 // A large number in words, such as 3 million.

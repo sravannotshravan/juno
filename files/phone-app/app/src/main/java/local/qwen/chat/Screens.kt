@@ -87,8 +87,9 @@ val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHe
     CompositionLocalProvider(LocalFlight provides fly) { Box(Modifier.fillMaxSize().onGloballyPositioned { base = it.boundsInRoot() }) { Column(Modifier.imePadding().fillMaxSize()) {
         if (!empty) Row(Modifier.fillMaxWidth().statusBarsPadding().padding(22.dp, 0.dp, 14.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
             Star(13.dp); Spacer(Modifier.width(8.dp)); val bad = m.online || llm?.online?.isNotEmpty() == true
-            Text(listOfNotNull(if (m.code) "Code in " + shorten(m, m.folder) else "Chat", if (bad) "$name is online, not private" else null).joinToString(". "), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = if (bad) MaterialTheme.colorScheme.error else soft); Ring(m) { focus.clearFocus(); options = true } }
+            Text(listOfNotNull(if (m.code) "Code in " + shorten(m, m.folder) else "Chat", if (bad) "$name is online, not private" else null).joinToString(". "), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = if (bad) MaterialTheme.colorScheme.error else soft); m.shell?.let { s -> IconButton({ focus.clearFocus(); m.openShell() }) { androidx.compose.material3.Icon(painterResource(R.drawable.ic_shell), if (s.first.isEmpty()) "Open the shell" else "Open the shell. ${s.first} is running", Modifier.size(20.dp), tint = if (s.first.isEmpty()) soft else gold) } }; Ring(m) { focus.clearFocus(); options = true } }
         AnimatedContent(empty, Modifier.weight(1f), transitionSpec = { (fadeIn(tween(260)) + slideInVertically(tween(320)) { it / 14 }) togetherWith fadeOut(tween(140)) }, label = "page") { if (it) Welcome(m, Modifier.fillMaxSize()) else Talk(m, Modifier.fillMaxSize()) }
+        if (m.shell?.second == true) Button({ focus.clearFocus(); m.openShell() }, Modifier.fillMaxWidth().padding(16.dp, 6.dp)) { Text("Type your password in the shell") }
         Composer(m)
         if (WindowInsets.isImeVisible) Spacer(Modifier.height(4.dp)) else Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(10.dp, 0.dp, 10.dp, 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             MenuButton(all)
@@ -104,6 +105,7 @@ val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHe
     if (add) ModalBottomSheet({ add = false }, sheetState = rememberModalBottomSheetState(true)) { Column(Modifier.padding(bottom = 16.dp)) {
         val row = @Composable { icon: Int, t: String, d: String, on: Boolean, go: () -> Unit -> ListItem({ Text(t, color = if (on) Color.Unspecified else soft) }, Modifier.clickable(on) { add = false; go() }, supportingContent = { Text(d) }, leadingContent = { Icon(icon, null) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent)) }
         row(R.drawable.ic_folder, "Files on your laptop", "Look around, open files, or send and save them.", true) { all.filesOpen = true; all.look(if (m.code) m.folder else all.home) }
+        if (!m.code || m.id != null) row(R.drawable.ic_shell, "Shell", "A real terminal on your laptop. You and Juno can both type in it.", true) { m.openShell() }
         if (all.sharing) row(R.drawable.ic_file, "Add files", "Documents or anything else from this phone, up to 20.", m.shape.isEmpty()) { docs.launch(arrayOf("*/*")) }
         if (all.models.find { it.id == m.model }?.photos == true) row(R.drawable.ic_photo, "Add a photo", if (m.shape.isEmpty()) "From this phone, for the model to look at." else "From this phone, to change it or bring it to life.", true) { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
         if (all.sharing && all.models.find { it.id == m.model }?.photos == true && m.shape.isEmpty()) row(R.drawable.ic_laptop, "Screenshot of your laptop", "Its screen as it is now, to look at or to ask about.", m.progress.isEmpty()) { m.snap() }
@@ -278,11 +280,12 @@ private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for
 }
 
 // The conversation: scrolls along, and shows the animation, the questions and any trouble at the end.
-@Composable fun Talk(m: Pane, mod: Modifier) { val list = rememberLazyListState(); var stick by remember(m.id) { mutableStateOf(true) }; var news by remember(m.id) { mutableStateOf(false) }; val dragged by list.interactionSource.collectIsDraggedAsState(); val scope = rememberCoroutineScope()
+@Composable fun Talk(m: Pane, mod: Modifier) { val list = rememberLazyListState(); var stick by remember(m.id) { mutableStateOf(true) }; var news by remember(m.id) { mutableStateOf(false) }; val dragged by list.interactionSource.collectIsDraggedAsState(); val scope = rememberCoroutineScope(); val close = with(androidx.compose.ui.platform.LocalDensity.current) { 120.dp.toPx() }
     val blocks = blocks(m.bits.toList(), m.working && m.asks.isEmpty() && m.forms.isEmpty()); val lastUser = m.bits.indexOfLast { it.kind == "user" }; val used = m.bits.drop(lastUser + 1).any { it.kind == "tool" }; val total = { list.layoutInfo.totalItemsCount }
     LaunchedEffect(dragged) { if (dragged) stick = false }
-    LaunchedEffect(m.id) { snapshotFlow { list.canScrollForward }.collect { if (!it && !dragged) { stick = true; news = false } } }
-    LaunchedEffect(lastUser) { if (lastUser >= 0) { stick = true } }; LaunchedEffect(blocks.size, m.asks.size, m.forms.size) { if (!stick) news = true }
+    val near = { list.layoutInfo.let { i -> i.visibleItemsInfo.lastOrNull()?.let { it.index >= i.totalItemsCount - 2 && it.offset + it.size - i.viewportEndOffset < close } == true } }  // almost at the end counts as the end: while text grows, nobody hits it exactly
+    LaunchedEffect(m.id) { snapshotFlow { !dragged && (!list.isScrollInProgress || list.lastScrolledForward) && near() }.collect { if (it) { stick = true; news = false } } }
+    LaunchedEffect(lastUser, m.sentAt) { stick = true; news = false }; LaunchedEffect(blocks.size, m.asks.size, m.forms.size) { if (!stick) news = true }
     LaunchedEffect(stick, m.id) { if (!stick) return@LaunchedEffect; var first = true  // glides along with the text, unless you scrolled up to read
         while (true) { withFrameNanos { }; if (!list.canScrollForward) { if (total() > 0) first = false; snapshotFlow { list.canScrollForward }.first { it }; continue }
             val i = list.layoutInfo; val end = i.visibleItemsInfo.lastOrNull(); if (first || end == null || end.index < i.totalItemsCount - 2) { list.scrollToItem(maxOf(0, i.totalItemsCount - 1), 100_000); continue }

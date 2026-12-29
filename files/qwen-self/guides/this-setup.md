@@ -197,6 +197,16 @@ GNOME itself tells Juno which windows are open, where they are and which has the
 ~ simulation simulate test practice sim agent tasks score
 ~/QwenSetup/sim/run.sh gives Juno eleven tasks on made-up websites (hotels, buses, music, notes, a form, a page with a trap for AIs) with the real model, in a desktop nobody sees, and scores what really happened and how often it asked. Run it after changes to screen control: ./run.sh, or ./run.sh hotel book for some.
 
+## The shell: a terminal that you and Juno share
+~ shell terminal bash console type command line sudo password ctrl c shared server keep running tmux
+Every chat can have one shell: a real terminal on the laptop where both of you type. On the laptop it opens with the Shell button at the top, on the phone with + and then Shell, or with its sign at the top once it runs. It stays open while you do something else, also a server in it, and remembers its folder. It closes when you end it, delete the chat, or after 3 hours without use. One size for both: whoever uses it gets their width.
+Juno's tools for it are shell_run, shell_keys and shell_look (files/bin/qwen-chat-link); the terminal itself is files/bin/juno-shell. If you have typed in it, Juno asks before it uses the shell for the first time in that chat, because it then sees what you typed there. Its commands go through the same questions as run_command, and administrator commands (sudo) are always asked twice. What you type yourself needs no question. Juno doesn't type while you have begun a line. Stop also presses Ctrl+C for a command that Juno began.
+Passwords: Juno can neither see nor type them. When something asks for one, the app says so and you type it into the shell. sudo works only here, not in run_command, and asks for the password each time. In Code, the shell opens in the task's folder and is only for you.
+
+## The chat stays at the newest text
+~ scroll stuck follow autoscroll newest text jump down arrow lock
+The chat stays at the newest text while it grows. It lets go only when you scroll up yourself, by more than a nudge, and locks again when you come back near the end, tap the arrow or send something. Code: stick in Screens.kt, and stick, follow and buildTalk in app.js.
+
 ## What needs an OK
 ~ permission permissions ask too many questions allow read-only commands
 Commands that only look (ls, which, grep and so on) run without asking, except where keys or passwords may be. After one OK for a file in a folder, more new files there in the same chat need none, nor do changes to files Juno made itself. Prices on a page are not spending. If it isn't clear whether a step can be undone, there is one question; for paying, deleting, sending and private details there are two.

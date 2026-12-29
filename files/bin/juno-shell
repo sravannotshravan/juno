@@ -1,0 +1,327 @@
+#!/usr/bin/python3 -I
+"""A real terminal that Juno and the user share: one for each chat. What either of them types goes to the same bash, and both see the same screen.
+
+qwen-chat-link uses it. This file only runs the terminal: who may type what is decided there, in Talk.shell.
+Term keeps the picture of the screen, the way a terminal window does. Shell runs bash behind it.
+"""
+import codecs, collections, fcntl, os, pty, re, secrets, select, signal, struct, subprocess, termios, threading, time, unicodedata
+HOME = os.path.expanduser("~"); KEPT = 3000  # lines that can be scrolled back to
+KEYS = {"enter": "\r", "tab": "\t", "esc": "\x1b", "escape": "\x1b", "backspace": "\x7f", "space": " ", "up": "\x1b[A", "down": "\x1b[B", "right": "\x1b[C", "left": "\x1b[D", "home": "\x1b[H", "end": "\x1b[F", "pageup": "\x1b[5~", "pagedown": "\x1b[6~", "delete": "\x1b[3~", "insert": "\x1b[2~", "shift+tab": "\x1b[Z",
+        **{f"f{i + 1}": s for i, s in enumerate(["\x1bOP", "\x1bOQ", "\x1bOR", "\x1bOS", "\x1b[15~", "\x1b[17~", "\x1b[18~", "\x1b[19~", "\x1b[20~", "\x1b[21~", "\x1b[23~", "\x1b[24~"])}, **{f"ctrl+{c}": chr(ord(c) - 96) for c in "abcdefghijklmnopqrstuvwxyz"}, "ctrl+\\": "\x1c", "ctrl+space": "\0"}
+BOX = dict(zip("jklmnqtuvwx`a~", "┘┐┌└┼─├┤┴┬│◆▒·"))  # how old programs draw frames
+PLAIN = (None, None, 0); BOLD, DIM, ITALIC, UNDER, SWAP, STRIKE = 1, 2, 4, 8, 16, 32
+PART = re.compile(r"\x1b(?:\[(?P<csi>[0-9;:<=>?]*[ -/]*)(?P<end>[@-~])|\](?P<osc>[^\x07\x1b]*)(?:\x07|\x1b\\)|[P^_X](?P<skip>[^\x1b]*)\x1b\\|(?P<set>[()*+][0-9A-Za-z])|(?P<esc>[78DEHMNOZc=>#n|}~]))|(?P<ctl>[\x00-\x1a\x1c-\x1f\x7f])|(?P<text>[^\x00-\x1f\x7f]+)")
+
+# How many cells a character takes: two for wide ones such as Chinese and most emoji, none for accents that sit on the letter before.
+def width(c):
+    if c < "\u0300": return 1
+    if unicodedata.combining(c) or c in "\u200b\u200c\u200d\ufe0e\ufe0f": return 0
+    return 2 if unicodedata.east_asian_width(c) in "WF" else 1
+
+class Term:
+    """The picture on a terminal: rows of characters with their colours, the place of the cursor, and the lines that have scrolled away."""
+    # Starts with an empty screen of this size.
+    def __init__(self, rows=24, cols=80):
+        self.rows, self.cols = rows, cols; self.gone = collections.deque(maxlen=KEPT); self.first = 0  # first: the number of the oldest line that is kept
+        self.rest = ""; self.decode = codecs.getincrementaldecoder("utf8")("replace"); self.ver = 0; self.code = None; self.reply = lambda s: None; self.reset()
+    # Everything as it is when a terminal is opened.
+    def reset(self):
+        self.lines = [self.blank() for _ in range(self.rows)]; self.x = self.y = 0; self.style = PLAIN; self.top, self.bottom = 0, self.rows - 1; self.kept = (0, 0, PLAIN); self.main = None; self.wrap = self.shown = True; self.arrows = self.paste = self.frames = False; self.title = ""; self.last = " "
+    # An empty row.
+    def blank(self): return [(" ", PLAIN)] * self.cols
+    # The number of the line that the cursor is in, counted from the very first one.
+    @property
+    def at(self): return self.first + len(self.gone) + self.y
+    # Moves a part of the screen up. What leaves at the very top can be scrolled back to, but not while a program such as an editor has the whole screen.
+    def up(self, n=1):
+        for _ in range(min(n, self.bottom - self.top + 1)):
+            l = self.lines.pop(self.top); self.lines.insert(self.bottom, self.blank())
+            if self.top == 0 and self.main is None:
+                if len(self.gone) == KEPT: self.first += 1
+                self.gone.append(l)
+    # Moves a part of the screen down.
+    def down(self, n=1):
+        for _ in range(min(n, self.bottom - self.top + 1)): self.lines.pop(self.bottom); self.lines.insert(self.top, self.blank())
+    # To the next line. At the bottom everything moves up.
+    def feed_line(self):
+        if self.y == self.bottom: self.up()
+        elif self.y < self.rows - 1: self.y += 1
+    # Writes characters at the cursor.
+    def write(self, t):
+        for c in t:
+            if self.frames: c = BOX.get(c, c)
+            w = width(c); l = self.lines[self.y]
+            if not w:
+                k = min(self.x, self.cols) - 1; k -= k > 0 and l[k][0] == ""
+                if k >= 0 and len(l[k][0]) < 8: l[k] = (l[k][0] + c, l[k][1])
+                continue
+            if self.x + w > self.cols:
+                if self.wrap: self.x = 0; self.feed_line(); l = self.lines[self.y]
+                else: self.x = self.cols - w
+            if l[self.x][0] == "" and self.x: l[self.x - 1] = (" ", l[self.x - 1][1])  # half of a wide character that was there
+            l[self.x] = (c, self.style)
+            if w == 2: l[self.x + 1] = ("", self.style)
+            self.x += w; self.last = c
+            if self.x < self.cols and l[self.x][0] == "": l[self.x] = (" ", l[self.x][1])
+    # Takes what a program printed and carries it out. Half a command at the end waits for the rest.
+    def feed(self, b):
+        s = self.rest + self.decode.decode(b); self.rest = ""; i = 0
+        while i < len(s):
+            m = PART.match(s, i)
+            if not m:
+                if s[i] == "\x1b" and len(s) - i < 20000 and not re.match(r"\x1b[^\[\]P^_X()*+]", s[i:i + 2]) and not re.match(r"\x1b\[[0-9;:<=>?]*[ -/]*[^ -~]", s[i:i + 200]): self.rest = s[i:]; break
+                i += 1; continue
+            i = m.end()
+            if m["text"]: self.write(m["text"])
+            elif m["ctl"]: self.control(m["ctl"])
+            elif m["end"]: self.command(m["csi"], m["end"])
+            elif m["osc"] is not None: self.note(m["osc"])
+            elif m["set"]: self.frames = m["set"] == "(0" if m["set"][0] == "(" else self.frames
+            elif m["esc"]: self.escape(m["esc"])
+        self.ver += 1
+    # The simplest signs: new line, back, tab.
+    def control(self, c):
+        if c in "\n\v\f": self.feed_line()
+        elif c == "\r": self.x = 0
+        elif c == "\b": self.x = max(0, min(self.x, self.cols - 1) - 1)
+        elif c == "\t": self.x = min(self.cols - 1, (self.x // 8 + 1) * 8)
+        elif c == "\x0e": self.frames = True
+        elif c == "\x0f": self.frames = False
+    # Short commands: remember the cursor and go back to it, scroll, start anew.
+    def escape(self, c):
+        if c == "7": self.kept = (self.x, self.y, self.style)
+        elif c == "8": self.x, self.y, self.style = self.kept; self.y = min(self.y, self.rows - 1)
+        elif c == "D": self.feed_line()
+        elif c == "E": self.x = 0; self.feed_line()
+        elif c == "M": self.down() if self.y == self.top else setattr(self, "y", max(0, self.y - 1))
+        elif c == "c": self.reset()
+    # Notes from a program: the title of the window, and from our own bash how the last command ended.
+    def note(self, t):
+        k, _, v = t.partition(";")
+        if k in ("0", "2"): self.title = "".join(c for c in v if c.isprintable())[:120]
+        elif k == "133" and v[:1] == "D": self.code = int(v[2:]) if v[2:].isdigit() else 0
+    # The longer commands: move the cursor, erase, insert, scroll, colours, and switching to a screen of its own.
+    def command(self, a, end):
+        q = a[:1] if a[:1] in ("?", ">", "<", "=") else ""; n = [int(x) if x.isdigit() else 0 for x in re.split("[;:]", a.lstrip("?<=>").rstrip(" !\"#$%&'()*+,-./"))]; p = n[0]; k = max(1, p); X, Y = self.cols - 1, self.rows - 1; x = min(self.x, X)
+        if end in "hl":
+            if q == "?": [self.mode(v, end == "h") for v in n]
+            return
+        if q or a[-1:] in ("!", "$", "'", "\"", " "): return
+        if end == "A": self.y = max(self.top if self.y >= self.top else 0, self.y - k)
+        elif end in "Be": self.y = min(self.bottom if self.y <= self.bottom else Y, self.y + k)
+        elif end in "Ca": self.x = min(X, x + k)
+        elif end == "D": self.x = max(0, x - k)
+        elif end == "E": self.x, self.y = 0, min(Y, self.y + k)
+        elif end == "F": self.x, self.y = 0, max(0, self.y - k)
+        elif end in "G`": self.x = min(X, k - 1)
+        elif end == "d": self.y = min(Y, k - 1)
+        elif end in "Hf": self.y = min(Y, k - 1); self.x = min(X, max(1, n[1] if len(n) > 1 else 1) - 1)
+        elif end == "J":
+            if p == 3: self.first += len(self.gone); self.gone.clear()
+            else:
+                for i in range(self.y + 1 if p == 0 else 0, self.y if p == 1 else self.rows): self.lines[i] = [(" ", (None, self.style[1], 0))] * self.cols
+                if p < 2: self.clear(x if p == 0 else 0, self.cols if p == 0 else x + 1)
+        elif end == "K": self.clear(x if p == 0 else 0, x + 1 if p == 1 else self.cols)
+        elif end == "X": self.clear(x, x + k)
+        elif end == "P": l = self.lines[self.y]; del l[x:x + k]; l += [(" ", PLAIN)] * (self.cols - len(l))
+        elif end == "@": l = self.lines[self.y]; l[x:x] = [(" ", PLAIN)] * min(k, self.cols); del l[self.cols:]
+        elif end in "LM" and self.top <= self.y <= self.bottom:
+            for _ in range(min(k, self.bottom - self.y + 1)):
+                if end == "L": self.lines.pop(self.bottom); self.lines.insert(self.y, self.blank())
+                else: self.lines.pop(self.y); self.lines.insert(self.bottom, self.blank())
+        elif end == "S": self.up(k)
+        elif end == "T": self.down(k)
+        elif end == "b": self.write(self.last * min(k, self.cols))
+        elif end == "r":
+            t, b = k - 1, (n[1] if len(n) > 1 and n[1] else self.rows) - 1
+            if 0 <= t < b <= Y: self.top, self.bottom = t, b; self.x = self.y = 0
+        elif end == "s": self.kept = (self.x, self.y, self.style)
+        elif end == "u": self.x, self.y, self.style = self.kept; self.y = min(self.y, Y)
+        elif end == "n" and p == 6: self.reply(f"\x1b[{self.y + 1};{x + 1}R")
+        elif end == "c": self.reply("\x1b[?6c")
+        elif end == "m": self.colour(n)
+    # Erases a part of the row that the cursor is in.
+    def clear(self, a, b): self.lines[self.y][a:b] = [(" ", (None, self.style[1], 0))] * (min(b, self.cols) - a)
+    # Switches something on or off, such as the cursor, or the screen that editors have for themselves.
+    def mode(self, v, on):
+        if v == 25: self.shown = on
+        elif v == 7: self.wrap = on
+        elif v == 1: self.arrows = on
+        elif v == 2004: self.paste = on
+        elif v in (47, 1047, 1049):
+            if on and self.main is None: self.main = (self.lines, self.x, self.y, self.style); self.lines = [self.blank() for _ in range(self.rows)]; self.top, self.bottom = 0, self.rows - 1
+            elif not on and self.main: self.lines, self.x, self.y, self.style = self.main; self.main = None; self.top, self.bottom = 0, self.rows - 1; self.fit()
+    # Sets colours and styles for what is written next.
+    def colour(self, n):
+        f, b, s = self.style; i = 0
+        while i < len(n):
+            v = n[i]
+            if v == 0: f, b, s = PLAIN
+            elif v in (1, 2, 3, 4, 7, 9): s |= {1: BOLD, 2: DIM, 3: ITALIC, 4: UNDER, 7: SWAP, 9: STRIKE}[v]
+            elif v in (22, 23, 24, 27, 29): s &= ~{22: BOLD | DIM, 23: ITALIC, 24: UNDER, 27: SWAP, 29: STRIKE}[v]
+            elif 30 <= v <= 37 or 90 <= v <= 97: f = v - 30 if v < 90 else v - 82
+            elif 40 <= v <= 47 or 100 <= v <= 107: b = v - 40 if v < 100 else v - 92
+            elif v in (39, 49): f, b = (None, b) if v == 39 else (f, None)
+            elif v in (38, 48) and i + 1 < len(n):
+                c = min(255, n[i + 2]) if n[i + 1] == 5 and i + 2 < len(n) else "#%02x%02x%02x" % tuple(min(255, x) for x in n[i + 2:i + 5]) if n[i + 1] == 2 and i + 4 < len(n) else None; i += 2 if n[i + 1] == 5 else 4; f, b = (c, b) if v == 38 else (f, c)
+            i += 1
+        self.style = (f, b, s)
+    # Brings every row to the right length and the number of rows to the size of the screen.
+    def fit(self):
+        for l in self.lines: l[:] = l[:self.cols] + [(" ", PLAIN)] * (self.cols - len(l))
+        while len(self.lines) > self.rows:
+            if self.y < len(self.lines) - 1 and self.main is None and all(c[0] == " " for c in self.lines[-1]): self.lines.pop(); continue
+            l = self.lines.pop(0); self.y = max(0, self.y - 1)
+            if self.main is None: self.first += len(self.gone) == KEPT; self.gone.append(l)
+        while len(self.lines) < self.rows: self.lines.append(self.blank())
+        self.x, self.y = min(self.x, self.cols), min(self.y, self.rows - 1)
+    # Another size, such as when the window is made larger.
+    def size(self, rows, cols): self.rows, self.cols = rows, cols; self.top, self.bottom = 0, rows - 1; self.fit(); self.ver += 1
+    # One row as pieces of text with the same colours: [text, colour, background, style]. Empty space at the end is left out.
+    @staticmethod
+    def runs(l):
+        out = []
+        for c, s in l:
+            if out and out[-1][1] == s: out[-1][0] += c
+            else: out.append([c, s])
+        while out and out[-1][1][1] is None and not out[-1][1][2] & (SWAP | UNDER) and not (t := out[-1][0].rstrip()): out.pop()
+        if out and out[-1][1][1] is None and not out[-1][1][2] & (SWAP | UNDER): out[-1][0] = out[-1][0].rstrip()
+        return [[t, *s] if s != PLAIN else [t] for t, s in out]
+    # The kept lines from this number on, as plain text.
+    def text(self, start=None):
+        l = [*self.gone, *self.lines]; l = l[max(0, (start if start is not None else self.first) - self.first):]; return "\n".join("".join(c for c, _ in x).rstrip() for x in l).rstrip()
+
+RC = """[ -f ~/.bashrc ] && . ~/.bashrc
+set +H  # no "!!": what is typed is what runs
+HISTFILE=${JUNO_HISTORY:-/dev/null}
+sudo() { command sudo -k "$@"; }  # asks for the password each time, so that nobody goes on with one that was typed before
+__juno() { local e=$?; printf '\\033]133;D;%s\\007' "$e"; return $e; }
+if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then PROMPT_COMMAND=(__juno "${PROMPT_COMMAND[@]}"); else PROMPT_COMMAND="__juno${PROMPT_COMMAND:+;$PROMPT_COMMAND}"; fi
+"""
+class Shell:
+    """bash in a terminal of its own. Everybody who types gets in line, so that two never write into each other."""
+    # folder: where files of its own are kept. env: the environment. news: called whenever the picture changed. own: in a service of its own.
+    def __init__(self, folder, env=None, news=lambda: None, rows=24, cols=80, start=HOME, own=True):
+        os.makedirs(folder, mode=0o700, exist_ok=True); rc = folder + "/shell.rc"
+        with open(os.open(rc, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: f.write(RC)
+        self.term = Term(rows, cols); self.lock = threading.RLock(); self.line = threading.Lock(); self.news = news; self.half = False; self.used = time.time(); self.hands = set(); self.by = ""  # half: the user has typed something and not pressed Enter. hands: who has typed here. by: whose command runs
+        e = {k: v for k, v in (env or os.environ).items() if not k.startswith(("QWEN_", "JUNO_", "INVOCATION_ID", "JOURNAL_STREAM"))}; e.update(TERM="xterm-256color", COLORTERM="truecolor", JUNO_HISTORY=folder + "/shell-history")
+        self.fd, tty = pty.openpty(); self.wide(rows, cols); bash = ["/bin/bash", "--rcfile", rc, "-i"]; self.unit = ""
+        if own:  # next to Juno's service and not inside it: the service may never become administrator, a shell of the user may, with the password
+            self.unit = "juno-shell-" + secrets.token_hex(4); bash = ["/usr/bin/systemd-run", "--user", "--quiet", "--collect", "--pipe", "--unit=" + self.unit, "-p", "KillSignal=SIGHUP", "-p", "TimeoutStopSec=3", "--working-directory=" + start, *[f"--setenv={k}={e[k]}" for k in ("TERM", "COLORTERM", "JUNO_HISTORY", "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY") if e.get(k)], "/usr/bin/env", "-u", "INVOCATION_ID", "-u", "JOURNAL_STREAM", *bash]
+        else: bash = ["/usr/bin/setsid", "--ctty", "--wait", *bash]
+        self.p = subprocess.Popen(bash, stdin=tty, stdout=tty, stderr=tty, env=e, cwd=start, start_new_session=not own); os.close(tty); self.pid = 0; end = time.time() + 8  # systemd-run must not lead a session, or it would take the terminal for itself
+        while not self.pid and time.time() < end and self.p.poll() is None:
+            try: self.pid = struct.unpack("i", fcntl.ioctl(self.fd, 0x5429, b"\0" * 4))[0]  # the session that has this terminal
+            except OSError: time.sleep(.02)
+        if not self.pid: self.p.kill(); os.close(self.fd); raise RuntimeError("The shell could not be started.")
+        os.set_blocking(self.fd, False); self.term.reply = lambda s: self.raw(s.encode()); self.alive = True; threading.Thread(target=self.read, daemon=True).start()
+    # What came since this line, for the model: its text, or the whole screen while a program has one of its own.
+    def since(self, at):
+        with self.lock: return "\n".join("".join(c for c, _ in l).rstrip() for l in self.term.lines).rstrip() if self.term.main else self.term.text(at)
+    # Reads what is printed until bash ends.
+    def read(self):
+        while self.alive:
+            try:
+                if not select.select([self.fd], [], [], 1)[0]: continue
+                b = os.read(self.fd, 65536)
+            except (OSError, ValueError): b = b""
+            if not b: break
+            with self.lock: self.term.feed(b)
+            self.news()
+        self.alive = False; self.news()
+    # Writes bytes to the terminal, also when it takes them slowly.
+    def raw(self, b):
+        end = time.time() + 5
+        while b and self.alive and time.time() < end:
+            try: n = os.write(self.fd, b); b = b[n:]
+            except BlockingIOError: select.select([], [self.fd], [], .2)
+            except OSError: return
+    # The program that has the keyboard now: its process group.
+    def front(self):
+        try: return os.tcgetpgrp(self.fd) or self.pid
+        except (OSError, ValueError): return self.pid
+    # How the terminal takes keys now: whole lines, and whether they show.
+    def takes(self):
+        try: f = termios.tcgetattr(self.fd)[3]; return bool(f & termios.ICANON), bool(f & termios.ECHO)
+        except (termios.error, ValueError): return True, True
+    # Whether bash itself waits for a command. While it runs something of its own, such as read, it takes whole lines.
+    def free(self): return self.alive and self.front() == self.pid and not self.takes()[0]
+    # The name of the program that runs now, or nothing.
+    def running(self):
+        if self.free(): return ""
+        try:
+            with open(f"/proc/{self.front()}/comm") as f: return f.read().strip() if self.front() != self.pid else "a command of bash"
+        except OSError: return "a program"
+    # The folder that bash is in.
+    def folder(self):
+        try: return os.readlink(f"/proc/{self.pid}/cwd")
+        except OSError: return HOME
+    # Whether a program asks for a password: what is typed doesn't show, or the line asks for one.
+    def secret(self):
+        if self.free() or not self.alive: return False
+        lines, shows = self.takes()
+        with self.lock: l = "".join(c for c, _ in self.term.lines[self.term.y])
+        return lines and not shows or bool(self.term.main is None and re.search(r"(?:pass ?(?:word|phrase|code)|\bpin\b|\botp\b|verification code|secret)[^:]{0,60}:\s*\**\s*$", l, re.I))
+    # The bytes of a named key, such as ctrl+c or up.
+    def key(self, k):
+        s = KEYS.get(str(k).strip().lower().replace(" ", ""))
+        if s is None: raise RuntimeError(f"Unknown key: {k}. Examples: enter, ctrl+c, up, tab, esc.")
+        return "\x1bO" + s[-1] if self.term.arrows and re.fullmatch(r"\x1b\[[A-DHF]", s) else s
+    # What the user types, exactly as it is.
+    def user(self, text="", key=""):
+        b = self.key(key) if key else str(text)[:100_000]
+        with self.line:
+            free = self.free(); self.used = time.time(); self.hands.add("user")
+            if free: self.half = b[-1:] not in "\r\n\x03\x15\x04" if b else self.half
+            if free and re.search(r"[\r\n]", b): self.by = "user"
+            if not key and self.term.paste and re.search(r"[\r\n].", b, re.S): b = "\x1b[200~" + b.replace("\x1b", "").replace("\r\n", "\n").replace("\n", "\r") + "\x1b[201~"; self.half = True  # several lines were pasted: they wait for Enter
+            self.raw(b.encode())
+    # Types a command and Enter for Juno, letter by letter so that it can be watched. Only while bash waits and the user has not begun a line. Gives back the number of the line it is in.
+    def command(self, c):
+        if re.search(r"[\x00-\x1f\x7f]", c): raise RuntimeError("Write the command in one line, without tabs or control characters.")
+        with self.line:
+            if not self.free(): raise RuntimeError(f"{self.running() or 'The shell'} is still running here.")
+            if self.half: raise RuntimeError("The user is just typing something here. Wait, or ask them.")
+            self.used = time.time(); self.hands.add("juno"); self.by = "juno"
+            with self.lock: at = self.term.at; self.term.code = None
+            step = max(1, len(c) // 40)
+            for i in range(0, len(c), step): self.raw(c[i:i + step].encode()); time.sleep(.012)
+            self.raw(b"\r"); return at
+    # Types into the program that runs, for Juno.
+    def juno(self, b):
+        with self.line: self.used = time.time(); self.hands.add("juno"); self.raw(b.encode())
+    # Tells the terminal how large it is shown.
+    def wide(self, rows, cols): fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    # Another size, within reason. Programs that run are told, and draw themselves anew.
+    def size(self, rows, cols):
+        rows, cols = max(6, min(120, int(rows))), max(20, min(300, int(cols)))
+        with self.lock:
+            if (rows, cols) == (self.term.rows, self.term.cols): return
+            self.term.size(rows, cols)
+        try: self.wide(rows, cols)
+        except OSError: pass
+        self.news()
+    # What the apps show: the lines that changed since "seen", and how things stand. seen: {number of the line: its pieces}, and is brought up to date.
+    def picture(self, seen, most=600):
+        with self.lock:
+            t = self.term; first = max(t.first, t.first + len(t.gone) - most); new = {}; k = t.first + len(t.gone)
+            for i in range(first, k):
+                if i not in seen or i >= seen.get("fixed", 0): new[i] = t.runs(t.gone[i - t.first])
+            for i, l in enumerate(t.lines): new[k + i] = t.runs(l)
+            now = {"first": first, "count": k + t.rows - first, "cursor": [t.at, min(t.x, t.cols - 1)] if t.shown else None, "size": [t.rows, t.cols], "title": t.title}
+        put = {i: l for i, l in new.items() if seen.get(i) != l}
+        for i in [i for i in seen if i != "fixed" and not first <= i < first + now["count"]]: del seen[i]
+        seen.update(put); seen["fixed"] = k
+        return put, {**now, "runs": self.running(), "folder": self.folder(), "secret": self.secret(), "alive": self.alive, "by": self.by if self.running() else ""}
+    # Ends bash and everything that was started in it.
+    def close(self):
+        self.alive = False
+        if self.unit: subprocess.run(["/usr/bin/systemctl", "--user", "stop", self.unit], capture_output=True, timeout=20)
+        for s in (signal.SIGHUP, signal.SIGKILL) if not self.unit else ():
+            for p in {self.pid, self.front()} - {0, 1, -1, os.getpgrp()}:  # 0 would be this very program: that is what it says when bash has gone already
+                try: os.killpg(p, s)
+                except OSError: pass
+            time.sleep(.05)
+        try: os.close(self.fd); self.p.wait(3)
+        except (OSError, subprocess.TimeoutExpired): self.p.kill()

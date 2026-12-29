@@ -69,7 +69,7 @@ class Pane(val m: Model, val code: Boolean) {
     val docs = mutableStateListOf<Doc>()  // files from this phone that go with the next message
     val waiting get() = asks.size + forms.size > 0
     private var following: Job? = null; private var listing: Job? = null; private val shots = android.util.LruCache<String, Bitmap>(12)
-    private val mode = if (code) "code" else "chat"
+    val mode = if (code) "code" else "chat"
     // Turns an error into words for the user.
     private fun fail(e: Throwable) = m.fail(e)
     // Sends a request and gives back its answer.
@@ -106,13 +106,22 @@ class Pane(val m: Model, val code: Boolean) {
         }
         if (share) app.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = app.contentResolver.getType(u) ?: "image/*"; putExtra(Intent.EXTRA_STREAM, u as Parcelable); clipData = ClipData.newRawUri("", u); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         else Toast.makeText(app, if (app.contentResolver.getType(u)?.startsWith("video") == true) "Saved in Movies/Juno" else "Saved in Pictures/Juno", Toast.LENGTH_SHORT).show() }
+    /** The shell of this chat as the laptop tells it: what runs in it, and whether it waits for a password. */
+    var shell by mutableStateOf<Pair<String, Boolean>?>(null); private set; var shellOpen by mutableStateOf(false)
+    // Runs something of the shell's screen, without a message in the chat.
+    fun go(work: suspend () -> Unit) { m.viewModelScope.launch { work() } }
+    // Opens the shell. In a new chat, that starts the chat.
+    fun openShell() { if (id != null) { shellOpen = true; return }; if (code) { trouble = "Start a task first. Its shell opens in the same folder."; return }
+        run { val r = one("shell_new", "model" to model, "tools" to JSONArray(tools.toList()), "deep" to deep, "temp" to warm(temp), "limit" to limit.takeIf { it > 0 }, "buffer" to buffer.takeIf { it > 0 }?.toDouble(), "ask" to askFirst); if (id == null) { id = r.getString("id"); title = "Shell"; follow(); shellOpen = true } } }
+    // Ends the shell, with everything that runs in it.
+    fun endShell() = run({ shellOpen = false }) { one("shell_do", "mode" to mode, "id" to id, "do" to "close") }
     // Gets the list of chats, also by search words.
     fun history() { listing?.cancel(); listing = m.viewModelScope.launch { try { val r = one("history", "mode" to mode, "text" to search.trim()); pastNote = ""
         past = r.getJSONArray("items").objects().map { Past(it.getString("id"), it.getString("title"), it.getLong("ts"), it.getString("folder"), it.getString("path"), it.getBoolean("busy")) } } catch (e: Throwable) { pastNote = fail(e) } } }
     /** An empty screen for a new conversation. */
     var done by mutableStateOf(false); private set
     // Forgets the open chat and starts with an empty one.
-    fun fresh() { following?.cancel(); id = null; done = false; shots.evictAll(); bits.clear(); asks.clear(); forms.clear(); title = ""; trouble = ""; working = false; canRetry = false; loading = false; online = false; askFirst = true; plan = false; photo = null; docs.clear(); shape = ""; m.voice.quiet(); m.rest()
+    fun fresh() { following?.cancel(); id = null; shell = null; shellOpen = false; done = false; shots.evictAll(); bits.clear(); asks.clear(); forms.clear(); title = ""; trouble = ""; working = false; canRetry = false; loading = false; online = false; askFirst = true; plan = false; photo = null; docs.clear(); shape = ""; m.voice.quiet(); m.rest()
         set.getString("model", "")!!.let { x -> if (m.models.any { it.id == x }) model = x }; tools = set.getStringSet("tools", ALL)!!.toSet(); deep = set.getBoolean("deep", true); temp = set.getFloat("temp", -1f); limit = set.getInt("limit", 0); buffer = set.getFloat("buffer", 0f); ctx = null; set.getString("folder", "")!!.let { if (it.isNotEmpty()) folder = it } }
     // Opens an earlier chat.
     fun open(p: Past) { fresh(); id = p.id; title = p.title; if (code) folder = p.path; follow() }
@@ -151,7 +160,7 @@ class Pane(val m: Model, val code: Boolean) {
                 val a = e.getJSONArray("asks").objects().map { Ask(it.getString("id"), it.getString("title"), it.getString("what"), it.getString("detail"), it.optBoolean("all", true), it.word("yes", "Allow"), it.word("no", "Don't allow"), it.word("more", ""), it.word("mode", ""), it.optJSONObject("bill")?.toString() ?: "") }; if (a != asks.toList()) { asks.clear(); asks.addAll(a) }
                 val f = e.getJSONArray("forms").objects(); if (f.map { it.getString("id") } != forms.map { it.getString("id") }) { forms.clear(); forms.addAll(f) }
                 if (working && !was && m.visible) Working.start(app); if (working) done = false else if (was) finish()
-                ctx = e.optJSONObject("ctx")
+                ctx = e.optJSONObject("ctx"); shell = e.optJSONObject("shell")?.let { it.word("runs") to it.optBoolean("secret") }
                 if (!m.visible && asks.size + forms.size > had && !Hub.watched) Working.tell(app, "Your laptop is waiting for your OK")
                 if (!working && was) { if (m.visible && m.now === this) m.voice.answer(this); m.rest() }
             }
@@ -338,7 +347,7 @@ class MainActivity : ComponentActivity() {
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net)
         setContent {
             Juno {
-                Surface(Modifier.fillMaxSize()) { val using = m.screen.takeIf { !m.locked && m.paired }; Column { using?.let { Using(m, it) }; Box(Modifier.weight(1f).then(if (using != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) { when { m.locked && (m.paired || mail.paired) -> Locked(::unlock); mail.open != null && m.tab == 2 -> local.qwen.mail.Reader(mail); m.file != null -> FileView(m); m.filesOpen -> Files(m); m.learnedOpen -> Learned(m); m.keysOpen -> Settings(m); else -> Main(m, mail) } } }; if (!m.locked && m.paired) Incoming(m) }
+                Surface(Modifier.fillMaxSize()) { val using = m.screen.takeIf { !m.locked && m.paired }; Column { using?.let { Using(m, it) }; Box(Modifier.weight(1f).then(if (using != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) { when { m.locked && (m.paired || mail.paired) -> Locked(::unlock); mail.open != null && m.tab == 2 -> local.qwen.mail.Reader(mail); m.file != null -> FileView(m); m.filesOpen -> Files(m); m.now.shellOpen && m.now.id != null && m.tab < 2 && !m.learnedOpen && !m.keysOpen -> ShellView(m.now); m.learnedOpen -> Learned(m); m.keysOpen -> Settings(m); else -> Main(m, mail) } } }; if (!m.locked && m.paired) Incoming(m) }
             }
         }
     }
