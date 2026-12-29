@@ -135,6 +135,7 @@ Steps 01 to 04 give you a working assistant. The others are optional.
 
 - [docs/GUIDE.md](docs/GUIDE.md): setting up, everyday use, changing things, when something goes wrong
 - [Juno-setup.pdf](Juno-setup.pdf): the same with the architecture, all benchmarks, sources and licences
+- [CLAUDE.md](CLAUDE.md): for Claude Code, when it sets this up or changes it for you
 - [AGENTS.md](AGENTS.md): the rules for any model that works on this folder
 
 ## Good to know
