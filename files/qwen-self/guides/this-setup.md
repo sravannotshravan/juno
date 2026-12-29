@@ -95,7 +95,7 @@ Chat can search online, read web pages, read mail and write drafts, find and cha
 
 ## Privacy: what leaves the laptop
 ~ private data online cloud secure safe internet leak
-The models run here. What goes out: words for an online search (to Exa from Chat and Mail, to OpenCode's search provider from Code), web pages that are opened, mail the user sends, and encrypted link data, which may pass a helper server that can't read it. OpenCode's online image tool is switched off.
+The models run here. What goes out: words for an online search (from Chat and Mail to public search engines such as Google and DuckDuckGo, through SearXNG on the laptop, or to Exa if SearXNG was not set up; from Code to OpenCode's search provider), the address of a page it reads (to that website and to Exa), web pages that are opened, mail the user sends, and encrypted link data, which may pass a helper server that can't read it. OpenCode's online image tool is switched off.
 
 ## Mail
 ~ email gmail outlook accounts routine reply send qwen-mail
@@ -297,6 +297,10 @@ For jobs with more than two files, pages or items Juno keeps a working file (wor
 
 ## The animations while Juno works, and "Show output"
 Under the text, in both apps, the star shows what kind of step is running: browsing the web, using your computer, reading, writing, remembering (earlier chats and memories) or coding, with the step itself in words. Writing starts with the first word of an answer, note or document, and Show output has the text as it grows. While it thinks, the star just turns. A scene stays for at least two seconds, because many steps are over in less than one. "Show output" opens what the step brings out: what a command prints while it runs, the text being written, or the result of the last step. It stays open until you hide it. Finished steps are in the line "5 steps so far". With animations switched off in the system, the pictures stand still.
+
+## Searching online: SearXNG
+~ search engine web google duckduckgo exa docker container private searxng online internet
+Juno searches with SearXNG, a search engine of its own that runs in Docker on this laptop, on 127.0.0.1:8888. No other computer can reach it. It asks public search engines, mostly Google and DuckDuckGo, without an account or cookies, but they still see the laptop's internet address and the words. Setup step 11 (./setup.sh 11 in ~/QwenSetup) installs it, and updates it when it is run again; it needs the password. It starts with the laptop. Settings: ~/.local/share/searxng/settings.yml. Its messages: sudo docker logs juno-search. Results have short texts, so Juno opens a page when it needs more. If it doesn't answer, or the search engines refuse for a while, Juno says so and never turns to another service by itself. Without step 11 the search goes to Exa. Reading a page still goes through Exa first, then through a hidden browser. Code mode uses OpenCode's own search. In qwen-mail: SEARCH, searx, t_web.
 
 ## Notes you ask for, the full context, and typing into fields
 Ask "write me a note" and you get a plain text file (.txt) in Documents, also sent to your phone.

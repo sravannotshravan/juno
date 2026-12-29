@@ -849,6 +849,7 @@ class Talk:
         if r["stop"]: raise Stopped
         if pick and re.search(r"EFFECT:[^\n]*\bHARMLESS\b", t, re.I): return 0  # choosing how to pay: the page is full of words about paying, so only what the step itself does counts
         return judge(t if x is not None else (re.split(r"EFFECT:", t, flags=re.I)[-1] if re.search(r"EFFECT:", t, re.I) else t.strip().splitlines()[-1] if t.strip() else ""))
+    # Takes in a message of the user: starts an answer, or adds it to the one that is running.
     def say(self, text, photo, shape="", name="", files=()):
         """shape: the text goes straight to the image model as it is, without the language model."""
         with self.lock:
@@ -1795,7 +1796,7 @@ class Talk:
             if n == "send_file" and (l := private_in(beginning(p, 200_000), strong=True)): self.twice(r, f"Send {short(p)} to the phone", f"The file holds {listed(l)}. It goes to the phone you use Juno with, and stays there if you save it.")
             return f"The user now has {short(p)} on their phone, with buttons to save, open and share it.", "Sent you a file", {"_send": file_card(p)}
         if n.startswith("file_") or n in ("run_command", "make_pdf", "make_document", "make_plot", "look_at_file", "manage_files"): return self.files(n, a, r)
-        if n == "web_search": q = str(a.get("query") or ""); self.sharing(r, f"Search online for “{qm.one_line(q, 200)}”", q, "Exa, the search service, and the sites it asks"); res = mail.t_web(q, ms, always=True); return res, mail.web_step(q, res), {}
+        if n == "web_search": q = str(a.get("query") or ""); self.sharing(r, f"Search online for “{qm.one_line(q, 200)}”", q, mail.searcher()); res = mail.t_web(q, ms, always=True); return res, mail.web_step(q, res), {}
         if n == "web_read":
             u = str(a.get("url") or "").strip(); seen = "\n".join(m["content"] for m in ms if m["role"] == "tool" and m["content"].startswith(mail.WEB_HEAD))
             typed = "\n".join(m["content"] if isinstance(m["content"], str) else m["content"][0]["text"] for m in ms if m["role"] == "user")

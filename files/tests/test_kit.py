@@ -198,4 +198,21 @@ def made_(card_, say_):
     P_.comfy = comfy_; P_.time = type("t", (), {"time": staticmethod(time.time), "sleep": staticmethod(lambda x: None)}); P_.run({}, "Making your picture…", lambda: False, say_)
 g_ = []; made_(lambda k: {"turn": "used", "far": k / 4}, lambda t, far=None: g_.append(far)); assert g_ == sorted(g_) and .02 <= g_[0] < .3 and .9 < g_[-1] <= .97, g_
 g_ = []; made_(lambda k: {"turn": "used"}, lambda t, far=None: g_.append(far)); assert set(g_) == {None}; made_(lambda k: {"turn": "used", "far": .5}, lambda t: g_.append(t)); assert g_[-1] == "Making your picture…"
+# searching with SearXNG on this laptop: the right words go there and nowhere else, and it never turns to another service by itself
+import http.server as hs_, urllib.parse as up_
+QM = C.mail if hasattr(C.mail, "searx") else __import__("importlib.util").util.module_from_spec(__import__("importlib.util").util.spec_from_loader("qmail", lq_ := __import__("importlib.machinery").machinery.SourceFileLoader("qmail", os.path.dirname(os.path.abspath(__file__)) + "/../bin/qwen-mail")))
+if QM is not C.mail: lq_.exec_module(QM)
+asked_, reply_ = [], [{}]
+# Stands in for SearXNG and notes what it is asked.
+class Sx(hs_.BaseHTTPRequestHandler):
+    # Keeps the web server from writing a line for every request.
+    def log_message(s, *a): pass
+    # Gives the prepared answer.
+    def do_GET(s): asked_.append(dict(up_.parse_qsl(up_.urlsplit(s.path).query))); b = json.dumps(reply_[0]).encode(); s.send_response(200); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
+sv_ = hs_.ThreadingHTTPServer(("127.0.0.1", 0), Sx); __import__("threading").Thread(target=sv_.serve_forever, daemon=True).start(); QM.SEARCH = f"http://127.0.0.1:{sv_.server_port}"; QM.accounts = lambda: []; other_ = []; QM.exa = lambda *a, **k: other_.append(a) or ""
+reply_[0] = {"answers": [{"answer": "42 km"}], "unresponsive_engines": [], "results": [{"title": "A\nhill", "url": "https://a.test/x", "content": "Text  one", "publishedDate": "2026-12-01T00:00:00"}, {"title": "bad", "url": "javascript:x", "content": ""}] + [{"title": f"T{i}", "url": f"https://b.test/{i}", "content": "c"} for i in range(20)]}
+t_ = QM.t_web("tea in the hills & more", (), always=True); assert t_.startswith(QM.WEB_HEAD) and asked_ == [{"q": "tea in the hills & more", "format": "json"}] and "Short answer: 42 km" in t_ and "Title: A hill\nURL: https://a.test/x\nPublished: 2026-12-01\nText one" in t_ and "javascript" not in t_ and t_.count("URL: ") == 8, t_
+assert "a.test" in QM.web_step("tea", t_) and "SearXNG" in QM.searcher(); reply_[0] = {"results": [], "unresponsive_engines": [["x", "CAPTCHA"]]}; assert "refuse" in fails(QM.t_web, "tea", (), True); reply_[0] = {"results": [], "unresponsive_engines": []}; assert "Nothing found" in QM.t_web("tea", (), True)
+n_ = len(asked_); assert "email address" in fails(QM.t_web, "who is someone@example.com", (), True) and len(asked_) == n_  # what is private is stopped before it gets there
+sv_.shutdown(); sv_.server_close(); assert "does not answer" in fails(QM.t_web, "tea", (), True) and not other_; QM.SEARCH = ""; QM.t_web("tea", (), True); assert other_ and "Exa" in QM.searcher()  # without it, everything is as before
 print("ok")

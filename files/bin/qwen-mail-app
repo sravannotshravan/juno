@@ -494,7 +494,7 @@ class Window(Adw.ApplicationWindow):
         self.q = Gtk.Entry(placeholder_text="Ask Qwen…", hexpand=True); self.q.connect("activate", lambda *_: self.ask(self.q.get_text()))
         self.ask_btn = Gtk.Button(icon_name="go-up-symbolic", css_classes=["suggested-action", "circular"], tooltip_text="Ask"); self.ask_btn.connect("clicked", lambda *_: self.ask(self.q.get_text()))
         n = Gtk.Button(icon_name="edit-clear-all-symbolic", css_classes=["flat"], tooltip_text="New conversation"); n.connect("clicked", lambda *_: self.new_talk())
-        web = self.web = Gtk.ToggleButton(icon_name="web-browser-symbolic", css_classes=["flat"], active=qm.web_on()); tip = lambda: web.set_tooltip_text("Online search is " + ("on. Search words go to Exa, a search service." if web.get_active() else "off")); tip()
+        web = self.web = Gtk.ToggleButton(icon_name="web-browser-symbolic", css_classes=["flat"], active=qm.web_on()); tip = lambda: web.set_tooltip_text("Online search is " + ("on. Search words go to " + qm.searcher() + "." if web.get_active() else "off")); tip()
         web.connect("toggled", lambda *_: (qm.save("web.json", {"on": web.get_active()}), tip(), self.toast("Online search is " + ("on" if web.get_active() else "off") + ", also for your phone")))
         return box(True, 0, self.askstack, Adw.Clamp(maximum_size=780, child=margin(box(False, 8, n, web, self.q, self.ask_btn), 12)))
     # Starts a new conversation.

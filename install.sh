@@ -62,6 +62,7 @@ check() {
   say "Juno at the pointer (log out and in once)" "gnome-extensions info juno@local.qwen | grep -q ACTIVE"
   say "phone link library" "test -d ~/.local/share/qwen-mail-link/lib/iroh"
   for s in strata-ondemand qwen-mail-link qwen-chat-link; do say "service $s" "systemctl --user is-active $s"; done
+  say "search engine (optional)" "curl -fs -m 3 http://127.0.0.1:8888/healthz"
   say "OpenSky" "test -x ~/.local/opt/opensky/opensky && test -e /etc/apparmor.d/opensky"
   say "speech to text for OpenSky" "test -x ~/.local/share/whisper/whisper-server && systemctl --user is-active opensky-voice.socket"
   say "model service answers" "curl -sf -m 5 http://127.0.0.1:8090/v1/models"; }

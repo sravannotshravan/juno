@@ -128,6 +128,7 @@ Clone it to `~/QwenSetup`: some parts expect it there. Every step can be run aga
 | 08 | Zed, a code editor | 0.1 GB | |
 | 09 | Builds the phone app | 1 GB | |
 | 10 | Clock for dual boot, ASUS controls | | yes |
+| 11 | Its own search engine: SearXNG in Docker | 0.2 GB | yes |
 
 Steps 01 to 04 give you a working assistant. The others are optional.
 

@@ -273,7 +273,7 @@ private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for
         Toggle("Send when I stop talking", "Otherwise you can check the text first.", m.m.voice.handsFree) { m.m.voice.choose("handsFree", it) }
         Meter(m)
         AskFirst(m, "It asks before each change and command, and before using the screen.", "In this chat it changes files, runs commands and uses the screen without asking. It still asks for risky things, like deleting.")
-        listOf(Triple("files", "Files and commands", "Finds, reads and changes files, and runs commands."), Triple("screen", "Screen control", "Sees the laptop's screen, clicks and types. Set it up once in Juno on the laptop."), Triple("web", "Online search", "Search words go to Exa, a search service."), Triple("memory", "Memory", "Shared with OpenCode on your laptop."), Triple("mail", "Mail", "Reads your mail and writes drafts. Only you can send them.")).forEach { (k, n, d) -> Toggle(n, d, k in m.tools) { on -> m.choose("tools", if (on) m.tools + k else m.tools - k) } }
+        listOf(Triple("files", "Files and commands", "Finds, reads and changes files, and runs commands."), Triple("screen", "Screen control", "Sees the laptop's screen, clicks and types. Set it up once in Juno on the laptop."), Triple("web", "Online search", "Search words go to public search engines, through the laptop's own SearXNG if it is set up, otherwise to Exa."), Triple("memory", "Memory", "Shared with OpenCode on your laptop."), Triple("mail", "Mail", "Reads your mail and writes drafts. Only you can send them.")).forEach { (k, n, d) -> Toggle(n, d, k in m.tools) { on -> m.choose("tools", if (on) m.tools + k else m.tools - k) } }
     }
 }
 
@@ -313,7 +313,7 @@ private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for
 private fun packing(x: Bit?) = x?.kind == "tool" && x.state == "run" && (x.title.startsWith("Compacting the chat") || x.title.startsWith("Summing up the earlier"))
 /** What is drawn as one: everything it did between two answers folds into a single line. */
 class Block(val key: String, val steps: Boolean, val at: List<Int>)
-/** shown: the step that runs now is told next to the star, so it is not listed as well. */
+/** Puts the steps between two answers together. shown: the step that runs now is told next to the star, so it is not listed as well. */
 fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayList<Block>(); l.forEachIndexed { i, b -> if (shown && i == l.lastIndex && b.kind == "tool" && b.state == "run") return@forEachIndexed; val s = b.kind == "think" || b.kind == "tool" && !b.made && b.files.isEmpty(); val p = o.lastOrNull(); if (s && p?.steps == true) o[o.lastIndex] = Block(p.key, true, p.at + i) else o += Block((if (s) "s" else "i") + i, s, listOf(i)) }; return o }
 /** What you wrote, on the right. Hold it to copy or change it. */
 @Composable fun Asked(m: Pane, b: Bit, first: Boolean) { var menu by remember { mutableStateOf(false) }; var edit by remember { mutableStateOf<String?>(null) }; val c = LocalContext.current; val h = LocalHapticFeedback.current
