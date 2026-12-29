@@ -357,10 +357,11 @@ FIELDS = re.compile(r"\b(?:keywords?|location|city|job title|skills?)\b.{0,30}\b
 FREE = re.compile(r"\W*(?:free|(?:[₹$€£¥]|rs\.?|inr|usd|eur|gbp)?\s*0+(?:[.,]0+)?\s*(?:[₹$€£¥]|inr|usd|eur|gbp|rupees|dollars|euros)?)\W*", re.I)
 NOT_FREE = re.compile(r"\b(?:trial|subscri\w*|renew\w*|auto\w*|month\w*|year\w*|annual\w*|later|after|then|deposit|card|due|instal\w*|emi)\b", re.I)
 def scene(n, doing=""):
-    """Which little animation goes with a step: web, computer, read, write, remember, code, wait, paint, repaint, film, mail, draft, clock or shell. Empty: the star just turns."""
+    """Which little animation goes with a step: web, computer, read, write, remember, code, wait, paint, repaint, film, mail, draft, clock, shell, load, find or chart. Empty: the star just turns."""
     n = str(n or "").lower()
     if n.startswith("shell_") and not doing.startswith("Waiting for your OK"): return "shell"
-    if re.match(r"Loading|Waiting", doing) or n == "screen_wait" or doing.startswith("Starting the image"): return "wait"
+    if doing.startswith("Loading "): return "load"
+    if doing.startswith("Waiting") or n == "screen_wait" or doing.startswith("Starting the image"): return "wait"
     if m := re.match(r"(Making|Changing) your (picture|video)", doing): return "film" if m[2] == "video" else "paint" if m[1] == "Making" else "repaint"
     if doing.startswith("Finishing") and n.startswith("picture_"): return {"picture_edit": "repaint", "picture_video": "film"}.get(n, "paint")
     if re.match(r"Compacting|Working|Needed once", doing): return ""
@@ -368,8 +369,10 @@ def scene(n, doing=""):
     if n.startswith(("web", "browser")) or n in ("weather", "fetch"): return "web"
     if n.startswith("screen_") or n in ("open_app", "open_link", "take_screenshot", "page_address", "laptop_control", "computer"): return "computer"
     if n in ("chats_search", "chat_read", "memory_save", "memory_forget"): return "remember"
-    if n in ("file_read", "file_list", "file_find", "look_at_file", "about_setup", "how_to", "read", "grep", "glob", "list"): return "read"
-    if n in ("file_write", "file_edit", "work_notes", "make_document", "make_pdf", "make_plot", "show_card"): return "write"
+    if n in ("file_list", "file_find", "grep", "glob", "list"): return "find"
+    if n == "make_plot": return "chart"
+    if n in ("file_read", "look_at_file", "about_setup", "how_to", "read"): return "read"
+    if n in ("file_write", "file_edit", "work_notes", "make_document", "make_pdf", "show_card"): return "write"
     if n in ("mail_search", "mail_read", "mail_list"): return "mail"
     if n == "mail_draft": return "draft"
     if n == "schedule": return "clock"

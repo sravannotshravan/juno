@@ -449,6 +449,7 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
     val go = { focus.clearFocus(); if (Build.VERSION.SDK_INT >= 33) tell.launch(Manifest.permission.POST_NOTIFICATIONS); m.send() }; val draw = m.shape.isNotEmpty(); val v = m.m.voice; val ask = rememberLauncherForActivityResult(RequestPermission()) { if (it) v.listen(m) else v.note = "Allow the microphone to talk instead of typing." }
     Column(Modifier.padding(12.dp, 4.dp, 12.dp, 4.dp)) {
         if (v.note.isNotEmpty()) Text(v.note, Modifier.padding(8.dp, 4.dp).clickable { v.note = "" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        androidx.compose.animation.AnimatedVisibility(v.hearing) { Little("hear", "Say it. It stops by itself when you do.", v.loud.coerceAtLeast(.02f)) }
         if (v.speaking) InputChip(true, { v.hush() }, { Text("Reading aloud") }, trailingIcon = { Icon(R.drawable.ic_close, "Stop reading") })
         m.docs.toList().forEach { d -> InputChip(true, { if (!m.sending) m.docs.remove(d) }, { Text(if (m.progress.startsWith("Sending ${d.name}")) m.progress else d.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) }, trailingIcon = { Icon(R.drawable.ic_close, "Remove ${d.name}") }, leadingIcon = { Icon(R.drawable.ic_file, null) }) }
         if (m.photo != null) InputChip(true, { if (!m.sending) m.photo = null }, { Text(m.progress.ifEmpty { m.photoInfo }) }, trailingIcon = { Icon(R.drawable.ic_close, "Remove photo") })

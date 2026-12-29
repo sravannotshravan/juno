@@ -21,16 +21,16 @@ A local assistant that chats, writes code, reads mail, uses the laptop's screen 
 
 ## You can see what it's doing
 
-![Nineteen small animations: Juno's star browses the web, uses the computer, works in the shell, reads, writes, paints a picture, sends mail, waits, asks a question and more](docs/juno-animations.webp)
+![Twenty-four small animations: Juno's star loads the model, listens, browses the web, uses the computer, searches files, draws a chart, works in the shell, reads, writes, paints a picture, sends mail, waits, asks a question and more](docs/juno-animations.webp)
 
 Many tools for local models show a spinner or a wall of logs. In Juno, one star acts out the work. It flies around a globe while Juno browses, runs along the lines of a letter while it reads your mail, and paints a landscape while your picture is made. One look at the phone is enough to know what the laptop is doing.
 
-- **Tied to the real work.** Each scene belongs to a kind of step, and the step itself is written next to it. For pictures and videos, the percentage and the painting follow the image model's real progress.
+- **Tied to the real work.** Each scene belongs to a kind of step, and the step itself is written next to it. For pictures, videos and downloads, the scene follows the real progress, and while you talk, the sound wave follows your voice.
 - **Honest.** The envelope only flies off after you tapped Send. If the mail wasn't sent, it comes back with the reason.
 - **Details when you want them.** **Show output** opens what a step brings out, such as what a command prints while it runs.
 - **Light.** The star and its scenes are drawn in code, with no video files, on the laptop and on Android alike. If you turned animations off in your system, they stand still.
 
-[Watch every animation in the app](docs/juno-every-animation.mp4) (99 seconds)
+[Watch every animation in the app](docs/juno-every-animation.mp4) (125 seconds)
 
 ## What it does
 
@@ -137,6 +137,7 @@ Steps 01 to 04 give you a working assistant. The others are optional.
 
 - [docs/GUIDE.md](docs/GUIDE.md): setting up, everyday use, changing things, when something goes wrong
 - [Juno-setup.pdf](Juno-setup.pdf): the same with the architecture, all benchmarks, sources and licences
+- [docs/technologies.py](docs/technologies.py): the source of a guide to every technology in here, for learning them. `docs/build.sh` makes the PDF
 - [CLAUDE.md](CLAUDE.md): for Claude Code, when it sets this up or changes it for you
 - [AGENTS.md](AGENTS.md): the rules for any model that works on this folder
 
