@@ -2,13 +2,20 @@
 import os, sys, types
 src = open(os.path.dirname(os.path.abspath(__file__)) + "/../bin/qwen-chat-screen").read()
 g = {"__name__": "screen"}; os.environ.pop("QWEN_CHAT_RAW", None); os.environ["QWEN_CHAT_DIR"] = "/nonexistent"; exec(compile(src[:src.index("def main():")], "screen", "exec"), g); Screen = g["Screen"]
+# Stands in for what GNOME says about a picture: its width and height.
 class Caps:
+    # w, h: the size of the picture.
     def __init__(self, w, h): self.w, self.h = w, h
+    # Stands in for the real thing.
     def get_caps(self): return self
+    # Stands in for the real thing.
     def get_structure(self, _): return self
+    # The width or the height.
     def get_value(self, k): return self.w if k == "width" else self.h
+# Moves the pointer on a made-up screen, with or without GNOME's fault, and tells how far off it ends.
 def at(pw, ph, scale, bug, tune=None, sample=True):
     w, h = round(pw / scale), round(ph / scale); s = Screen.__new__(Screen); s.on, s.at, s.tune = 0, None, {} if tune is None else tune; s.views = [{"node": 1, "size": (w, h), "sample": Caps(pw, ph) if sample else None}]; p = [0, 0]
+    # Moves the made-up pointer the way GNOME would.
     def do(m, sig, *a):
         if m.endswith("Absolute"):
             assert 0 <= a[1] <= w and 0 <= a[2] <= h, "GNOME refuses this position"
@@ -29,6 +36,7 @@ s.tune = {k: {"reach": [.6, .6], "line": [1.01, 5, .99, -3]}}; s.move(500, 500);
 for bad in ({"reach": [0, 9]}, {"reach": ["x", 1], "line": [1, 0, 1, 0]}, 5): s.tune = {k: bad}; s.move(500, 500); assert abs(p[0] - w / 2) < .01  # a broken file changes nothing
 # the click that is played at the pointer is not the page answering, but everything else still counts
 s, p, w, h = at(2560, 1600, 5 / 3, False); s.at = (w / 2, h / 2); old = [bytes([9]) * 96 * 51]
+# A tiny picture with one bright dot where the pointer is.
 def dot(x, y): b = bytearray(old[0]); b[(int(y / h * 54) - 3) * 96 + int(x / w * 96)] = 200; return [bytes(b)]
 for dx, dy in ((0, 0), (65, 0), (-65, 0), (0, 65), (0, -65)): assert s.around(dot(w / 2 + dx, h / 2 + dy)) == s.around(old), (dx, dy)
 assert s.around(dot(w / 2 + 120, h / 2)) != s.around(old) and s.around(dot(w / 2, h / 2 - 120)) != s.around(old)

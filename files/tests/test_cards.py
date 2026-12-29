@@ -10,15 +10,19 @@ assert [i["n"] for i in C.card({"kind": "chart", "title": "x", "items": [{"title
 for bad in ({}, {"kind": "html", "items": [{"title": "a"}]}, {"kind": "facts", "items": []}, {"kind": "chart", "title": "", "items": [{"title": "a", "value": "many"}]}):
     try: C.card(bad); raise SystemExit(f"accepted {bad}")
     except RuntimeError: pass
+# Stands in for the screen.
 class H:
+    # Gives an empty picture.
     def __call__(s, **q): return {"image": ""}
 C.HAND = H(); say = [""]; n = [0]
+# Stands in for the model with a prepared answer.
 def brain(*a, **k): n[0] += 1; return {"content": say[0]}
 C.brain = brain; t = C.Talk({"id": "0" * 16, "title": "", "model": "m", "room": 9, "ask": False, "ms": [{"role": "user", "content": "x"}]}); r = {"stop": False, "doing": "", "steer": [], "hand": False}; g = lambda title: {"windows": [{"app": "Chrome", "title": title, "front": True}]}
 say[0] = 'Here: {"seller": "S", "item": "Room", "rows": [["Tax", "₹5"], ["x"], "y"], "total": "₹105", "pay": "", "refund": "None"}'
 assert t.bill(r, g("Hotels in Ooty")) is None and n[0] == 0; b = t.bill(r, g("Your booking – S")); assert b["total"] == "₹105" and b["rows"] == [["Tax", "₹5"]]
 assert t.bill(r, g("Your booking – S")) is None and n[0] == 1, "read twice"
 seen = []; C.ASKED.clear(); import threading, time
+# Says yes to both questions and keeps the bill that was shown with them.
 def answer():
     while len(seen) < 2:
         for i, a in list(C.ASKED.items()): seen.append(a.get("bill")); a["yes"] = True; a["event"].set(); time.sleep(.4)

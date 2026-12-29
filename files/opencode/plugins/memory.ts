@@ -10,6 +10,7 @@ const HEADING = "## Saved memories"
 const MAX_ENTRY = 400
 const MAX_ENTRIES = 150
 
+// Reads the memories, and the text above them, which is left alone.
 function load() {
   const text = fs.existsSync(FILE) ? fs.readFileSync(FILE, "utf8") : ""
   const at = text.indexOf(HEADING)
@@ -18,12 +19,14 @@ function load() {
   return { head, items: body.split("\n").filter((l) => l.startsWith("- ")).map((l) => l.slice(2).trim()) }
 }
 
+// Writes the memories back in one go, below the same text.
 function store(head: string, items: string[]) {
   const tmp = `${FILE}.${process.pid}.tmp`
   fs.writeFileSync(tmp, `${head}${HEADING}\n\n${items.map((i) => `- ${i}\n`).join("")}`)
   fs.renameSync(tmp, FILE)
 }
 
+// Lists, saves or deletes a memory, for OpenCode.
 function run(args: { action: string; text?: string }): string {
   const { head, items } = load()
   if (args.action === "list") return items.length ? items.map((i) => `- ${i}`).join("\n") : "No saved memories."
@@ -45,6 +48,7 @@ function run(args: { action: string; text?: string }): string {
 
 export default Plugin.define({
   id: "local-memory",
+  // Adds the memory tool to OpenCode.
   async setup(ctx) {
     await ctx.tool.transform((editor) => {
       editor.add({

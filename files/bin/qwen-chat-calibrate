@@ -19,16 +19,21 @@ def window():
     gi.require_version("Gtk", "4.0"); from gi.repository import Gtk, Gdk, GLib
     say = lambda **k: print(json.dumps(k), flush=True)
     gi.require_version("Graphene", "1.0"); from gi.repository import Graphene
+    # A colour from its red, green and blue parts.
     def rgb(*c): x = Gdk.RGBA(); x.red, x.green, x.blue = c; x.alpha = 1; return x
     class Area(Gtk.Widget):
         """The targets, drawn at fractions of the screen, whatever its size and scaling."""
+        # The drawing area of one screen, with the places where clicks arrived.
         def __init__(self): super().__init__(hexpand=True, vexpand=True); self.hit = []
+        # Draws the targets and a mark for each click that arrived.
         def do_snapshot(self, s):
             W, H = self.get_width(), self.get_height()
+            # Draws a small square around a point.
             def box(x, y, r, c): s.append_color(rgb(*c), Graphene.Rect().init(x - r, y - r, 2 * r, 2 * r))
             s.append_color(rgb(.08, .09, .12), Graphene.Rect().init(0, 0, W, H))
             for x, y in () if "--aim" in sys.argv else SPOTS: box(x / 1000 * W, y / 1000 * H, 9, (1, 0, 1))
             for x, y in self.hit: box(x, y, 2, (0, 1, .4))
+    # Opens one full-screen window on each screen and reports their sizes.
     def start(app):
         d = Gdk.Display.get_default(); ms = d.get_monitors(); areas = []
         for i in range(ms.get_n_items()):
@@ -36,12 +41,14 @@ def window():
             l = Gtk.Label(label="Calibrating screen control. Please don't touch the mouse. Esc stops.", halign=3, valign=1, margin_top=130, can_target=False); o.add_overlay(l); w.set_child(o)
             if "--aim" in sys.argv:
                 f = Gtk.Fixed(); o.add_overlay(f); a.set_visible(True)
+                # Puts the labelled buttons in their places once the window has its size.
                 def put(f=f, a=a, i=i):
                     for n, (x, y) in layout(i).items():
                         b = Gtk.Button(label=n); b.connect("clicked", lambda b, n=n, i=i: say(button=n, screen=i)); f.put(b, 0, 0); q = b.measure(0, -1)[1], b.measure(1, -1)[1]; f.move(b, x / 1000 * a.get_width() - q[0] / 2, y / 1000 * a.get_height() - q[1] / 2)
                     return False
                 GLib.timeout_add(1000, put)
             k = Gtk.GestureClick(button=0)
+            # Reports where a click arrived, or that it missed the buttons.
             def click(_, n, x, y, i=i, a=a):
                 if "--aim" in sys.argv: return say(miss=i, x=x / a.get_width() * 1000, y=y / a.get_height() * 1000)
                 a.hit.append((x, y)); a.queue_draw(); say(click=i, x=x, y=y, w=a.get_width(), h=a.get_height())
@@ -52,22 +59,28 @@ def window():
     threading.Thread(target=lambda: (sys.stdin.read(), GLib.idle_add(app.quit)), daemon=True).start()
     app.run()
 
+# A program that runs next to this one and is talked to line by line.
 class Talk:
+    # Starts the program and collects what it says.
     def __init__(self, *cmd, env=None):
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, **(env or {})}); self.got = []; self.new = threading.Condition()
+        # Reads its answers in the background until it ends.
         def read():
             for l in self.p.stdout:
                 with self.new: self.got.append(json.loads(l)); self.new.notify_all()
             with self.new: self.got.append(None); self.new.notify_all()
         threading.Thread(target=read, daemon=True).start()
+    # The next answer, or None if none comes in time.
     def next(self, wait):
         with self.new:
             if not self.new.wait_for(lambda: self.got, wait): return None
             return self.got.pop(0)
+    # Sends a request and waits for the answer. Ends the calibration if that fails.
     def ask(self, wait=130, **q):
         self.p.stdin.write(json.dumps(q) + "\n"); self.p.stdin.flush(); r = self.next(wait)
         if not r or not r["ok"]: raise SystemExit("Stopped: " + (r or {}).get("error", "nobody clicked Share, or it took too long." if self.p.poll() is None else "the screen program ended."))
         return r
+    # Closes the program, by force if it doesn't end by itself.
     def end(self):
         try: self.p.stdin.close(); self.p.wait(5)
         except (OSError, subprocess.TimeoutExpired): self.p.kill()
@@ -94,6 +107,7 @@ def measure(win, hand, screens, raw):
             if g is None or "click" not in g: res.setdefault("?", []).append((v, x, y)); continue
             s = screens[g["click"]]; s["view"] = names[v]; res.setdefault(s["name"], []).append((aim[0], aim[1], g["x"] / g["w"] * 1000, g["y"] / g["h"] * 1000, x, y))
     return res
+# Prints for each screen how far the clicks were off.
 def report(res, screens):
     for s in screens:
         r = res.get(s["name"], []); 
@@ -125,6 +139,7 @@ def drill(win, screens):
     finally: C.HAND.close()
     print(f"{total[0]} of {total[1]} right")
 
+# Measures the clicks on each screen, works out the correction, saves it and checks it. With --test it only measures.
 def main():
     import fcntl
     os.makedirs(CONF, mode=0o700, exist_ok=True); lock = open(CONF + "/screen.lock", "a")
@@ -145,11 +160,13 @@ def main():
                     if len(r) < 15: raise SystemExit(f"Too few clicks arrived on {x['name']}, so nothing was saved.")
                     out[x["name"]] = (*line([(p[0], p[2]) for p in r]), *line([(p[1], p[3]) for p in r]))
                 return out
+            # Adds the new correction to those that are saved.
             def save(new):
                 try: old = json.load(open(FILE))
                 except (OSError, ValueError): old = {}
                 with open(FILE + ".new", "w") as f: json.dump({**old, **new}, f, indent=1)
                 os.replace(FILE + ".new", FILE)
+            # Starts screen control anew, so that it uses the new correction, and measures again.
             def again():
                 nonlocal hand
                 hand.end(); hand = Talk(HERE + "/qwen-chat-screen"); r = measure(win, hand, screens, False); report(r, screens); return r

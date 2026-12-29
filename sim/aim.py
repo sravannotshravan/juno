@@ -17,14 +17,18 @@ if "--collect" in sys.argv:
     json.dump(out, open(D + "/cases.json", "w"), indent=1, ensure_ascii=False); print(len(out), "failed aims"); raise SystemExit
 from PIL import Image
 os.environ["QWEN_CHAT_DIR"] = D + "/conf"; sys.dont_write_bytecode = True; l = importlib.machinery.SourceFileLoader("juno", os.path.dirname(os.path.abspath(__file__)) + "/../files/bin/qwen-chat-link"); C = importlib.util.module_from_spec(importlib.util.spec_from_loader("juno", l)); l.exec_module(C); C.changed = lambda *a: None
+# Stands in for the screen and shows a drawn page.
 class Hand:
+    # Cuts the asked part out of the page.
     def __call__(s, **q):
         w, h = s.im.size; sh = q["share"]; pw, ph = w * sh, h * (q.get("tall") or sh); l, t = min(max(q["x"] / 1000 * w - pw / 2, 0), w - pw), min(max(q["y"] / 1000 * h - ph / 2, 0), h - ph)
         im = s.im.crop((round(l), round(t), round(l + pw), round(t + ph))); k = min(1.5, 1280 / im.width, 1280 / im.height); im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS); o = io.BytesIO(); im.save(o, "JPEG", quality=85)
         return {"image": base64.b64encode(o.getvalue()).decode(), "box": [l / w * 1000, t / h * 1000, (l + pw) / w * 1000, (t + ph) / h * 1000]}
+    # No name at the pointer is needed here.
     def tell(s, *a): pass
 C.HAND = Hand(); log = []; real = C.brain
 asks = [0]
+# Asks the real model, and counts how often and what the check with the red frame said.
 def brain(ms, *a, **k): asks[0] += 1; x = real(ms, *a, **k); "red frame" in ms[-1]["content"][1]["text"] and log.append((x.get("content") or "")[:100].replace("\n", " ")); return x
 C.brain = brain; T = C.Talk({"id": "0" * 16, "title": "", "model": C.local_models()[0]["id"], "room": 30000, "ms": []}); good = n = bad = looks = 0; t0 = time.time(); only = [int(x) for x in sys.argv[2:]]
 for i, c in enumerate(json.load(open(D + "/cases.json"))):

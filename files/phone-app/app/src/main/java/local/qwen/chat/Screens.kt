@@ -53,14 +53,17 @@ import com.journeyapps.barcodescanner.*
 import org.json.JSONArray
 import org.json.JSONObject
 
+// An icon with a name for screen readers.
 @Composable fun Icon(id: Int, what: String?) = androidx.compose.material3.Icon(painterResource(id), what)
 private val soft @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp)
 
+// The page while the app is locked.
 @Composable fun Locked(unlock: () -> Unit) = Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
     Text("Juno is locked", style = MaterialTheme.typography.titleLarge); Spacer(Modifier.height(20.dp)); Button(unlock) { Text("Unlock") }
 }
 
+// The page for pairing, by camera or by typing the code.
 @Composable fun Pairing(m: Model) {
     var typed by remember { mutableStateOf("") }; var typing by remember { mutableStateOf(false) }
     val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { m.pair(it) } }
@@ -74,6 +77,7 @@ val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHe
     }
 }
 
+// The main page: the conversation, the message box, and the menus.
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable fun Home(all: Model, m: Pane) {
     val focus = LocalFocusManager.current; var options by remember { mutableStateOf(false) }; var add by remember { mutableStateOf(false) }
@@ -111,7 +115,9 @@ val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHe
 /** The way to everything else. It shows when another part of the app needs you. */
 @Composable fun MenuButton(m: Model) { val focus = LocalFocusManager.current; val other = listOf(m.chat, m.code).filter { it !== m.now || m.tab > 1 }
     IconButton({ focus.clearFocus(); m.menu = true; if (m.paired) { m.now.search = ""; m.now.history() } }) { BadgedBox({ if (other.any { it.waiting }) Badge { Text("!") } else if (other.any { it.working }) Badge(containerColor = MaterialTheme.colorScheme.primary) }) { Icon(R.drawable.ic_menu, if (other.any { it.waiting }) "Menu. Your OK is needed" else "Menu") } } }
+// The heading for a date in the list, such as Today.
 private fun day(ts: Long): String { val n = java.time.temporal.ChronoUnit.DAYS.between(java.time.Instant.ofEpochSecond(ts).atZone(java.time.ZoneId.systemDefault()).toLocalDate(), java.time.LocalDate.now()); return if (n <= 0) "Today" else if (n == 1L) "Yesterday" else if (n <= 7) "Last 7 days" else if (n <= 30) "Last 30 days" else "Earlier" }
+// A folder in short form, with ~ for the home folder.
 fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty()) "Home" else if (p.startsWith("$h/")) "~" + p.removePrefix(h) else p }
 
 /** The parts of the app, one at a time. Each keeps its place when you switch. */
@@ -202,12 +208,14 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
     if (muted) { Text("Notifications are switched off for Juno, so you don't hear its questions.", color = MaterialTheme.colorScheme.error); Button({ go(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS) }) { Text("Switch them on") } }
     else if (flat) { Text("Live updates are switched off for Juno. With them you see what it does at the top of the screen.", color = soft); OutlinedButton({ go("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS") }) { Text("Switch them on") } }
     if (stay && sleepy && !muted) { Text("If questions come late: open App info, then Battery, and choose Unrestricted.", color = soft, style = MaterialTheme.typography.bodySmall); TextButton({ go(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS) }, contentPadding = PaddingValues(0.dp)) { Text("Open App info") } } }
+// The window with the laptop, the connection and how to unpair.
 @Composable fun About(m: Model, close: () -> Unit) {
     val route by m.link.route.collectAsState(); var sure by remember { mutableStateOf(false) }
     AlertDialog(close, { TextButton(close) { Text("Close") } }, dismissButton = { TextButton({ if (sure) { close(); m.unpair() } else sure = true }) { Text(if (sure) "Yes, disconnect" else "Disconnect this phone") } }, title = { Text(m.link.store["name"] ?: "Your laptop") },
         text = { Text(if (sure) "You will need a new code to connect again. Also remove this phone in Juno on the laptop." else listOf(m.laptop, route, "Your laptop must be on, awake and online. Chats are kept on the laptop, not on this phone.").filter { it.isNotEmpty() }.joinToString("\n\n")) })
 }
 
+// The greeting on an empty page, with ideas to start from.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun Welcome(m: Pane, mod: Modifier) { val turn = remember { Animatable(0f) }; LaunchedEffect(Unit) { turn.animateTo(1f, tween(900, easing = CubicBezierEasing(.16f, .84f, .24f, 1f))) }; val hour = remember { java.time.LocalTime.now().hour }; val ink = MaterialTheme.colorScheme.onSurface
     BoxWithConstraints(mod.clipToBounds()) { val wide = minOf(maxWidth * .95f, maxHeight * .52f); val typing = WindowInsets.isImeVisible
@@ -222,13 +230,16 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
                 listOf("What needs my attention in my mail?", "Search for today's top tech news", "What's on my laptop's screen?", "Show my newest downloads").forEach { Text(it, Modifier.fillMaxWidth().clickable { m.text = it; m.send() }.padding(vertical = 9.dp), style = MaterialTheme.typography.titleMedium) } }
             if (m.trouble.isNotEmpty()) Text(m.trouble, color = MaterialTheme.colorScheme.error); Spacer(Modifier.height(14.dp)); ModeSwitch(m.m) } } }
 
+// A switch with a title and an explanation.
 @Composable fun Toggle(name: String, about: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().clickable { set(!on) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(name); Text(about, style = MaterialTheme.typography.bodySmall, color = soft) }; Switch(on, set)
 }
+// The choices for a new coding task.
 @Composable fun CodeChoices(m: Pane) {
     AskFirst(m, "It shows you every file change and command, and waits for your OK.", "It changes files and runs commands without asking.")
     Toggle("Plan only", "It reads and makes a plan, without editing your files.", m.plan) { m.choose("agent", if (it) "plan" else "build") }
 }
+// The switch for asking first. Switching it off is confirmed.
 @Composable fun AskFirst(m: Pane, on: String, off: String) { var sure by remember { mutableStateOf(false) }
     Toggle("Ask first", if (m.askFirst) on else off, m.askFirst) { if (it) m.choose("ask", true) else sure = true }
     if (sure) AlertDialog({ sure = false }, { TextButton({ sure = false; m.choose("ask", false) }) { Text("Don't ask") } }, dismissButton = { TextButton({ sure = false }) { Text("Keep asking") } }, title = { Text("Let it work without asking?") },
@@ -236,6 +247,7 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
             else "For this chat, it can change your files, run commands and use your screen without showing you first. A web page, file or anything on the screen could mislead it. It still asks for private files and risky commands, and for every step once it has read your mail.") })
 }
 private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for ideas and stories."), Triple("Balanced", -1f, "The model's own setting. Good for most things."), Triple("Precise", .2f, "Sticks to the likeliest words. Good for facts and code."))
+// The choice of style: Creative, Balanced, Precise, or an exact temperature.
 @Composable fun Styles(m: Pane) = Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Text("Style of the answers", style = MaterialTheme.typography.titleMedium)
     if (m.m.models.find { it.id == m.model }?.online?.isNotEmpty() == true) { Text("Online models use their own setting.", color = soft, style = MaterialTheme.typography.bodySmall); return@Column }
     var t by remember(m.temp) { mutableFloatStateOf(m.temp) }; val own = t < 0; val now = STYLES.find { kotlin.math.abs(it.second - t) < .005f || it.second < 0 && t < 0 }
@@ -250,6 +262,7 @@ private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for
         LaunchedEffect(had, ime) { if (had && ime) { kotlinx.coroutines.delay(350); at.bringIntoView() } }  // stays in view above the keyboard
         OutlinedTextField(typed, { x -> typed = x.filter { it.isDigit() || it in ".," }.take(4) }, Modifier.width(84.dp).bringIntoViewRequester(at).semantics { contentDescription = "Exact temperature, from 0 to 2" }.onFocusChanged { if (had && !it.isFocused) keep.value(); had = it.isFocused }, placeholder = { Text("Own") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { focus.clearFocus() }) }
 }
+// The sheet with the models and settings of the chat.
 @Composable fun Options(m: Pane, close: () -> Unit) = Column(Modifier.imePadding().padding(20.dp, 0.dp, 20.dp, 32.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
     Text("Model", style = MaterialTheme.typography.titleMedium)
     m.m.models.filter { !m.code || it.online.isEmpty() }.forEach { x -> Row(Modifier.fillMaxWidth().clickable { m.choose("model", x.id); close() }, verticalAlignment = Alignment.CenterVertically) { RadioButton(x.id == m.model && !m.online, { m.choose("model", x.id); close() }); Column { Text(x.name); if (x.online.isNotEmpty()) Text("${x.online}. Online, costs money on your key", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) else if (!x.photos) Text("Can't see photos", style = MaterialTheme.typography.bodySmall, color = soft) } } }
@@ -264,6 +277,7 @@ private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for
     }
 }
 
+// The conversation: scrolls along, and shows the animation, the questions and any trouble at the end.
 @Composable fun Talk(m: Pane, mod: Modifier) { val list = rememberLazyListState(); var stick by remember(m.id) { mutableStateOf(true) }; var news by remember(m.id) { mutableStateOf(false) }; val dragged by list.interactionSource.collectIsDraggedAsState(); val scope = rememberCoroutineScope()
     val blocks = blocks(m.bits.toList(), m.working && m.asks.isEmpty() && m.forms.isEmpty()); val lastUser = m.bits.indexOfLast { it.kind == "user" }; val used = m.bits.drop(lastUser + 1).any { it.kind == "tool" }; val total = { list.layoutInfo.totalItemsCount }
     LaunchedEffect(dragged) { if (dragged) stick = false }
@@ -295,6 +309,7 @@ private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for
         AnimatedVisibility(far && !stick, Modifier.align(Alignment.BottomEnd).padding(16.dp), enter = fadeIn() + scaleIn(spring(.6f, 500f), .6f) + slideInVertically { it / 2 }, exit = fadeOut() + scaleOut(targetScale = .7f)) {
             Box { FilledIconButton({ news = false; scope.launch { stick = true } }, Modifier.size(48.dp), colors = IconButtonDefaults.filledIconButtonColors(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface)) { Icon(R.drawable.ic_down, if (news) "To the newest message. There is something new" else "To the newest message") }
                 if (news) Box(Modifier.align(Alignment.TopEnd).size(12.dp).background(gold, CircleShape)) } } } }
+// Whether this entry is the chat being compacted.
 private fun packing(x: Bit?) = x?.kind == "tool" && x.state == "run" && (x.title.startsWith("Compacting the chat") || x.title.startsWith("Summing up the earlier"))
 /** What is drawn as one: everything it did between two answers folds into a single line. */
 class Block(val key: String, val steps: Boolean, val at: List<Int>)
@@ -321,6 +336,7 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
         if (open) { val line = MaterialTheme.colorScheme.outlineVariant; Column(Modifier.padding(start = 6.dp).drawBehind { drawRect(line, size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)) }.padding(start = 16.dp, top = 2.dp, bottom = 2.dp), Arrangement.spacedBy(10.dp)) { l.forEachIndexed { i, x -> key(b.at[i]) { if (x.kind == "think") Text(x.text.trim(), style = MaterialTheme.typography.bodyMedium, color = soft) else Tool(m, x) } } } }
         else if (live && newest != null && newest.shot.isNotEmpty()) Shot(m, newest.shot) } }
 
+// One step, which opens to show its result.
 @Composable fun Tool(m: Pane, b: Bit) { var open by rememberSaveable { mutableStateOf(false) }; val more = b.detail.isNotEmpty() || b.shot.isNotEmpty()
     Column(Modifier.fillMaxWidth().clickable(more, onClickLabel = if (open) "Hide" else "Show") { open = !open }.animateContentSize()) { Text(b.title, Modifier.heightIn(min = 24.dp), maxLines = if (open) 12 else 2, overflow = TextOverflow.Ellipsis, style = if (b.title.startsWith("$ ")) mono else MaterialTheme.typography.bodyMedium, color = if (b.state == "error") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         if (open) { if (b.shot.isNotEmpty()) Shot(m, b.shot) else Mono(b.detail) } } }
@@ -345,6 +361,7 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
 /** A picture the laptop made for you. */
 @Composable fun Picture(m: Pane, b: Bit) = Column(Modifier.fillMaxWidth()) { if (b.video) Shot(m, b.shot, "The video. Tap to play") { m.play(b.shot) } else Shot(m, b.shot, "The picture")
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { TextButton({ m.keep(b.shot, false) }) { Icon(R.drawable.ic_save, null); Spacer(Modifier.width(6.dp)); Text("Save") }; if (b.video) TextButton({ m.play(b.shot) }) { Icon(R.drawable.ic_play, null); Spacer(Modifier.width(6.dp)); Text("Play") }; TextButton({ m.keep(b.shot, true) }) { Icon(R.drawable.ic_share, null); Spacer(Modifier.width(6.dp)); Text("Share") }; Text(m.saving, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodySmall, color = soft) } }
+// A picture of the chat. Tries again by itself when the laptop is back, and opens large.
 @Composable fun Shot(m: Pane, id: String, what: String = "Your laptop's screen", tall: Dp = 440.dp, tap: (() -> Unit)? = null) { var im by remember(id) { mutableStateOf<ImageBitmap?>(null) }; var big by remember { mutableStateOf(false) }; var lost by remember(id) { mutableStateOf(false) }; var again by remember(id) { mutableIntStateOf(0) }
     LaunchedEffect(id, again, if (im == null) m.m.online else 0) { if (im == null || again > 0) { lost = false; m.shot(id, again > 0)?.asImageBitmap()?.let { im = it }; lost = im == null } }  // tries again by itself when the laptop is reached again
     val i = im; if (i == null) Box(Modifier.padding(top = 8.dp).fillMaxWidth().aspectRatio(1.6f).background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp)), Alignment.Center) { if (lost) Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("The picture could not be loaded.", color = soft); Spacer(Modifier.height(6.dp)); FilledTonalButton({ again++ }) { Icon(R.drawable.ic_refresh, null); Spacer(Modifier.width(8.dp)); Text("Reload") } } else CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
@@ -378,11 +395,13 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
 /** Something that waits for you. */
 @Composable fun Slab(content: @Composable () -> Unit) = Surface(Modifier.fillMaxWidth(), RoundedCornerShape(8.dp), MaterialTheme.colorScheme.surfaceContainerHigh) { Column { Box(Modifier.fillMaxWidth().height(4.dp).background(gold)); content() } }
 @Composable fun Mono(t: String) = SelectionContainer { Text(diff(t), Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), style = mono, softWrap = false) }
+// Changes to a file, with colours for what was added and taken out.
 @Composable fun diff(t: String): AnnotatedString { val dark = isSystemInDarkTheme(); val add = if (dark) Color(0xFF7EE787) else Color(0xFF116329); val cut = if (dark) Color(0xFFFFA198) else Color(0xFFA40E26)
     if ("\n@@ " !in "\n$t") return AnnotatedString(t.trimEnd())
     return buildAnnotatedString { t.lines().filter { !it.startsWith("=====") && !it.startsWith("Index: ") && !it.startsWith("--- ") && !it.startsWith("+++ ") && !it.startsWith("\\ No newline") }.forEach { l -> withStyle(SpanStyle(color = if (l.startsWith("+")) add else if (l.startsWith("-")) cut else Color.Unspecified)) { append(l + "\n") } } } }
 
 
+// The card with a question that needs an OK.
 @Composable fun AskCard(m: Pane, a: Ask) = Slab { Column(Modifier.padding(18.dp, 18.dp, 18.dp, 14.dp), Arrangement.spacedBy(8.dp)) {
     if (a.bill.isNotEmpty()) Bill(remember(a.bill) { JSONObject(a.bill) })
     Text(a.title + "?", style = big(26, -.02f)); SelectionContainer { Text(a.what, style = if (a.what.startsWith("$ ")) mono else MaterialTheme.typography.titleMedium) }
@@ -393,6 +412,7 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
     if (a.all) TextButton({ if (sure) m.decide(a, "all") else sure = true }, enabled = !m.deciding, contentPadding = PaddingValues(0.dp)) { Text(if (sure) "Yes, stop asking for this whole ${if (m.code) "task" else "chat"}" else "Allow everything in this ${if (m.code) "task" else "chat"}") }
 } }
 
+// The card with a form from OpenCode.
 @Composable fun FormCard(m: Pane, f: JSONObject) { val a = remember(f.getString("id")) { mutableStateMapOf<String, Any>() }; val fields = f.getJSONArray("fields").objects().filter { !it.optBoolean("hidden") }
     LaunchedEffect(f.getString("id")) { fields.forEach { x -> x.opt("default")?.takeIf { it != JSONObject.NULL }?.let { d -> a[x.getString("key")] = if (d is JSONArray) d.strings().toSet() else d } } }
     Slab { Column(Modifier.padding(18.dp), Arrangement.spacedBy(10.dp)) {
@@ -410,6 +430,7 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
             OutlinedButton({ m.answer(f, null) }, enabled = !m.deciding) { Text("Skip") } }
     } } }
 
+// The card with a reply to check, change and send.
 @Composable fun DraftCard(m: Pane, d: JSONObject) { val sent = d.getBoolean("sent"); var t by remember(d.getString("id"), sent) { mutableStateOf(d.getString("text")) }; var sure by remember { mutableStateOf(false) }; var mine by remember { mutableStateOf(false) }; LaunchedEffect(m.deciding) { if (!m.deciding) mine = false }; val to = d.getString("to"); val from = d.getString("sender"); val focus = LocalFocusManager.current
     Slab { Column(Modifier.padding(18.dp), Arrangement.spacedBy(8.dp)) {
         Text(if (sent) "Reply sent" else "Reply to check", style = big(26, -.02f)); Text("To: $to\nFrom: ${d.getString("account")}\nSubject: ${d.getString("subject")}", style = MaterialTheme.typography.bodySmall)
@@ -420,6 +441,7 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
     } }
     if (sure) AlertDialog({ sure = false }, { TextButton({ sure = false; if (!m.deciding) { m.sendDraft(d, t.trim()); mine = true } }) { Text("Send") } }, dismissButton = { TextButton({ sure = false }) { Text("Cancel") } }, title = { Text("Send this reply?") }, text = { Text("To $to, from ${d.getString("account")}." + if (to != from) "\n\nThis is not the sender's address." else "") }) }
 
+// The message box, with the microphone and the one round button for sending or stopping.
 @Composable fun Composer(m: Pane) { val focus = LocalFocusManager.current; val tell = rememberLauncherForActivityResult(RequestPermission()) { }
     val go = { focus.clearFocus(); if (Build.VERSION.SDK_INT >= 33) tell.launch(Manifest.permission.POST_NOTIFICATIONS); m.send() }; val draw = m.shape.isNotEmpty(); val v = m.m.voice; val ask = rememberLauncherForActivityResult(RequestPermission()) { if (it) v.listen(m) else v.note = "Allow the microphone to talk instead of typing." }
     Column(Modifier.padding(12.dp, 4.dp, 12.dp, 4.dp)) {
@@ -445,8 +467,10 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
                 "stop" -> Round(R.drawable.ic_stop, "Stop", MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surface) { h.performHapticFeedback(HapticFeedbackType.LongPress); m.stop() }
                 else -> Spacer(Modifier.size(0.dp)) } }
         } } }
+// A round button.
 @Composable private fun Round(i: Int, what: String, back: Color, ink: Color, go: () -> Unit) = FilledIconButton(go, Modifier.padding(4.dp, 6.dp).size(44.dp), colors = IconButtonDefaults.filledIconButtonColors(back, ink)) { Icon(i, what) }
 
+// The files of the laptop: look, open, save, and send files there.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Files(m: Model) { val f = m.files; val send = rememberLauncherForActivityResult(OpenMultipleDocuments()) { l -> if (l.isNotEmpty()) m.give(l.take(20).map(m::doc), m.files?.path) { } }; val out = { m.filesOpen = false; m.files = null }; BackHandler { if (f != null && f.up.isNotEmpty() && f.path != m.home) m.look(f.up) else out() }
     Scaffold(topBar = { TopAppBar({ Text(f?.show ?: "Files", maxLines = 1, overflow = TextOverflow.StartEllipsis, style = MaterialTheme.typography.titleMedium) }) },
@@ -499,6 +523,7 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
         } }
     gone?.let { (w, x) -> AlertDialog({ gone = null }, { TextButton({ gone = null; m.forget(w, x.getString("id")) }) { Text(if (w == "plan") "Remove" else "Delete") } }, dismissButton = { TextButton({ gone = null }) { Text("Cancel") } }, title = { Text(if (w == "plan") "Remove this?" else "Delete this $w?") }, text = { Text(x.getString("text").take(300) + if (w == "plan") "" else "\n\nIt won't use this any more. This can't be undone.") }) } }
 
+// The text of a file, with a button to save it.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun FileView(m: Model) { val f = m.file ?: return; BackHandler { m.file = null }; val lines = remember(f) { f.getString("text").lines() }
     Scaffold(topBar = { TopAppBar({ Text(f.getString("show"), maxLines = 1, overflow = TextOverflow.StartEllipsis, style = MaterialTheme.typography.titleMedium) }) }, bottomBar = { Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp, 4.dp)) { TextButton({ m.file = null }) { Icon(R.drawable.ic_back, null); Spacer(Modifier.width(6.dp)); Text("Back") }; Spacer(Modifier.weight(1f)); if (m.sharing) { TextButton({ m.get(f.getString("path"), "save") { w -> m.file = null; m.filesNote = w } }, enabled = m.moving.isEmpty()) { Text("Save") }; TextButton({ m.get(f.getString("path"), "share") { w -> m.file = null; m.filesNote = w } }, enabled = m.moving.isEmpty()) { Text("Share") } } } } }) { p ->

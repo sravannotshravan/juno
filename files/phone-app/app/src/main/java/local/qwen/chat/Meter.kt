@@ -14,7 +14,9 @@ import androidx.compose.ui.unit.*
 import org.json.JSONObject
 
 private val soft @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+// A number of tokens in short form, such as 12k.
 private fun k(n: Int) = if (n < 1000) "$n" else if (n < 10_000) String.format(java.util.Locale.US, "%.1fk", n / 1000f) else "${Math.round(n / 1000f)}k"
+// How full the chat is, from 0 to 1.
 private fun full(c: JSONObject) = (c.optInt("used").toFloat() / maxOf(1, c.optInt("room"))).coerceIn(0f, 1f)
 
 /** How full the model's memory for this chat is, as a small ring. The gap in it is where it gets compacted. */
@@ -46,6 +48,7 @@ private fun full(c: JSONObject) = (c.optInt("used").toFloat() / maxOf(1, c.optIn
 /** The big star of an empty page flies to where the small one turns, and becomes it. */
 class Flight { var from: Rect? = null; var to by mutableStateOf<Rect?>(null); var ready by mutableStateOf(false); val p = Animatable(1f); val on get() = ready || p.value < 1f; var landed by mutableIntStateOf(0) }
 val LocalFlight = staticCompositionLocalOf { Flight() }
+// The big star of the greeting flies to its place next to the first answer.
 @Composable fun Fly(f: Flight, base: Rect) { val g = gold
     LaunchedEffect(f) { snapshotFlow { f.ready && f.to != null }.collect { if (it) { f.p.snapTo(0f); f.ready = false; f.p.animateTo(1f, tween(720, easing = CubicBezierEasing(.45f, 0f, .1f, 1f))); f.landed++ } } }
     LaunchedEffect(f.ready) { if (f.ready) { kotlinx.coroutines.delay(1500); f.ready = false } }  // nowhere to land: the page went another way

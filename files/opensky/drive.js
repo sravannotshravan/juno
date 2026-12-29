@@ -2,14 +2,19 @@
 const fs = require("fs"), { spawnSync } = require("child_process"), R = process.argv[2] + "/app/", { gnome } = require(R + "gnome.js"), { CustomGateway } = require(R + "vercel.js");
 const driver = gnome({ silent: 600000 }); let b, token = null;
 driver.portal.token = { load: () => token, save: (t) => (token = t), clear: () => (token = null) };
+// Turns a place from 0 to 1000 into points on the screen.
 const at = (s) => ({ x: Math.min(b.x + b.width - 1, Math.round(b.x + (s.x * b.width) / 1000)), y: Math.min(b.y + b.height - 1, Math.round(b.y + (s.y * b.height) / 1000)) });
+// Moves to a place and clicks once.
 const click = async (s) => { const p = at(s); await driver.move(p); await driver.click(p, "left", 1); };
+// Takes a picture of the screen, made smaller, for the model.
 const picture = async () => {
   const f = await driver.screenshot(), r = spawnSync("/usr/bin/python3", ["-I", "-c", "import sys,io\nfrom PIL import Image\nw,h=int(sys.argv[1]),int(sys.argv[2]);i=Image.frombytes('RGB',(w,h),sys.stdin.buffer.read(),'raw','BGRX');k=min(1,1920/max(w,h));i=i.resize((round(w*k),round(h*k)),Image.LANCZOS);o=io.BytesIO();i.save(o,'JPEG',quality=85);sys.stdout.buffer.write(o.getvalue())", f.width, f.height], { input: f.image, maxBuffer: 1e8 });
   return "data:image/jpeg;base64," + r.stdout.toString("base64");
 };
 const ops = {
+  // Opens the screen and says how large it is.
   async open(q) { token = q.token || null; await driver.open(); b = await driver.monitor(); const f = await driver.screenshot(); return { ...b, token, pixels: [f.width, f.height] }; },
+  // Clicks at a given place.
   async click(q) { await click(q); return {}; },
   ask: (q) => new Promise((done) => {
     let said = null, clicked = null;

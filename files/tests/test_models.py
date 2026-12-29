@@ -3,10 +3,13 @@ import collections, hashlib, http.server, importlib.machinery, importlib.util, j
 sys.dont_write_bytecode = True
 T = os.path.realpath(tempfile.mkdtemp(prefix="juno-models-test-")); HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ.update(JUNO_MODELS_DIR=T + "/lock", JUNO_MODELS_FILES=T + "/hf", JUNO_MODELS_PRESETS=T + "/presets", JUNO_MODELS_STRATA=T + "/strata-home", JUNO_MODELS_WEIGHTS=T + "/weights"); os.makedirs(T + "/lock")
+# Loads a program from this folder.
 def module(n, f): l = importlib.machinery.SourceFileLoader(n, HERE + f); x = importlib.util.module_from_spec(importlib.util.spec_from_loader(n, l)); l.exec_module(x); return x
 fresh = lambda: module("models", "/../bin/juno-models"); m = fresh(); bad = []
+# Notes what is not as it should be.
 def ok(what, good):
     if not good: bad.append(what)
+# Checks that something is refused, and for the right reason.
 def no(what, words, f, *a):
     try: f(*a); bad.append(what + ": was allowed")
     except RuntimeError as e: ok(f"{what}: said {e}", words in str(e))
@@ -14,9 +17,13 @@ def no(what, words, f, *a):
 # ---------- a small Hugging Face ----------
 DATA = {"a-Q4_K_M.gguf": b"q" * 300_000, "a-Q8_0.gguf": b"8" * 400_000, "a-F16.gguf": b"f" * 500_000, "mmproj-F16.gguf": b"m" * 50_000, "mmproj-BF16.gguf": b"b" * 40_000, "big-Q4_0-00001-of-00002.gguf": b"1" * 9000, "big-Q4_0-00002-of-00002.gguf": b"2" * 8000, "half-Q5_0-00001-of-00003.gguf": b"1" * 70, "sub dir/evil $HOME-Q2_K.gguf": b"e" * 1000, "../../up-Q6_K.gguf": b"u"}
 SIZES, SUMS, ASKED = {}, {}, []; SLOW, KIND, GATED = [0], ["llama"], [False]
+# A made-up model as Hugging Face would describe it.
 def repo(): return {"id": "maker/A-GGUF", "gated": GATED[0], "gguf": {"architecture": KIND[0]}, "cardData": {"license": "mit"}, "siblings": [{"rfilename": n, "lfs": {"size": SIZES.get(n, len(b)), "sha256": SUMS.get(n) or hashlib.sha256(b).hexdigest()}} for n, b in DATA.items()] + [{"rfilename": "README.md"}, {"rfilename": "small.gguf"}]}
+# Stands in for Hugging Face, also with broken connections and wrong files.
 class Hub(http.server.BaseHTTPRequestHandler):
+    # Keeps the web server from writing a line for every request.
     def log_message(self, *a): pass
+    # Answers questions about the made-up model and hands out its files.
     def do_GET(self):
         u = urllib.parse.urlsplit(self.path); p = urllib.parse.unquote(u.path)
         if p.startswith("/api/models/maker/"): b = json.dumps(repo()).encode()
@@ -32,7 +39,9 @@ class Hub(http.server.BaseHTTPRequestHandler):
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Hub); srv.daemon_threads = True; threading.Thread(target=srv.serve_forever, daemon=True).start()
 LOCK = {"loaded": [], "answers": 0, "pictures": 0, "waiting": 0, "loading": None}; LOADS = []; Disk = collections.namedtuple("Disk", "total used free"); FREE = [500e9]
 json.dump({"builtin": "qwen"}, open(T + "/lock/models.json", "w"))
+# Points the program at the test's own folders and servers.
 def set_up(x):
+    # Stands in for the lock and notes what it is asked.
     def ask(path, body=None, timeout=20):
         if path == "/state": return dict(LOCK)
         if path == "/v1/models": return {"data": [{"id": i} for i in ("builtin", *x.own())]}
@@ -40,6 +49,7 @@ def set_up(x):
         if FAIL[0]: raise RuntimeError(FAIL[0])
     x.ask = ask; x.HUB = f"http://127.0.0.1:{srv.server_port}"; x.PROTO = "=http"; x.TRIES, x.PAUSE = 2, .1; x.knows = lambda a: a != "strange"; return x
 FAIL = [""]; set_up(m); m.shutil.disk_usage = lambda p: Disk(1e12, 0, FREE[0])
+# Waits until a download has ended in one way or another.
 def wait(x=m, until=("done", "failed", "stopped")):
     end = time.time() + 20
     while time.time() < end and (x.job() or {}).get("state") not in until: time.sleep(.02)
@@ -89,6 +99,7 @@ hub, m.HUB = m.HUB, "http://127.0.0.1:9"; no("offline", "could not be reached", 
 ok(f"offline while downloading: {j}", j["state"] == "failed" and "broke off" in j["trouble"]); m.drop()
 
 # ---------- Strata's own ----------
+# Stands in for Strata's installer, with this result.
 def installer(code, last): f = T + "/strata"; open(f, "w").write(f"#!/bin/sh\necho '{last}'\nexit {code}\n"); os.chmod(f, 0o755)
 row = {"id": "qwen4-35b-a3b-new_x", "family": "qwen4-35b-a3b", "model": "NEW_X", "name": "Qwen4 NEW_X", "photos": True, "size": 1000, "here": False, "fit": "quick"}; m.strata = lambda: [row]; pop = m.subprocess.Popen
 m.subprocess.Popen = lambda a, **k: pop([T + "/strata", *a[1:]] if a[0].endswith("/strata") else a, **k)
@@ -102,6 +113,7 @@ own = m.own(); m.save(m.OWN, {**own, "builtin": {"name": "Wrong", "size": 1, "ph
 ok(f"an added model never replaces one of the setup's: {l}", l["builtin"] == "qwen" and one in l and "broken" not in l); no("deleting one whose files are not known", "nothing was deleted", m.remove, "builtin"); m.save(m.OWN, own)
 
 # ---------- loading, and what the page shows ----------
+# What the page shows when the lock is in this state.
 def says(**k): LOCK.update({"loaded": [], "answers": 0, "pictures": 0, "waiting": 0, "loading": None, "unloading": False}, **k); return m.state()
 ok("nothing loaded", says()["now"] == "none"); ok("ready", says(loaded=[one])["now"] == "idle"); ok("working", says(loaded=[one], answers=1)["now"] == "working"); ok("a picture", says(pictures=1)["now"] == "picture"); ok("unloading", says(loaded=[one], pictures=1, unloading=True)["now"] == "unloading")
 s = says(loading=one, waiting=2); ok("the one that loads doesn't count as waiting", s["now"] == "loading" and s["waiting"] == 1)
@@ -118,6 +130,7 @@ m.remove(one); ok("deleted, and not loaded at the start any more", one not in m.
 m.remove(row["id"]); ok("taken off the list, with its settings", row["id"] not in m.own() and not os.path.exists(f))
 # ---------- deleting what came with the setup ----------
 import shutil; W = T + "/weights"; SH = T + "/strata-home"; D = SH + "/Strata-data"
+# Writes a file of this size.
 def put(f, n=4096): os.makedirs(os.path.dirname(f), exist_ok=True); open(f, "wb").write(b"x" * n)
 json.dump({"builtin": "qwen", "second": "chonk", "sister": "qwen2", "small": {"llama": ["-m", W + "/small.gguf", "--mmproj", W + "/eye.gguf"]}, "twin": {"llama": ["-m", W + "/twin.gguf", "--mmproj", W + "/eye.gguf"]}, "far": {"llama": ["-m", T + "/keep/far.gguf"]}}, open(T + "/lock/models.json", "w"))
 for f in ("small", "eye", "twin"): put(f"{W}/{f}.gguf")

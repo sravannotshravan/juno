@@ -2,8 +2,10 @@
 """Downloads Nemotron 3.5 Bolt E4B (NVIDIA) and llama.cpp with CUDA, and checks every file. Can be run again."""
 import hashlib, json, os, subprocess, sys, tarfile, urllib.request
 H = os.path.expanduser("~/.local/share/llama"); TAG = "b13710"
+# Asks Hugging Face about a model's files.
 def info(u):
     with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "setup"}), timeout=30) as r: return json.load(r)
+# Downloads one file, goes on where it stopped before, and checks its size and fingerprint.
 def get(url, out, size, sha):
     if os.path.exists(out): print("already there:", os.path.basename(out)); return
     os.makedirs(os.path.dirname(out), exist_ok=True); print(f"downloading {os.path.basename(out)}, {size / 1e9:.2f} GB", flush=True)

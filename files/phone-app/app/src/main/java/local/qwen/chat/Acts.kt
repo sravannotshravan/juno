@@ -24,6 +24,7 @@ import kotlin.math.*
 // ---------- what it is doing, drawn small: the star browses, points, reads, writes, remembers and codes. app.js on the laptop draws the same ----------
 private val NAMES = mapOf("web" to "Browsing the web", "computer" to "Using your computer", "read" to "Reading", "write" to "Writing", "remember" to "Remembering", "code" to "Coding", "wait" to "Waiting", "ask" to "Juno has a question", "paint" to "Making a picture", "repaint" to "Changing the picture", "film" to "Making a video", "mail" to "Looking at your mail", "draft" to "Writing an email", "send" to "Sending the email", "back" to "Not sent", "clock" to "Planning", "done" to "Done")
 private const val PI_ = Math.PI.toFloat(); private const val TAU = 2 * PI_; private val PENS = floatArrayOf(50f, 60f, 36f, 56f, 44f)
+// Lets a number from 0 to 1 start and end gently.
 private fun soft(x: Float) = x.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
 /** Where the star of a scene is. */
 private class At(val x: Float, val y: Float, val size: Float, val turn: Float, val seen: Float = 1f, val behind: Boolean = false)
@@ -31,15 +32,22 @@ private class At(val x: Float, val y: Float, val size: Float, val turn: Float, v
 private fun DrawScope.behind(beside: DrawScope.() -> Unit, through: DrawScope.() -> Unit) { val globe = Path().apply { addOval(Rect(Offset.Zero, 25f)) }; clipPath(globe, ClipOp.Difference) { beside() }; clipPath(globe) { through() } }
 /** One picture of a scene, with its middle at 0,0. t: seconds. a: how much of it is there. far: how far the work is, 0 to 1, if that is known. */
 private fun DrawScope.draws(kind: String, t: Float, a: Float, ink: Color, gold: Color, far: Float = 0f): At {
+    // A colour that is as strong as the scene is visible now.
     fun c(col: Color, al: Float) = col.copy(alpha = (al * a).coerceIn(0f, 1f))
+    // Draws a line with round ends.
     fun line(col: Color, al: Float, w: Float, x: Float, y: Float, x2: Float, y2: Float) = drawLine(c(col, al), Offset(x, y), Offset(x2, y2), w, StrokeCap.Round)
+    // Draws a box, filled or only its outline.
     fun box(col: Color, al: Float, w: Float?, x: Float, y: Float, bw: Float, bh: Float, r: Float) = drawRoundRect(c(col, al), Offset(x, y), Size(bw, bh), CornerRadius(r), if (w == null) Fill else Stroke(w))
     when (kind) {
         "web" -> { val r = 25f; val spin = t * .55f; drawCircle(c(ink, .55f), r, Offset.Zero, style = Stroke(1.8f))  // a turning globe, and the star flies around it
             val lat = Path(); for (y in listOf(-11f, 0f, 11f)) { val x = sqrt(r * r - y * y); lat.moveTo(-x, y); lat.quadraticTo(0f, y + 5, x, y) }; drawPath(lat, c(ink, .26f), style = Stroke(1.3f, cap = StrokeCap.Round))
             for (i in 0..3) { val f = ((i / 4f + spin / PI_) % 1f) * PI_; val x = cos(f) * r; drawArc(c(ink, .34f * sin(f).coerceAtLeast(0f).pow(.7f)), if (x > 0) -90f else 90f, 180f, false, Offset(-abs(x), -r), Size(2 * abs(x), 2 * r), style = Stroke(1.3f)) }
+            // A place on the star's way around the globe, and whether that is in front or behind.
             fun at(f: Float): FloatArray { val x = cos(f) * 43; val y = sin(f) * 14; return floatArrayOf(x * .95f + y * .3f, y * .95f - x * .3f, sin(f)) }
+            // How thick the tail of the star is at this point.
             val f = t * 1.7f; val p = List(31) { at(f - it * .05f) }; fun wide(k: Int) = 1.7f * (1 - k / 30f).coerceAtLeast(0f).pow(.8f)
+            // ribbon: Draws the tail of the star in one piece.
+            // side: One edge of that tail.
             fun ribbon(from: Int, to: Int, al: Float) { val o = Path(); fun side(k: Int, d: Float, first: Boolean) { val a0 = p[max(0, k - 1)]; val b0 = p[min(30, k + 1)]; val l = hypot(a0[0] - b0[0], a0[1] - b0[1]).coerceAtLeast(.001f); val x = p[k][0] + d * wide(k) * (a0[1] - b0[1]) / l; val y = p[k][1] - d * wide(k) * (a0[0] - b0[0]) / l; if (first) o.moveTo(x, y) else o.lineTo(x, y) }
                 for (k in from..to) side(k, 1f, k == from); for (k in to downTo from) side(k, -1f, false); o.close(); drawPath(o, c(gold, al)) }  // one piece, so that no joints show
             var k = 0; while (k < 30) { var e = k; while (e < 30 && (p[e + 1][2] < 0) == (p[k][2] < 0)) e++; val to = min(30, e + 1); val from = k; if (p[k][2] < 0) behind({ ribbon(from, to, .8f) }, { ribbon(from, to, .22f) }) else ribbon(from, to, .8f); k = to }
@@ -50,6 +58,7 @@ private fun DrawScope.draws(kind: String, t: Float, a: Float, ink: Color, gold: 
             val g = soft(f / .5f); val (x0, y0) = ps[(i + 2) % 3]; val (x1, y1) = ps[i]; val tap = sin(soft((f - .5f) / .18f) * PI_); val k = (f - .56f) / .4f; if (k > 0 && k < 1) drawCircle(c(gold, .8f * (1 - k)), 6 + 13 * soft(k), Offset(x1, y1), style = Stroke(2 * (1 - k) + .4f))
             return At(x0 + (x1 - x0) * g, y0 + (y1 - y0) * g - sin(g * PI_) * 7, 9.5f - tap * 3, (g + i) * PI_ / 2) }
         "write", "read" -> { val w = kind == "write"; val u = t / (if (w) 1.15f else .9f); val n = floor(u).toInt(); val f = u - n; val go = if (w) soft(f / .74f) * .5f + min(1f, f / .74f) * .5f else soft(f / .74f); val back = soft((f - .74f) / .26f)
+            // How long a line of the text is.
             fun len(k: Int) = PENS[Math.floorMod(k, 5)] * 1.25f
             val l = -36f  // lines appear behind the star, or are there and light up under it
             for (k in n - 3..n + (if (w) 0 else 3)) { val y = (k - n - back) * 13 + 6; val e = l + len(k); val edge = min(soft((y + 35) / 12), soft((35 - y) / 12)); val now = k == n; if (!w || !now) line(ink, .3f * edge, 4f, l, y, e, y) else if (back > 0) line(ink, .3f * edge * back, 4f, l, y, e, y)
@@ -75,6 +84,7 @@ private fun DrawScope.draws(kind: String, t: Float, a: Float, ink: Color, gold: 
                     clipRect(x0, y0, if (g >= 1) x0 + w0 else x + 1, y0 + h0) { drawPath(near, c(gold, .85f * gone)) } } }
             val sx = if (all) 17f else -14f; val sy = if (all) -14f else -17f; val px = x + (sx - x) * end; val py = y + (sy - y) * end - sin(end * PI_) * 6
             return At(sx + (px - sx) * come, sy + (py - sy) * come, 8.5f + end * (if (all) 2.5f else 1f), t * (1.1f - end * .4f)) }
+        // How visible something is near the edge of the film strip.
         "film" -> { val gap = 31f; val u = t / 1.15f; val n = floor(u).toInt(); val f = u - n; val go = soft(f / .5f); val back = soft((f - .52f) / .46f); val move = gap * back; fun edge(x: Float) = soft((60 - abs(x)) / 16)  // a film strip: the star lights one picture after the other, and in them something hops along
             for (k in -3..4) { val x = k * gap - move; val e = edge(x); if (e <= 0) continue; val on = if (k <= 0) 1f else if (k == 1) soft((f - .3f) / .2f) else 0f; val w = gap - 5; box(ink, .5f * e, 1.6f, x - w / 2, -15f, w, 30f, 3f); if (on > 0) box(gold, .22f * on * e, null, x - w / 2, -15f, w, 30f, 3f)
                 val st = Math.floorMod(n + k, 5); val lit = on > .5f; val al = if (k == 0 && go <= 0) 0f else if (lit) .95f * (if (k == 0) go else if (k == 1) 0f else 1f) else .3f; drawCircle(c(if (lit) gold else ink, al * e), 2.6f, Offset(x - 8 + st * 4, 8 - abs(sin(st / 4f * PI_)) * 16)); line(ink, .3f * e, 1.4f, x - 9, 11.5f, x + 9, 11.5f) }
@@ -82,6 +92,7 @@ private fun DrawScope.draws(kind: String, t: Float, a: Float, ink: Color, gold: 
             if (far > 0) { line(ink, .2f, 2.6f, -46f, 32f, 46f, 32f); line(gold, .95f, 2.6f, -46f, 32f, -46 + 92 * far, 32f) }
             return At(gap * go - move, -sin(go * PI_) * 13, 9 + sin(go * PI_) * 1.5f, (n + go) * PI_ / 2) }
         "mail", "draft" -> { val w = kind == "draft"; val u = (t / 4.6f) % 1f; val open = soft(u / .1f) * (1 - soft((u - .88f) / .09f)); val up = soft((u - .09f) / .14f) * (1 - soft((u - .74f) / .14f)); val q = ((u - .25f) / .46f * 3).coerceIn(0f, 2.999f); val r = floor(q).toInt(); val f = soft((q - r) / .8f)  // an envelope opens, a letter comes out and the star reads it, or writes it and then is the seal
+            // The fold of the envelope, open or closed.
             val busy = soft((u - .2f) / .05f) * (1 - soft((u - .73f) / .07f)); val top = -5f; val len = floatArrayOf(30f, 34f, 20f); val ly = 6 - 38 * up; val tip = 11 - 33 * open; val pen = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round); fun fold(y: Float) = Path().apply { moveTo(-28f, top); lineTo(0f, y); lineTo(28f, top) }
             if (open > .02f) { val flap = { drawPath(fold(tip), c(ink, .42f * soft(open * 3)), style = pen) }; if (up > .02f) clipRect(-22f, ly, 22f, ly + 60, ClipOp.Difference) { flap() } else flap() }
             if (up > .02f) clipPath(Path().apply { moveTo(-60f, -60f); lineTo(60f, -60f); lineTo(60f, top); lineTo(28f, top); lineTo(0f, 11f); lineTo(-28f, top); lineTo(-60f, top); close() }) { box(ink, .55f, 1.6f, -22f, ly, 44f, 46f, 3f)
@@ -122,10 +133,13 @@ private fun DrawScope.draws(kind: String, t: Float, a: Float, ink: Color, gold: 
     var from by remember { mutableFloatStateOf(0f) }; val near by animateFloatAsState(far, tween(if (far > 0) 900 else 0), label = "far")
     LaunchedEffect(want) { if (want == kind) return@LaunchedEffect; kotlinx.coroutines.delay(60); mix.snapTo(0f); old = kind; kind = want; from = t; turned(want); mix.animateTo(1f, tween(480, easing = LinearEasing)) }
     Canvas(mod) { val u = density; withTransform({ translate(center.x, center.y); scale(u, u, Offset.Zero) }) { val m = if (still) 1f else soft(mix.value)
+        // Draws one scene, a little smaller while it comes or goes.
         fun part(k: String, a: Float): At { var r: At? = null; val q = .86f + .14f * a; scale(q, q, Offset.Zero) { r = draws(k, if (k == "done" || k == "back") (if (still) 2f else t - from) else t, a, ink, gold, near) }; return r!! }
         val a = if (m < 1) part(old, 1 - m) else null; val b = part(kind, m); val quarter = PI_ / 2
+        // A value between two scenes while one turns into the next.
         fun mid(x: Float, y: Float) = x + (y - x) * m
         val s = if (a == null) b else At(mid(a.x, b.x), mid(a.y, b.y), mid(a.size, b.size), a.turn + ((((b.turn - a.turn + quarter / 2) % quarter) + quarter) % quarter - quarter / 2) * m, mid(a.seen, b.seen), if (m < .5f) a.behind else b.behind)  // a quarter turn looks the same, so it takes the short way round
+        // Draws the star with its glow.
         fun shine(al: Float) { val o = Offset(s.x, s.y); drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = .3f * al), gold.copy(alpha = 0f)), o, s.size * 2.5f), s.size * 2.5f, o); rotate(s.turn * 180 / PI_, o) { drawPath(starPath(s.size * 2, o), gold.copy(alpha = al)) } }
         if (!hide) { if (s.behind) behind({ shine(s.seen) }, { shine(s.seen * .28f) }) else shine(s.seen) } } } }
 
@@ -142,6 +156,7 @@ private fun DrawScope.draws(kind: String, t: Float, a: Float, ink: Color, gold: 
     Shown(told.second, told.first, out, open, if (told.first == scene) far else 0f, show) }
 /** The line under the name of a scene: the step, or for a picture how far it is. */
 private fun under(scene: String, step: String, far: Float): String = when { scene == "done" -> ""; scene in setOf("paint", "repaint", "film") -> listOf(if (Regex("^(Making|Changing) your").containsMatchIn(step)) step.substringAfter(". ", "") else step, if (far > .03f) "${(far * 100).roundToInt()}%" else "").filter { it.isNotEmpty() }.joinToString(", "); step.equals(NAMES[scene], true) -> ""; else -> step }
+// The star, the name of the scene, the step in words, and the output below if it is open.
 @Composable private fun Shown(step: String, scene: String, out: String, open: Boolean, far: Float, show: (Boolean) -> Unit) = Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { val f = LocalFlight.current; DisposableEffect(Unit) { onDispose { f.to = null } }
     val name = if (scene == "done") step else NAMES[scene]; var on by remember { mutableStateOf("") }; val wide by animateDpAsState(if (on.isNotEmpty()) 112.dp else 34.dp, tween(280, if (on.isEmpty()) 330 else 0, FastOutSlowInEasing), label = "wide"); val quiet = MaterialTheme.colorScheme.onSurfaceVariant; val ink = MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().height(80.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {

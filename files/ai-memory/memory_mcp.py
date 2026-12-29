@@ -18,6 +18,7 @@ TOOLS = [
     {"name": "memory_forget", "description": "Delete one memory. text: words found in that memory.", "inputSchema": TEXT},
 ]
 
+# Reads the memories, and the text above them, which is left alone.
 def load():
     try:
         with open(FILE, encoding="utf-8") as f: text = f.read()
@@ -27,12 +28,14 @@ def load():
     if not found: head = (text.rstrip() + "\n\n").lstrip("\n")
     return head, [l[2:].strip() for l in body.split("\n") if l.startswith("- ")]
 
+# Writes the memories back in one go, below the same text.
 def store(head, items):
     tmp = f"{FILE}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(f"{head}{HEADING}\n\n" + "".join(f"- {i}\n" for i in items))
     os.replace(tmp, FILE)
 
+# Lists, saves or deletes a memory. Too long, repeated or too many ones are refused.
 def call(name, args):
     head, items = load()
     if name == "memory_list":

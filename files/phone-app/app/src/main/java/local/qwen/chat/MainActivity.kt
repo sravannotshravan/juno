@@ -32,16 +32,22 @@ import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
 
+// A word for a button that the laptop may have chosen, or the usual one.
 fun JSONObject.word(k: String, or: String) = optJSONObject("words")?.optString(k)?.ifEmpty { null } ?: or
+// Bytes as text, two characters for each.
 fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+// The kind of a picture, from the ending of its name.
 fun mime(ext: String) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "image/jpeg"
+// The entries of a list as objects.
 fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+// The entries of a list as texts.
 fun JSONArray.strings() = (0 until length()).map { getString(it) }
 
 /** One thing in a conversation, exactly as the laptop describes it. Kind is user, think, text, tool, draft or note. */
 data class Bit(val kind: String, val text: String, val title: String = "", val detail: String = "", val state: String = "", val photo: Boolean = false, val draft: JSONObject? = null, val shot: String = "", val made: Boolean = false, val video: Boolean = false, val files: List<Doc> = emptyList(), val at: Int = -1, val bill: JSONObject? = null, val card: JSONObject? = null, val part: Float = 0f, val scene: String = "", val live: String = "")
 /** A file: on the laptop when it has a path, on the phone when it has an address. */
 data class Doc(val name: String, val size: Long, val path: String = "", val uri: Uri? = null, val up: String = "")
+// Reads one entry of a conversation as the laptop sent it.
 fun bit(o: JSONObject) = Bit(o.getString("k"), o.optString("text"), o.optString("title"), o.optString("detail"), o.optString("state"), o.optBoolean("photo"), if (o.getString("k") == "draft") o else null, o.optString("shot"), o.optBoolean("made"), o.optBoolean("video"), o.optJSONArray("files")?.objects()?.map { Doc(it.getString("name"), it.optLong("size"), it.getString("path")) } ?: emptyList(), o.optInt("at", -1), o.optJSONObject("bill"), o.optJSONObject("card"), o.optDouble("part", 0.0).toFloat(), o.optString("scene"), o.optString("live"))
 data class Ask(val id: String, val title: String, val what: String, val detail: String, val all: Boolean, val yes: String = "Allow", val no: String = "Don't allow", val more: String = "", val mode: String = "", val bill: String = "")
 data class Llm(val id: String, val name: String, val photos: Boolean, val online: String = "", val room: Int = 0)
@@ -64,11 +70,17 @@ class Pane(val m: Model, val code: Boolean) {
     val waiting get() = asks.size + forms.size > 0
     private var following: Job? = null; private var listing: Job? = null; private val shots = android.util.LruCache<String, Bitmap>(12)
     private val mode = if (code) "code" else "chat"
+    // Turns an error into words for the user.
     private fun fail(e: Throwable) = m.fail(e)
+    // Sends a request and gives back its answer.
     private suspend fun one(op: String, vararg q: Pair<String, Any?>) = m.one(op, *q)
+    // Does something in the background and shows the reason if it fails.
     private fun run(done: () -> Unit = {}, work: suspend () -> Unit) = m.viewModelScope.launch { try { work() } catch (e: CancellationException) { throw e } catch (e: Throwable) { trouble = fail(e) } finally { done() } }
+    // Forgets everything of this side, when the phone is no longer paired.
     fun forget() { fresh(); past = emptyList(); text = ""; trouble = "" }
+    // Listens to the open chat again, unless it does so already.
     fun again() { if (id != null && !working && !sending) follow() }
+    // Gets a picture of the chat, from memory or from the laptop. None if that fails.
     suspend fun shot(i: String, again: Boolean = false): Bitmap? { if (again) shots.remove(i); shots.get(i)?.let { return it }; val c = id ?: return null
         return try { val b = Base64.decode(one("shot", "mode" to mode, "id" to c, "shot" to i).getString("image"), Base64.DEFAULT); BitmapFactory.decodeByteArray(b, 0, b.size)?.also { shots.put(i, it) } } catch (e: CancellationException) { throw e } catch (e: Throwable) { null } }
     /** Copies the exact file from the laptop, piece by piece, and checks it. */
@@ -94,15 +106,20 @@ class Pane(val m: Model, val code: Boolean) {
         }
         if (share) app.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = app.contentResolver.getType(u) ?: "image/*"; putExtra(Intent.EXTRA_STREAM, u as Parcelable); clipData = ClipData.newRawUri("", u); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         else Toast.makeText(app, if (app.contentResolver.getType(u)?.startsWith("video") == true) "Saved in Movies/Juno" else "Saved in Pictures/Juno", Toast.LENGTH_SHORT).show() }
+    // Gets the list of chats, also by search words.
     fun history() { listing?.cancel(); listing = m.viewModelScope.launch { try { val r = one("history", "mode" to mode, "text" to search.trim()); pastNote = ""
         past = r.getJSONArray("items").objects().map { Past(it.getString("id"), it.getString("title"), it.getLong("ts"), it.getString("folder"), it.getString("path"), it.getBoolean("busy")) } } catch (e: Throwable) { pastNote = fail(e) } } }
     /** An empty screen for a new conversation. */
     var done by mutableStateOf(false); private set
+    // Forgets the open chat and starts with an empty one.
     fun fresh() { following?.cancel(); id = null; done = false; shots.evictAll(); bits.clear(); asks.clear(); forms.clear(); title = ""; trouble = ""; working = false; canRetry = false; loading = false; online = false; askFirst = true; plan = false; photo = null; docs.clear(); shape = ""; m.voice.quiet(); m.rest()
         set.getString("model", "")!!.let { x -> if (m.models.any { it.id == x }) model = x }; tools = set.getStringSet("tools", ALL)!!.toSet(); deep = set.getBoolean("deep", true); temp = set.getFloat("temp", -1f); limit = set.getInt("limit", 0); buffer = set.getFloat("buffer", 0f); ctx = null; set.getString("folder", "")!!.let { if (it.isNotEmpty()) folder = it } }
+    // Opens an earlier chat.
     fun open(p: Past) { fresh(); id = p.id; title = p.title; if (code) folder = p.path; follow() }
+    // Deletes a chat.
     fun delete(p: Past) = run({ history() }) { one("delete", "mode" to mode, "id" to p.id); if (id == p.id) fresh() }
 
+    // Keeps listening to the open chat, and connects again after a break.
     private fun follow() {
         following?.cancel(); val my = id ?: return; loading = bits.isEmpty()
         following = m.viewModelScope.launch {
@@ -121,6 +138,7 @@ class Pane(val m: Model, val code: Boolean) {
     /** After a job of several steps the star draws a tick, for a moment. Not after a short answer, and not when it was stopped or went wrong. */
     private fun finish() { val l = bits.drop(bits.indexOfLast { it.kind == "user" } + 1); val end = l.lastOrNull() ?: return; if (end.kind != "text" && end.kind != "card" && !end.made || l.count { it.kind == "tool" } < 3) return
         done = true; m.viewModelScope.launch { delay(1700); done = false } }
+    // Takes over one piece of news: the whole chat, one changed entry, more letters, or the state.
     private fun event(e: JSONObject) {
         when (e.getString("t")) {
             "all" -> { m.online++; val n = e.getJSONArray("items").objects().map(::bit); bits.clear(); bits.addAll(n); loading = false; trouble = "" }
@@ -139,6 +157,7 @@ class Pane(val m: Model, val code: Boolean) {
             }
         }
     }
+    // Sends the message with its photo and files. In a new chat the settings go along.
     fun send() {
         val t = text.trim(); val p = photo; if (t.isEmpty() && p == null && docs.isEmpty() || sending) return; val d = docs.toList()
         val my = id; val nonce = UUID.randomUUID().toString(); sending = true; sentAt = SystemClock.elapsedRealtime(); trouble = ""; said = nonce; Working.start(app); m.viewModelScope.launch { delay(20_000); if (!working && !sending) m.rest() }
@@ -151,22 +170,29 @@ class Pane(val m: Model, val code: Boolean) {
             if (my == null && id == null) { id = r.getString("id"); follow() }
         }
     }
+    // Sends the photo in full size.
     private suspend fun upload(): JSONObject = m.upload(original ?: throw LinkError("Add the photo again."), up, "the photo") { progress = it }.put("ext", ext)
+    // Tries the last message again.
     fun retry() { if (sending || working) return; id?.let { Hub.mine += it }; sending = true; canRetry = false; trouble = ""; m.voice.hush(); Working.start(app); m.viewModelScope.launch { delay(20_000); if (!working && !sending) m.rest() }
         run({ sending = false }) { try { one("retry", "mode" to mode, "id" to id) } catch (e: Throwable) { canRetry = true; throw e } } }
     /** Sends an earlier message again, changed or as it was. What came after it goes. */
     fun edit(b: Bit?, t: String?) { if (sending || working) return; id?.let { Hub.mine += it }; sending = true; trouble = ""; m.voice.hush(); Working.start(app); m.viewModelScope.launch { delay(20_000); if (!working && !sending) m.rest() }
         run({ sending = false }) { one("edit", *listOfNotNull("mode" to mode, "id" to id, b?.let { "at" to it.at }, t?.let { "text" to it }).toTypedArray()) } }
+    // Gives a chat another name.
     fun rename(p: Past, t: String) = run({ history() }) { one("rename", "mode" to mode, "id" to p.id, "title" to t) }
     private var said = ""; private var post: Job? = null  // the message that is on its way
     /** Always comes first: also while a message is still being sent, and again if the connection breaks just then. */
     fun stop() { val n = if (sending) said else ""; val my = id; if (n.isNotEmpty()) { post?.cancel(); post = null }
         run { var left = 4; var r: JSONObject; while (true) try { r = one("stop", "mode" to mode, "id" to my, "nonce" to n.ifEmpty { null }); break } catch (e: LinkError) { if (e.unpaired || --left == 0) throw e; delay(600) }
             if (n.isNotEmpty() && r.optBoolean("sent")) { text = ""; photo = null; docs.clear(); if (my == null && id == null) { id = r.getString("id"); follow() } } } }
+    // Sends the answer to a question: once, always, or no.
     fun decide(a: Ask, d: String) { if (deciding) return; deciding = true; run({ deciding = false }) { one("decide", "ask" to a.id, "decision" to d); if (d != "reject" && a.mode.isNotEmpty()) shape = if (d == "full") "video-full" else a.mode } }
+    // Sends the answers to a form, or that the user doesn't want to answer.
     fun answer(f: JSONObject, a: JSONObject?) { if (deciding) return; deciding = true; run({ deciding = false }) { one("answer", "form" to f.getString("id"), "answer" to a) } }
     var mailed by mutableStateOf(false); private set
+    // Sends a reply that the user checked. mailed tells afterwards whether it worked.
     fun sendDraft(d: JSONObject, t: String) { if (deciding) return; deciding = true; mailed = false; trouble = ""; run({ deciding = false }) { one("send", "id" to id, "draft" to d.getString("id"), "text" to t); mailed = true } }
+    // The chosen temperature as the laptop wants it. Empty for the model's own.
     private fun warm(t: Float): Any = if (t < 0) "" else Math.round(t * 100) / 100.0
     /** Changes a choice for this conversation, or for new ones when none is open. */
     fun choose(k: String, v: Any) {
@@ -178,6 +204,7 @@ class Pane(val m: Model, val code: Boolean) {
     }
     /** A screenshot of the laptop, in full size, as the photo of the next message. */
     fun snap() { if (progress.isNotEmpty()) return; trouble = ""; progress = "Taking a screenshot…"; run({ progress = "" }) { val r = one("screenshot"); val f = java.io.File(app.cacheDir, "laptop.png"); withContext(Dispatchers.IO) { f.writeBytes(Base64.decode(r.getString("image"), Base64.DEFAULT)) }; pick(Uri.fromFile(f)).join() } }
+    // Takes in a picked photo: keeps the original, and makes a smaller one for the model.
     fun pick(u: Uri) = m.viewModelScope.launch {
         photo = withContext(Dispatchers.IO) { try {
             ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(app.contentResolver.getType(u)) ?: u.lastPathSegment?.substringAfterLast('.', "")?.ifEmpty { null } ?: "jpg"; original = u; up = UUID.randomUUID().toString().replace("-", ""); var w = 0; var h = 0  // the original is sent as it is; this smaller copy is only what the model looks at
@@ -191,12 +218,18 @@ class Pane(val m: Model, val code: Boolean) {
 class Model(val app: Application) : AndroidViewModel(app) {
     companion object { var live: Model? = null }
     init { live = this }
+    // The app's window is gone for good.
     override fun onCleared() { if (live === this) live = null; super.onCleared() }
     val screen get() = Hub.screen; var halting by mutableStateOf(false)
+    // Begins to listen for questions and running work.
     fun watch() { if (paired) Hub.listen(app) }
+    // Stops what is using the screen now.
     fun halt() { val s = screen ?: return; if (halting) return; halting = true; viewModelScope.launch { try { if (s.optBoolean("test")) one("bench", "do" to "stop") else one("stop", "mode" to "chat", "id" to s.getString("id")) } catch (e: Throwable) { Toast.makeText(app, fail(e), Toast.LENGTH_LONG).show() } finally { halting = false } } }
+    // Opens a chat from anywhere in the app.
     fun toChat(i: String, t: String) { keysOpen = false; learnedOpen = false; filesOpen = false; file = null; menu = false; show(0); if (chat.id != i) chat.open(Past(i, t, 0, "", "", true)) }
+    // Opens what is using the screen: its chat, or the test bench.
     fun toScreen() { val s = screen ?: return; if (s.optBoolean("test")) keysOpen = true else toChat(s.getString("id"), s.optString("title")) }
+    // Shows the answer in a chat that was written to from a notification.
     fun follow(i: String) { for (p in listOf(chat, code)) if (p.id == i) p.again() }
     val link = Hub.link(app); val set = app.getSharedPreferences("choices", 0)
     var paired by mutableStateOf(link.laptop != null); var locked by mutableStateOf(true); var busy by mutableStateOf(false); var note by mutableStateOf("")
@@ -204,22 +237,29 @@ class Model(val app: Application) : AndroidViewModel(app) {
     var models by mutableStateOf(listOf<Llm>()); var home by mutableStateOf(set.getString("home", "")!!); var laptop by mutableStateOf("")
     var files by mutableStateOf<Listing?>(null); var filesOpen by mutableStateOf(false); var see by mutableStateOf(false); var hidden by mutableStateOf(false); var file by mutableStateOf<JSONObject?>(null); var filesNote by mutableStateOf("")
     private var looking: Job? = null; var visible = false; var menu by mutableStateOf(false); var pictures by mutableStateOf(false)
+    // Changes between Chat, Code and Mail, and remembers it.
     fun show(t: Int) { if (t != tab) { tab = t; set.edit().putInt("tab", t).apply(); if (t < 2 && paired && now.past.isEmpty()) now.history() } }
     val slide = androidx.compose.animation.core.Animatable(if (tab == 1) 1f else 0f)
+    // Lets go of the connection in the background if nothing runs any more.
     fun rest() { if (!chat.working && !code.working && moving.isEmpty()) Hub.rest() }
 
+    // Turns an error into words. If the laptop has removed this phone, forgets the pairing.
     fun fail(e: Throwable): String {
         if (e is CancellationException) throw e
         if ((e as? LinkError)?.unpaired == true) { link.forget(); paired = false; chat.forget(); code.forget(); note = e.message ?: "" }
         return e.message?.takeIf { e is LinkError } ?: "Something went wrong. Try again."
     }
+    // Sends a request and gives back the last thing that was answered.
     suspend fun one(op: String, vararg q: Pair<String, Any?>): JSONObject { var r = JSONObject(); link.call(op, *q).collect { r = it }; return r }
 
+    // Pairs with the laptop from a scanned or typed code.
     fun pair(c: String) = viewModelScope.launch { busy = true; note = ""; try { link.pair(c, Build.MODEL); paired = true; locked = false; chat.forget(); code.forget(); hello(); watch() } catch (e: Throwable) { note = fail(e) } finally { busy = false } }
+    // Forgets the laptop.
     fun unpair() { Hub.off(); link.forget(); paired = false; chat.forget(); code.forget() }
     var sharing by mutableStateOf(false); var edits by mutableStateOf(false); var online by mutableIntStateOf(0)  // counts up whenever the laptop is reached again: pictures that failed then load by themselves
     var moving by mutableStateOf("")  // a file on its way, for the screens to show
     val incoming = mutableStateListOf<Doc>(); var incomingText by mutableStateOf("")  // shared from another app, waiting for the user to say where to
+    // The name and size of a picked file.
     fun doc(u: Uri): Doc { var n = ""; var z = 0L; try { app.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst()) { n = it.getString(0) ?: ""; z = if (it.isNull(1)) 0 else it.getLong(1) } } } catch (e: Exception) { }
         if (n.isEmpty()) n = "file." + (MimeTypeMap.getSingleton().getExtensionFromMimeType(app.contentResolver.getType(u)) ?: "bin"); return Doc(n, z, "", u, UUID.randomUUID().toString().replace("-", "")) }
     /** Sends a file exactly as it is on the phone, piece by piece. After a broken connection it goes on where it stopped. */
@@ -252,6 +292,7 @@ class Model(val app: Application) : AndroidViewModel(app) {
             if (go == null) Toast.makeText(app, "Saved in Download/Juno", Toast.LENGTH_SHORT).show() else { go.clipData = ClipData.newRawUri("", u); go.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 try { app.startActivity(Intent.createChooser(go, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: ActivityNotFoundException) { Toast.makeText(app, "Saved in Download/Juno. No app here opens it.", Toast.LENGTH_LONG).show() } }
         } catch (e: Throwable) { wrong(fail(e)) } finally { moving = ""; rest() } } }
+    // Asks the laptop what there is: models, folders, what is allowed. Also reports a crash, if there was one.
     fun hello() = viewModelScope.launch {
         try {
             val r = one("status"); models = r.getJSONArray("models").objects().map { Llm(it.getString("id"), it.getString("name"), it.getBoolean("photos"), it.optString("online"), it.optInt("room")) }
@@ -262,18 +303,25 @@ class Model(val app: Application) : AndroidViewModel(app) {
         } catch (e: Throwable) { laptop = fail(e) }
     }
     var learned by mutableStateOf<JSONObject?>(null); var learnedOpen by mutableStateOf(false); var learnedNote by mutableStateOf("")
+    // Gets the page with memories and lessons.
     fun learn() { learnedNote = ""; viewModelScope.launch { try { learned = one("learned", "id" to chat.id) } catch (e: Throwable) { learnedNote = fail(e) } } }
     var guide by mutableStateOf(listOf<JSONObject>()); var guideApp by mutableStateOf<JSONObject?>(null); var guideText by mutableStateOf<List<JSONObject>?>(null)
+    // Gets the list of guides, or the guide for one app.
     fun guide(a: JSONObject? = null) { learnedNote = ""; guideApp = a; guideText = null; viewModelScope.launch { try { val r = one("guide", "app" to a?.getString("app")); if (a == null) guide = r.getJSONArray("apps").objects() else if (guideApp == a) guideText = r.getJSONArray("sections").objects() } catch (e: Throwable) { learnedNote = fail(e) } } }
+    // Deletes a memory or a lesson.
     fun forget(what: String, item: String) { learnedNote = ""; viewModelScope.launch { try { one("unlearn", "what" to what, "item" to item); learned = one("learned", "id" to chat.id) } catch (e: Throwable) { learnedNote = fail(e) } } }
     var keysOpen by mutableStateOf(false); var keys by mutableStateOf<JSONObject?>(null); var keyNote by mutableStateOf(""); var keyBusy by mutableStateOf(false); var keyPick by mutableStateOf<JSONObject?>(null)
     /** Your own API keys. The laptop keeps them in its keyring; this phone never gets one back. */
     fun key(op: String?, vararg q: Pair<String, Any?>, done: (JSONObject) -> Unit = {}) { if (keyBusy) return; keyBusy = true; keyNote = ""; viewModelScope.launch { try { if (op != null) { val r = one(op, *q); done(r) }; keys = one("keys"); hello() } catch (e: Throwable) { keyNote = fail(e) } finally { keyBusy = false } } }
+    // Opens a folder of the laptop.
     fun look(path: String) { looking?.cancel(); filesNote = ""; looking = viewModelScope.launch { try { val r = one("files", "path" to path, "hidden" to hidden)
         files = Listing(r.getString("path"), r.getString("show"), r.getString("up"), r.getJSONArray("items").objects().map { it.getString("name") to it.getBoolean("dir") }, r.getBoolean("more")) } catch (e: Throwable) { filesNote = fail(e) } } }
+    // Shows a text file of the laptop. Other files open in an app of the phone.
     fun show(path: String) { looking?.cancel(); filesNote = ""; looking = viewModelScope.launch { try { file = one("file", "path" to path) } catch (e: Throwable) { val w = fail(e); if ("text file" in w && sharing) get(path, "open") { filesNote = it } else filesNote = w } } }  // not text: it opens in an app of the phone
     private var left = 0L
+    // The app goes to the background: stops talking, and leaves the rest to the notifications.
     fun away() { visible = false; voice.quiet(); left = SystemClock.elapsedRealtime(); Hub.away(); rest() }
+    // The app is open again: locks after a minute, and connects anew after a longer pause.
     fun back() { visible = true; Hub.back(app); val gone = if (left > 0) SystemClock.elapsedRealtime() - left else 0; left = 0  // counted once: turning the phone starts the screen again without having left
         if (gone > 60_000) locked = true
         if (gone > 20_000 && !chat.working && !code.working && !chat.sending && !code.sending && moving.isEmpty()) { link.drop(); Hub.again(app); chat.again(); code.again() } else if (gone > 20_000 && !Hub.busy) Hub.again(app) }
@@ -281,7 +329,9 @@ class Model(val app: Application) : AndroidViewModel(app) {
 
 class MainActivity : ComponentActivity() {
     private val m: Model by viewModels(); private val mail: local.qwen.mail.Model by viewModels(); private var asking = false
+    // The phone has a new connection, such as Wi-Fi instead of mobile data.
     private val net = object : ConnectivityManager.NetworkCallback() { override fun onAvailable(n: Network) { m.viewModelScope.launch(Dispatchers.IO + Trouble.net) { m.link.networkChanged(); mail.link.networkChanged(); Hub.poke(); withContext(Dispatchers.Main) { m.online++ } } } }
+    // Starts the window: crash reports, the network watcher and the page.
     override fun onCreate(b: Bundle?) {
         Trouble.watch(this); super.onCreate(b); m.visible = true; mail.open  // both are made here, on the main thread: the network watcher below runs on another one, and making them there at the same time crashed the app
         if (b == null) take(intent); enableEdgeToEdge(); if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
@@ -296,11 +346,17 @@ class MainActivity : ComponentActivity() {
     private fun take(i: Intent?) { if (i == null || i.action != Intent.ACTION_SEND && i.action != Intent.ACTION_SEND_MULTIPLE) return
         @Suppress("DEPRECATION") val u = (if (i.action == Intent.ACTION_SEND_MULTIPLE) i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) else i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { arrayListOf(it) })?.filterNotNull()?.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }?.take(20) ?: emptyList()
         m.incoming.clear(); m.incoming.addAll(u.map(m::doc)); m.incomingText = if (u.isEmpty()) i.getStringExtra(Intent.EXTRA_TEXT)?.take(50_000) ?: "" else ""; i.action = null }
+    // Something was shared to Juno while it was open already.
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); take(i) }
+    // The window ends, so it no longer watches the network.
     override fun onDestroy() { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(net); super.onDestroy() }
+    // The window is out of sight.
     override fun onStop() { super.onStop(); if (!isChangingConfigurations) { m.away(); mail.away() } }
+    // The window is in sight.
     override fun onStart() { super.onStart(); m.back(); mail.back() }
+    // The window can be used. Asks for the fingerprint if the app is locked.
     override fun onResume() { super.onResume(); if ((m.paired || mail.paired) && m.locked) unlock() }
+    // Asks for the fingerprint or the phone's code, if the phone has one.
     private fun unlock() {
         if (asking) return
         val done = { m.locked = false; if (m.paired) { if (m.models.isEmpty()) m.hello(); m.now.history() } }
@@ -308,7 +364,9 @@ class MainActivity : ComponentActivity() {
         asking = true; val p = BiometricPrompt.Builder(this).setTitle("Unlock Juno")
         if (Build.VERSION.SDK_INT >= 30) p.setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL) else @Suppress("DEPRECATION") p.setDeviceCredentialAllowed(true)
         p.build().authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+            // The right fingerprint: opens the app.
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) { asking = false; done() }
+            // No fingerprint: the app stays locked.
             override fun onAuthenticationError(c: Int, t: CharSequence?) { asking = false }
         })
     }

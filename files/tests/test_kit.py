@@ -8,15 +8,18 @@ os.environ.update(HOME=H, QWEN_CHAT_DIR=T + "/conf", XDG_DATA_HOME=H + "/.local/
 p = os.path.dirname(os.path.abspath(__file__)) + "/../bin/qwen-chat-link"; l = importlib.machinery.SourceFileLoader("juno", p); C = importlib.util.module_from_spec(importlib.util.spec_from_loader("juno", l)); l.exec_module(C)
 assert C.HOME == H and os.path.expanduser("~") == H, "not in the made-up home folder: stop here"
 C.CHATS = T + "/chats"; C.changed = lambda *a: None; K = C.KIT; asked, no = [], [False]; real_sh = K.sh; C.qm.desktop_env = lambda: dict(os.environ)
+# Stands in for running programs, so that no message is shown, no phone rings, and nothing goes to the real trash.
 def sh(*a, **k):  # no message, no ringing phone, and a trash of its own
     if a[:2] == ("/usr/bin/gio", "trash"): assert a[2].startswith(H + "/"), a; os.makedirs(T + "/trash", exist_ok=True); shutil.move(a[2], T + "/trash"); return 0, ""
     raise AssertionError(f"this test must not run {a[:2]}")
 K.sh = sh
+# Stands in for the user: notes each question, and says no if that is prepared.
 def consent(self, r, title, what, detail="", risky=False, words=None):
     if not self.d.get("ask", True) and not risky: return
     asked.append(title)
     if no[0]: raise C.Refused("no")
 C.Talk.consent = consent; C.local_models = lambda: [{"id": "m", "name": "M", "photos": True, "room": 9000}]
+# What a function complains about, or nothing if it works.
 def fails(f, *a):
     try: f(*a); return ""
     except RuntimeError as e: return str(e)
@@ -27,13 +30,17 @@ now = time.time(); K.remind("tea", minutes=0); K.remind("weekly", at=(datetime.d
 sat = datetime.datetime.now().replace(hour=8, minute=0); sat += datetime.timedelta(days=(5 - sat.weekday()) % 7 or 7); assert "Mon" in K.remind("work", sat.strftime("%Y-%m-%d %H:%M"), repeat="weekdays"); K.reminder_cancel("work")
 seen, ran = [], []; time.sleep(.05); assert K.due(seen.append, ran.append) == 1 and seen == ["tea"] and len(K.reminders()) == 1
 real_dt = datetime.datetime
+# A clock that shows the time the test wants.
 class At(real_dt):
     t = None
+    # That time.
     @classmethod
     def now(cls, tz=None): return cls.t
 import types; Mod = types.SimpleNamespace(datetime=At, timedelta=datetime.timedelta, date=datetime.date)
+# When something that repeats is due next.
 def nxt(start, rep, at): At.t = At(*at); keep, K.datetime = K.datetime, Mod; v = K.after(real_dt(*start).timestamp(), rep); K.datetime = keep; return real_dt.fromtimestamp(v).strftime("%Y-%m-%d %H:%M")
 assert nxt((2026, 12, 25, 8), "weekdays", (2026, 12, 25, 9, 0)) == "2026-12-28 08:00" and nxt((2026, 12, 25, 8), "daily", (2026, 12, 27, 7, 0)) == "2026-12-27 08:00" and nxt((2027, 1, 31, 8), "monthly", (2027, 1, 31, 9, 0)) == "2027-02-28 08:00" and nxt((2026, 12, 31, 8), "monthly", (2026, 12, 31, 9, 0)) == "2027-01-31 08:00" and nxt((2026, 11, 30, 8), "monthly", (2026, 11, 30, 9, 0)) == "2026-12-30 08:00"
+# A made-up chat.
 def talk(**d): return C.Talk({"id": "0" * 16, "title": "", "model": "m", "room": 9000, "tools": ["files", "web"], "deep": False, "ask": True, "ms": [{"role": "user", "content": "x"}], **d})
 r = lambda: {"stop": False, "steer": [], "doing": "", "hand": False}
 t = talk(); v = t.tool("schedule", {"what": "task", "text": "Check the news", "minutes": 0, "repeat": "daily"}, r()); assert asked == ["Plan this task"] and "planned" in v[0]; x = [y for y in K.reminders() if "task" in y]; assert x[0]["task"] == {"model": "m", "tools": ["files", "web"]}
@@ -107,6 +114,7 @@ v = t.tool("chats_search", {"text": "parser"}, r())[0]; assert "ses_abcdefghijkl
 assert [C.scene(*x) for x in (("web_search", "Searching…"), ("screen_click", ""), ("make_document", "Reading screenshot 1 of 3 again…"), ("chats_search", ""), ("run_command", "$ ls"), ("bash",), ("webfetch",), ("screen_click", "Waiting for your OK…"), ("web_read", "Compacting the chat…"), ("calculate", ""), (None, ""), ("screen_wait", "Scan the code to pay…"), (None, "Loading Qwen. This can take a minute."))] == ["web", "computer", "write", "remember", "code", "code", "web", "wait", "", "", "", "wait", "wait"]
 # before it types, it looks whether there is a field: a no is checked twice, anything unclear lets it go on
 b = __import__("io").BytesIO(); Image.new("RGB", (400, 200), "white").save(b, "JPEG"); import base64; hand = C.HAND; H_ = type("H_", (), {"tell": lambda *a: None, "__call__": lambda self, **k: self.g}); C.HAND = H_(); H_.g = {"image": base64.b64encode(b.getvalue()).decode(), "box": [200, 350, 800, 650], "windows": [{"app": "Microsoft Edge", "title": "x", "front": True}]}
+# Whether a place counts as no field, with these answers from the model.
 def says(*l): l = list(l); C.brain = lambda *a, **k: {"content": l.pop(0)}; return t.not_a_field(500, 500)
 assert not says("Yes") and says("No", "[]") and not says("No.", "[[100, 480, 900, 520]]") and says("no", "[[100, 80, 900, 120]]") and not says("No", "I can't tell") and not says("")
 t = talk(tools=["screen"]); q = {**r(), "screen": True, "hand": False}; assert "select the whole page" in fails(lambda: t.screen("screen_key", {"keys": "ctrl+a"}, q)); q["spot"] = (500, 500); C.brain = lambda ms, *a, **k: {"content": "No" if "red lines" in str(ms)[-900:] else "[]"}; assert "select the whole page" in fails(lambda: t.screen("screen_key", {"keys": "Ctrl + A"}, q)); C.brain, C.HAND = keep_brain, hand
@@ -130,6 +138,7 @@ P = C.PICK.search; assert all(P(x) for x in ("Change payment link", "Scan and Pa
 C.HAND = H_(); C.brain = lambda *a, **k: {"content": "TEXT: Paying with card 1001\nEFFECT: opens the list of ways to pay | HARMLESS"}; t = talk(tools=["screen"]); assert t.unsure(r(), "Click it", 5, 5, True) == 0 and t.unsure(r(), "Click it", 5, 5) == 2; C.brain = lambda *a, **k: {"content": "TEXT: Total 584\nEFFECT: pays 584 | FINAL"}; assert t.unsure(r(), "Click it", 5, 5, True) == 2; C.brain, C.HAND = keep_brain, hand
 # waiting for a payment: it says what to do, an unclear look doesn't end it, and it ends when it is there
 C.HAND = H_(); seen = [C.Talk.screen, C.Talk.keep, C.Talk.open_now, C.Talk.which]; C.Talk.screen = C.Talk.open_now = C.Talk.which = lambda *a: ""; C.Talk.keep = lambda *a: "p"; l = [RuntimeError("Qwen did not finish its answer"), "No", "Yes"]
+# Stands in for the model with prepared answers or errors.
 def brain(*a, **k):
     x = l.pop(0)
     if isinstance(x, Exception): raise x
@@ -139,6 +148,7 @@ C.Talk.screen, C.Talk.keep, C.Talk.open_now, C.Talk.which = seen; C.brain, C.HAN
 # a document is shown while it is written: the text grows, and a harmless message doesn't throw it away
 assert [C.half(x, "text") for x in ('{"path":"a.docx","text":"Hi\\nyou', '{"text":"a \\', '{"text":"a\\u20', '{"text":"said \\"no\\" to', '{"path":"x', '{"text":"done"}')] == ["Hi\nyou", "a ", "a", 'said "no" to', "", "done"] and C.half('{"path":"~/Tea.docx","te', "path") == "~/Tea.docx"
 t = talk(id="4" * 16, ms=[]); steps = []; ends = [False]
+# Stands in for a model that writes a note bit by bit, to see that the text is shown as it grows.
 def brain(ms, on_text, on_think, on_call, **k):
     if ends[0]: return {"content": "Done."}
     ends[0] = True; on_text("I write it."); full = json.dumps({"path": "~/Documents/Tea.txt", "text": "Tea is good. " * 40})
@@ -153,6 +163,7 @@ g = [x for x in steps if x]; assert g and g[-1]["scene"] == "write" and "Tea.txt
 C.brain = keep_brain
 # by meaning: private chats never get into it, only changed chats are read again, a deleted one is forgotten, no text is kept
 F_ = C.FIND; import contextlib, array; read = []; fake = lambda l: [array.array("f", (1, 0) if re.search("cow|animal", x) else (0, 1)) for x in l]
+# Stands in for the small model that search by meaning uses.
 @contextlib.contextmanager
 def reader(): yield lambda l: (read.append(list(l)), fake(l))[1]
 keep_f = F_.ready, F_.reader; F_.ready, F_.reader = lambda: True, reader; idx = T + "/find.idx"
@@ -176,8 +187,10 @@ for n_, d_, w_ in (("mail_search", "Searching your mail", "mail"), ("mail_read",
 # how far a picture is comes from the image generator, only for those who want to know, and an older helper says nothing
 P_ = C.PIC if hasattr(C.PIC, "tells") else __import__("importlib.util").util.module_from_spec(__import__("importlib.util").util.spec_from_loader("pic", l_ := __import__("importlib.machinery").machinery.SourceFileLoader("pic", os.path.dirname(os.path.abspath(__file__)) + "/../bin/qwen-picture")))
 if P_ is not C.PIC: l_.exec_module(P_)
+# Has a made-up picture made and collects what is said on the way.
 def made_(card_, say_):
     n__ = [0]
+    # Stands in for ComfyUI: done after a few looks.
     def comfy_(path, body=None, raw=False):
         if path == "/prompt": return {"prompt_id": "j"}
         if path == "/laptop/card": return card_(n__[0])

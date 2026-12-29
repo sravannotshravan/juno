@@ -6,12 +6,14 @@ Each function does one thing and returns words. Asking the user is the job of qw
 """
 import ast, contextlib, datetime, html, html.parser, ipaddress, json, math, operator, os, re, secrets, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request, zipfile
 HOME = os.path.expanduser("~"); BASE = os.environ.get("QWEN_CHAT_DIR") or HOME + "/.local/share/qwen-chat"; LOCK = threading.RLock()
+# Runs a program and gives back its exit code and what it said. A program that is missing or takes too long counts as failed.
 def sh(*a, timeout=15, env=None):
     try: r = subprocess.run(a, capture_output=True, text=True, timeout=timeout, env=env, errors="replace"); return r.returncode, (r.stdout or r.stderr).strip()
     except (OSError, subprocess.SubprocessError) as e: return 1, str(e)[:200]
 
 # ---------- sums ----------
 OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.USub: operator.neg, ast.UAdd: operator.pos}
+# Turns a date written as text into a date that can be calculated with.
 def day(x): return datetime.date.fromisoformat(str(x)[:10])
 FUN = {**{n: getattr(math, n) for n in ("sqrt", "sin", "cos", "tan", "log", "log10", "log2", "exp", "ceil", "floor", "radians", "degrees", "hypot")}, "round": round, "abs": abs, "min": min, "max": max, "sum": lambda *a: sum(a[0] if len(a) == 1 and isinstance(a[0], (list, tuple)) else a), "days": lambda a, b: (day(b) - day(a)).days, "date": lambda a, n: str(day(a) + datetime.timedelta(days=int(n)))}
 def calc(t):
@@ -19,6 +21,7 @@ def calc(t):
     s = str(t or "").strip().replace("×", "*").replace("÷", "/").replace("−", "-").replace("^", "**"); s = re.sub(r"[₹$€£]\s*", "", s); s = re.sub(r"(?<=\d),(?=\d{2,3}(?:\D|$))", "", s) if not re.search(r"[a-z]\w*\(", s, re.I) else s
     s = re.sub(r"(\d+(?:\.\d+)?)\s*%\s*of\s*", r"\1/100*", s); s = re.sub(r"(\d+(?:\.\d+)?)\s*%(?!\s*[\d(])", r"(\1/100)", s)
     if not s or len(s) > 400: raise RuntimeError("Give a sum, such as 3*1299*1.05.")
+    # Works out one part of the sum. Only numbers, operators and the known functions are allowed, anything else is refused.
     def go(n):
         if isinstance(n, ast.Expression): return go(n.body)
         if isinstance(n, ast.Constant) and isinstance(n.value, (int, float, str)) and not isinstance(n.value, bool): return n.value
@@ -42,10 +45,12 @@ def calc(t):
 
 # ---------- weather ----------
 SKY = {0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "fog", 51: "light drizzle", 53: "drizzle", 55: "drizzle", 61: "light rain", 63: "rain", 65: "heavy rain", 66: "freezing rain", 67: "freezing rain", 71: "light snow", 73: "snow", 75: "heavy snow", 80: "showers", 81: "showers", 82: "heavy showers", 95: "thunderstorm", 96: "thunderstorm with hail", 99: "thunderstorm with hail"}
+# Fetches an answer from the weather service.
 def get(url, timeout=12):
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=timeout) as r: return json.load(r)
     except (OSError, ValueError): raise RuntimeError("The weather service could not be reached.")
+# The weather for a town: looks up where it is, then asks for the weather now and the days ahead.
 def weather(place):
     q = str(place or "").strip()[:80]; r = get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=" + urllib.parse.quote(q.split(",")[0].strip())).get("results") if q else None
     if not r: raise RuntimeError(f"No place called “{q}” was found. Give a town.")
@@ -53,10 +58,13 @@ def weather(place):
     return f"Weather in {p['name']}, {p.get('admin1', '')}, {p.get('country', '')} (Open-Meteo):\nNow {c['temperature_2m']:.0f} °C, feels like {c['apparent_temperature']:.0f}, {SKY.get(c['weather_code'], 'unknown')}, wind {c['wind_speed_10m']:.0f} km/h.\n" + "\n".join(f"{datetime.date.fromisoformat(t):%a %d %b}: {y['temperature_2m_min'][i]:.0f} to {y['temperature_2m_max'][i]:.0f} °C, {SKY.get(y['weather_code'][i], '')}, rain {y['precipitation_probability_max'][i] or 0}%, sun {y['sunrise'][i][-5:]} to {y['sunset'][i][-5:]}" for i, t in enumerate(y["time"]))
 
 # ---------- reminders ----------
+# Where the reminders and planned tasks are kept.
 def rfile(): return BASE + "/reminders.json"
+# All reminders and planned tasks. Empty if there are none.
 def reminders():
     try: return json.load(open(rfile()))
     except (OSError, ValueError): return []
+# Saves all reminders and planned tasks. Only the user can read the file.
 def keep(l):
     os.makedirs(BASE, mode=0o700, exist_ok=True); f = rfile()
     with open(os.open(f + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as o: json.dump(l, o, ensure_ascii=False)
@@ -95,7 +103,9 @@ def remind(text, at="", minutes=None, repeat="", task=None):
     with LOCK: l = reminders(); l.append({"id": secrets.token_hex(3), "text": t, "at": int(ts), "repeat": r, **({"task": task} if task is not None else {})}); keep(sorted(l, key=lambda x: x["at"]))
     if task is not None: return f"Task planned for {when(ts)}" + (f", then {r}" if r else "") + ". It runs in a chat of its own. The laptop has to be on, else it runs when the laptop is back."
     return f"Reminder set for {when(ts)}" + (f", {r}" if r else "") + f": {t}. It shows on the laptop and, if it is in reach, on the phone. The laptop has to be on."
+# Everything that is planned, one line for each, with its number.
 def reminder_list(): return "\n".join(f"{x['id']}: {'task' if 'task' in x else 'reminder'}, {when(x['at'])}{', ' + x['repeat'] if x['repeat'] else ''}: {x['text']}" for x in reminders()) or "Nothing is planned."
+# Cancels one planned thing, by its number or by words found in it. If several fit, it lists them instead.
 def reminder_cancel(i):
     with LOCK:
         l = reminders(); k = [x for x in l if x["id"] == str(i).strip() or str(i).strip().lower() in x["text"].lower() and len(str(i).strip()) > 2]
@@ -114,12 +124,15 @@ def due(tell, run=None):
         if "task" in x: run and run(x); continue
         tell(x["text"] + (f" (for {when(x['at'])})" if now - x["at"] > 300 else ""))
     return len(d)
+# Shows a reminder on the laptop, where it stays until it is seen, and on the phone.
 def tell(t, env=None):
     sh("/usr/bin/notify-send", "-a", "Juno", "-i", "juno", "-u", "critical", "Reminder", html.escape(t), env=env); phone("notify", "Reminder: " + t, env)
 
+# Shows a short message on the laptop and the phone.
 def tell_quiet(t, env=None): sh("/usr/bin/notify-send", "-a", "Juno", "-i", "juno", "Juno", html.escape(t), env=env); phone("notify", t, env)
 
 # ---------- the phone, through KDE Connect ----------
+# Sends something to the phone over KDE Connect: rings it, or gives it a message, a text or a link.
 def phone(what, text="", env=None):
     c, l = sh("/usr/bin/kdeconnect-cli", "-a", "--id-only", env=env); ids = re.findall(r"^[0-9a-f_]{16,}$", l, re.M) if not c else []
     if not ids: return "The phone is not in reach. KDE Connect needs it on the same network."
@@ -129,9 +142,11 @@ def phone(what, text="", env=None):
     c, o = sh("/usr/bin/kdeconnect-cli", "-d", ids[0], *a, env=env); return {"ring": "The phone is ringing.", "notify": "The phone shows it.", "text": "The text is on the phone.", "link": "The link is on the phone."}[what] if not c else "It did not reach the phone: " + o[:200]
 
 # ---------- the laptop ----------
+# The music and video players that are open, the one that is playing first.
 def players(env):
     c, o = sh("/usr/bin/gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.ListNames", env=env); l = re.findall(r"'(org\.mpris\.MediaPlayer2\.[^']+)'", o)
     play = lambda n: "Playing" in sh("/usr/bin/gdbus", "call", "--session", "--dest", n, "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.freedesktop.DBus.Properties.Get", "org.mpris.MediaPlayer2.Player", "PlaybackStatus", env=env)[1]; return sorted(l, key=lambda n: not play(n))
+# What the system says about the volume now.
 def volume(env): return sh("/usr/bin/wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@", env=env)[1]
 def laptop(what, env=None):
     """volume 40, volume up, volume down, mute, unmute, brightness 60, playing (what plays now and where), play, pause, next, previous, dark, light, quiet, notifications, lock."""
@@ -162,6 +177,7 @@ def laptop(what, env=None):
     raise RuntimeError("Use one of: " + laptop.__doc__)
 
 # ---------- files ----------
+# Packs files and folders into a new zip file. Hidden folders inside are left out, and nothing is replaced.
 def pack(paths, to):
     if os.path.exists(to): raise RuntimeError("There is already a file with that name.")
     n = 0
@@ -209,6 +225,7 @@ def excel(p, text):
         b = re.sub(r"[\\/*?:\[\]]", " ", n).strip()[:28] or "Sheet"; x, k = b, 2
         while x.lower() in map(str.lower, names): x = f"{b[:25]} {k}"; k += 1
         names.append(x)
+    # One table as a sheet of the Excel file: numbers as numbers, formulas as formulas, the first row fixed at the top.
     def sheet(rows):
         w = max(map(len, rows)); width = [min(60, max([8] + [len(r[i]) + 2 for r in rows if i < len(r)])) for i in range(w)]; o = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>' + "".join(f'<col min="{i + 1}" max="{i + 1}" width="{x}" customWidth="1"/>' for i, x in enumerate(width)) + "</cols><sheetData>"
         for y, r in enumerate(rows):
@@ -231,12 +248,15 @@ def excel(p, text):
     return len(t)
 class Doc(html.parser.HTMLParser):
     """Turns the simple HTML of juno-pdf into the paragraphs and tables of a Word file."""
+    # Starts an empty Word document that remembers which style and list the text is in.
     def __init__(self): super().__init__(convert_charrefs=True); self.o, self.run, self.st, self.b, self.i, self.m, self.lists, self.cell, self.box = [], [], "", 0, 0, 0, [], None, 0; self.media, self.links, self.a = [], [], 0
+    # Finishes the paragraph that is being written and adds it to the document or the table cell.
     def flush(self, keep=False):
         if self.run or keep:
             n = f'<w:pStyle w:val="{self.st}"/>' if self.st else ""; n += f'<w:ind w:left="{360 * max(1, len(self.lists))}" w:hanging="260"/>' if self.lists else '<w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="E2980C"/></w:pBdr>' if self.box else ""
             (self.o if self.cell is None else self.cell).append(f"<w:p><w:pPr>{n}</w:pPr>{''.join(self.run)}</w:p>")
         self.run = []
+    # Adds words to the paragraph in the style that is on now, such as bold or a link.
     def text(self, t): self.run.append("<w:r><w:rPr>" + ('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>' if self.m else "") + ("<w:b/>" if self.b else "") + ("<w:i/>" if self.i else "") + ('<w:color w:val="0D6668"/><w:u w:val="single"/>' if self.a else "") + f'</w:rPr><w:t xml:space="preserve">{E_(t)}</w:t></w:r>')
     def pic(self, kind, raw):
         """A picture as wide as the text at most, and never higher than two thirds of a page."""
@@ -247,6 +267,7 @@ class Doc(html.parser.HTMLParser):
         if raw not in [x for _, x in self.media]: self.media.append((kind, raw))
         n = [x for _, x in self.media].index(raw) + 1; self.pics = getattr(self, "pics", 0) + 1; i = self.pics
         self.run.append(f'<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{w}" cy="{h}"/><wp:docPr id="{i}" name="Picture {i}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{i}" name="Picture {i}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="p{n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>')
+    # Turns the start of an HTML element into its Word style: headings, lists, tables, pictures and links.
     def handle_starttag(self, t, a):
         if t == "img" and (m := re.match(r"data:image/(\w+);base64,(.+)", dict(a).get("src") or "", re.S)): import base64; self.pic(m[1], base64.b64decode(m[2]))
         elif t == "a" and (u := dict(a).get("href")): self.links.append(u); self.a += 1; self.run.append(f'<w:hyperlink r:id="l{len(self.links)}">')
@@ -262,6 +283,7 @@ class Doc(html.parser.HTMLParser):
         elif t == "table": self.flush(); self.rows = []
         elif t == "tr": self.rows.append([])
         elif t in ("td", "th"): self.cell = []; self.b += t == "th"; self.head = t == "th"
+    # Ends a style, list, table or paragraph.
     def handle_endtag(self, t):
         if t == "a" and self.a: self.a -= 1; self.run.append("</w:hyperlink>")
         elif t in ("h1", "h2", "h3", "h4", "p", "div", "li"): self.flush(); self.st = ""
@@ -279,6 +301,7 @@ class Doc(html.parser.HTMLParser):
                 for i in short:
                     need = min(low[i], 9600 // n * 2) - w[i]; j = max(range(n), key=lambda k: w[k] - low[k]); w[i] += need; w[j] -= need
             self.o.append('<w:tbl><w:tblPr><w:tblW w:w="9600" w:type="dxa"/><w:tblBorders>' + "".join(f'<w:{s} w:val="single" w:sz="4" w:color="B9C8C4"/>' for s in ("top", "bottom", "insideH")) + '</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>' + "".join(f'<w:gridCol w:w="{x}"/>' for x in w) + "</w:tblGrid>" + "".join("<w:tr><w:trPr><w:cantSplit/>" + ("<w:tblHeader/>" if r and r[0][0] else "") + "</w:trPr>" + "".join(f'<w:tc><w:tcPr><w:tcW w:w="{w[i]}" w:type="dxa"/>' + ('<w:shd w:val="clear" w:color="auto" w:fill="DCE9E4"/>' if h else "") + f"</w:tcPr>{x}</w:tc>" for i, (h, x) in enumerate(r + [(False, "<w:p/>")] * (n - len(r)))) + "</w:tr>" for r in self.rows) + "</w:tbl><w:p/>")
+    # Takes over the text between elements, with extra spaces removed except in code.
     def handle_data(self, d):
         if d.strip() or self.run and d: self.text(d if self.m else re.sub(r"\s+", " ", d))
 def word(p, page):
@@ -297,16 +320,21 @@ def word(p, page):
 def slides(p, page):
     """A presentation from simple HTML: the first heading is the title slide, every other heading of level 1 or 2 starts a slide."""
     X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'; A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"'; R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"; W, H = 12192000, 6858000
+    # Reads the HTML of a document and sorts it into slides: every main heading starts a new one.
     class S(html.parser.HTMLParser):
+        # Starts with no slides and no text collected.
         def __init__(s): super().__init__(convert_charrefs=True); s.l, s.kind, s.t, s.b, s.lv, s.row = [], "", [], 0, 0, None
+        # The slide that is being filled. Makes a first one if there is none yet.
         def cur(s):
             if not s.l: s.l.append({"title": "", "body": [], "tables": [], "pics": []})
             return s.l[-1]
+        # Finishes a piece of text: a main heading starts a new slide, anything else goes on the open one.
         def end(s):
             t = [(b, x) for b, x in s.t if x]; s.t = []
             if not "".join(x for _, x in t).strip(): return
             if s.kind == "head": s.l.append({"title": "".join(x for _, x in t).strip(), "body": [], "tables": [], "pics": []})
             else: s.cur()["body"].append((s.kind or "p", max(0, s.lv - 1), t))
+        # Notes what kind of text comes next: a heading, a paragraph, a list item, a table cell or a picture.
         def handle_starttag(s, t, a):
             if t in ("h1", "h2"): s.end(); s.kind = "head"
             elif t in ("h3", "h4"): s.end(); s.kind = "sub"
@@ -319,11 +347,13 @@ def slides(p, page):
             elif t == "tr": s.cur()["tables"][-1].append([])
             elif t in ("td", "th"): s.row = []
             elif t == "img" and (m := re.match(r"data:image/(png|jpeg);base64,(.+)", dict(a).get("src") or "", re.S)): s.cur()["pics"].append((m[1], m[2]))
+        # Ends a piece of text, a list level or a table cell.
         def handle_endtag(s, t):
             if t in ("h1", "h2", "h3", "h4", "p", "div", "li", "blockquote", "pre") and s.row is None: s.end(); s.kind = ""
             elif t in ("ul", "ol"): s.end(); s.lv -= 1
             elif t in ("b", "strong"): s.b -= 1
             elif t in ("td", "th"): s.cur()["tables"][-1][-1].append("".join(s.row).strip()); s.row = None
+        # Takes over the text, into the table cell or onto the slide.
         def handle_data(s, d): d = re.sub(r"\s+", " ", d); s.row.append(d) if s.row is not None else s.t.append((s.b > 0, d))
     q = S(); q.feed(page); q.close(); q.end(); l = [x for x in q.l if x["title"] or x["body"] or x["tables"] or x["pics"]]
     if not l: raise RuntimeError("There is nothing to put on the slides.")
@@ -332,7 +362,9 @@ def slides(p, page):
         room = 9 if not x["tables"] and not x["pics"] else 5; b = x["body"]; done.append({**x, "body": b[:room]})
         for i in range(room, len(b), 9): done.append({"title": x["title"] + " (continued)", "body": b[i:i + 9], "tables": [], "pics": []})
     run = lambda t, size, color, bold=False: f'<a:r><a:rPr lang="en-US" sz="{size}" b="{int(bold)}" dirty="0"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:latin typeface="Calibri"/></a:rPr><a:t>{E_(t)}</a:t></a:r>'
+    # A text box on a slide, at this place and of this size.
     def box(i, name, x, y, w, h, paras, anchor="t", ph=""): return f'<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="{name}"/><p:cNvSpPr txBox="1"/><p:nvPr>{ph}</p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="{anchor}"><a:normAutofit/></a:bodyPr><a:lstStyle/>{paras}</p:txBody></p:sp>'
+    # A coloured shape on a slide.
     def rect(i, x, y, w, h, c, shape="rect"): return f'<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="Shape {i}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="{shape}"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="{c}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>'
     out, media = [], []; M = 720000
     for n, x in enumerate(done):
@@ -414,11 +446,16 @@ def plot(p, a):
     f.savefig(p, format="png")
 
 # ---------- pages that need a real browser ----------
+# Takes only the readable text out of a web page.
 class Text(html.parser.HTMLParser):
     SKIP = {"script", "style", "noscript", "svg", "template", "head"}; LINE = {"p", "div", "li", "tr", "h1", "h2", "h3", "h4", "section", "article", "br", "table", "ul", "ol", "dt", "dd", "header", "footer"}
+    # Starts with no text collected.
     def __init__(self): super().__init__(convert_charrefs=True); self.o, self.no = [], 0
+    # Begins a new line where the page does, and skips scripts, styles and drawings.
     def handle_starttag(self, t, a): self.no += t in self.SKIP; self.o.append("\n" if t in self.LINE else " | " if t in ("td", "th") else "")
+    # Ends a skipped part or a line.
     def handle_endtag(self, t): self.no = max(0, self.no - (t in self.SKIP)); self.o.append("\n" if t in self.LINE else "")
+    # Takes over the text, unless it is inside a skipped part.
     def handle_data(self, d): self.no or self.o.append(re.sub(r"\s+", " ", d))
 def public(host):
     """The address of a site on the open internet. Nothing in this house can be reached this way."""

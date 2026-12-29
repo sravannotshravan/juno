@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 
 // ---------- colours and type, the same as on the laptop: the deep teal, gold and cream of the icon ----------
+// The colours of the app, for light or dark.
 private fun scheme(dark: Boolean) = if (dark) darkColorScheme(primary = Color(0xFFF0B445), onPrimary = Color(0xFF1D1A10), primaryContainer = Color(0xFF24474B), onPrimaryContainer = Color(0xFFF6F1E4), secondary = Color(0xFF8FD3C6), onSecondary = Color(0xFF0E2024), secondaryContainer = Color(0xFF1F4046), onSecondaryContainer = Color(0xFFF3F0E6), tertiary = Color(0xFF8FD3C6),
     background = Color(0xFF0E2024), onBackground = Color(0xFFF3F0E6), surface = Color(0xFF0E2024), onSurface = Color(0xFFF3F0E6), onSurfaceVariant = Color(0xFFA3B5B1), surfaceVariant = Color(0xFF1A373C), outline = Color(0xFF55706F), outlineVariant = Color(0xFF2A4549), error = Color(0xFFFF9F8C), onError = Color(0xFF3A0B04),
     surfaceContainerLowest = Color(0xFF0B1A1D), surfaceContainerLow = Color(0xFF132A2F), surfaceContainer = Color(0xFF152C31), surfaceContainerHigh = Color(0xFF19353A), surfaceContainerHighest = Color(0xFF21424A), surfaceTint = Color.Transparent)
@@ -30,9 +31,12 @@ else lightColorScheme(primary = Color(0xFF164048), onPrimary = Color.White, prim
     background = Color(0xFFEDF2F0), onBackground = Color(0xFF12282C), surface = Color(0xFFEDF2F0), onSurface = Color(0xFF12282C), onSurfaceVariant = Color(0xFF4F6364), surfaceVariant = Color(0xFFDFE7E4), outline = Color(0xFF7F9391), outlineVariant = Color(0xFFCBD7D3), error = Color(0xFFA8321F), onError = Color.White,
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF6F9F8), surfaceContainer = Color(0xFFE0E8E5), surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFD5E0DC), surfaceTint = Color.Transparent)
 val Gold = Color(0xFFFFB01F); val gold @Composable get() = if (isSystemInDarkTheme()) Gold else Color(0xFFE2980C)
+// The Ubuntu font in a weight and width.
 @OptIn(ExperimentalTextApi::class) private fun ubuntu(w: Int, wide: Float = 100f) = Font(R.font.ubuntu_sans, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w), FontVariation.width(wide)))
 val Sans = FontFamily(ubuntu(400), ubuntu(500), ubuntu(600), ubuntu(700)); val Narrow = FontFamily(ubuntu(750, 80f))
+// The narrow, bold letters of the headings.
 fun big(size: Int, tight: Float = -.03f) = TextStyle(fontFamily = Narrow, fontWeight = FontWeight(750), fontSize = size.sp, lineHeight = (size * 1.06f).sp, letterSpacing = tight.em)
+// Gives everything inside it Juno's colours, fonts and shapes.
 @Composable fun Juno(content: @Composable () -> Unit) { val t = Typography(); val f = { s: TextStyle -> s.copy(fontFamily = Sans) }
     MaterialTheme(scheme(isSystemInDarkTheme()), shapes = Shapes(RoundedCornerShape(4.dp), RoundedCornerShape(6.dp), RoundedCornerShape(8.dp), RoundedCornerShape(12.dp), RoundedCornerShape(16.dp)),
         typography = Typography(big(56), big(46), big(38), big(34), big(30), big(26, -.02f), big(24, -.02f), f(t.titleMedium).copy(fontWeight = FontWeight.SemiBold), f(t.titleSmall).copy(fontWeight = FontWeight.SemiBold), f(t.bodyLarge).copy(lineHeight = 25.sp, letterSpacing = 0.sp), f(t.bodyMedium).copy(letterSpacing = 0.sp), f(t.bodySmall).copy(letterSpacing = 0.sp), f(t.labelLarge).copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp), f(t.labelMedium), f(t.labelSmall)), content = content) }
@@ -46,6 +50,7 @@ fun whole(x: LayoutCoordinates): Rect { val p = x.positionInRoot(); return Rect(
     Canvas(mod.size(size)) { val t = a?.value ?: 0f; val e = FastOutSlowInEasing.transform((t / .7f).coerceIn(0f, 1f)); val s = this.size.minDimension; val k = 1 - .28f * kotlin.math.sin(e * Math.PI.toFloat())
         if (s <= 0f) return@Canvas; if (glow) drawCircle(Brush.radialGradient(listOf(color.copy(alpha = .30f), Color.Transparent), center, s * .72f), s * .72f)
         drawContext.transform.apply { rotate(e * 180, center); scale(k, k, center) }; drawPath(starPath(s, center), color) } }
+// The outline of the star, for drawing.
 fun starPath(s: Float, c: Offset) = Path().apply { val r = s / 2; val n = r * .125f; val m = r * .32f; moveTo(c.x, c.y - r); listOf(1f to -1f, 1f to 1f, -1f to 1f, -1f to -1f).forEachIndexed { i, (x, y) -> if (i % 2 == 0) cubicTo(c.x + x * n, c.y + y * m, c.x + x * m, c.y + y * n, c.x + x * r, c.y) else cubicTo(c.x + x * m, c.y + y * n, c.x + x * n, c.y + y * m, c.x, c.y + y * r) }; close() }
 /** What it is doing now, next to the turning star. A light runs over the words. */
 @Composable fun Now(t: String) = Row(Modifier.padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) { val f = LocalFlight.current; DisposableEffect(Unit) { onDispose { f.to = null } }; key(f.landed) { Star(22.dp, Modifier.onGloballyPositioned { f.to = whole(it) }.alpha(if (f.on) 0f else 1f), turning = !f.on, glow = true) }; Spacer(Modifier.width(12.dp))
@@ -54,7 +59,9 @@ fun starPath(s: Float, c: Offset) = Path().apply { val r = s / 2; val n = r * .1
 
 // ---------- compacting: the chat's lines spiral into the star, and short notes come out. app.js on the laptop draws the same scene ----------
 private val LINES = listOf(floatArrayOf(-.44f, -.40f, .30f), floatArrayOf(.16f, -.29f, .28f), floatArrayOf(-.44f, -.17f, .38f), floatArrayOf(-.44f, -.05f, .22f), floatArrayOf(.22f, .06f, .22f), floatArrayOf(-.44f, .17f, .34f), floatArrayOf(.10f, .29f, .34f), floatArrayOf(-.44f, .40f, .26f))
+// Lets a number from 0 to 1 start and end gently.
 private fun ease(x: Float) = x.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+// Draws one moment of compacting: the lines of the chat spiral into the star, and short notes come out.
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.scene(t: Float, ink: Color, gold: Color) { // t: 0 to 1, one round
     val u = density; val mid = center; val w = minOf(size.width, 620 * u); val out = 1 - ((t - .94f) / .06f).coerceAtLeast(0f); var fed = 0f; var hit = 0f  // nothing jumps: each line that arrives adds its bit over a moment, and the next one takes over while it still does
     LINES.indices.forEach { i -> val x = (t - .43f - i * .042f) / .11f; fed += ease(x); hit += ease(x / .3f) * (1 - ease((x - .3f) / .7f)) }; val home = ease((t - .92f) / .08f); val late = ease((t - .74f) / .06f); val burst = ((t - .76f) / .2f).coerceIn(0f, 1f); val pi = Math.PI.toFloat()
@@ -96,6 +103,7 @@ private val HEAD = Regex("^#{1,6} "); private val ITEM = Regex("^\\s*([-*+]|\\d+
 private val INLINE = Regex("(`+)(.+?)\\1|\\*\\*(.+?)\\*\\*|~~(.+?)~~|(?<![\\w*])\\*(?!\\s)([^*\\n]+?)(?<!\\s)\\*(?![\\w*])|\\[([^\\]\\n]+)]\\((https?://[^\\s)]+)\\)|(https?://[^\\s<>\"')\\]]+[^\\s<>\"')\\].,;:!?])", RegexOption.DOT_MATCHES_ALL)
 /** Bold, italic, code and links. A tap on a link shows its whole address first. */
 fun inline(t: String, ink: Color, code: Color, open: (String) -> Unit): AnnotatedString = buildAnnotatedString { put(t, ink, code, open) }
+// Adds a line of text with bold, code and links.
 private fun AnnotatedString.Builder.put(t: String, ink: Color, code: Color, open: (String) -> Unit) { var at = 0
     for (m in INLINE.findAll(t)) { append(t.substring(at, m.range.first)); at = m.range.last + 1; val g = m.groups
         when { g[2] != null -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = code, fontSize = .92.em)) { append(g[2]!!.value) }
@@ -122,6 +130,7 @@ private fun AnnotatedString.fading(shown: Int, born: List<Pair<Int, Long>>, now:
 /** A link from a page or from the model: its whole address first. */
 @Composable fun LinkDialog(u: String, close: () -> Unit) { val c = LocalContext.current; AlertDialog(close, { TextButton({ close(); try { c.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: ActivityNotFoundException) { } }) { Text("Open") } }, dismissButton = { TextButton({ copy(c, u); close() }) { Text("Copy") } }, title = { Text("Open this page?") }, text = { Text(u) }) }
 fun copy(c: Context, t: String) = c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Juno", t))
+// Draws one part of an answer: a heading, list, table, note, code or paragraph.
 @Composable private fun Drawn(p: Part, fade: ((AnnotatedString, Color) -> AnnotatedString)?, open: (String) -> Unit) { val ink = MaterialTheme.colorScheme.onSurface; val blue = MaterialTheme.colorScheme.secondary; val back = MaterialTheme.colorScheme.surfaceContainer; val soft = MaterialTheme.colorScheme.onSurfaceVariant; val c = LocalContext.current
     val words = @Composable { s: String -> val a = remember(s, blue) { inline(s, blue, back, open) }; fade?.invoke(a, ink) ?: a }; val body = MaterialTheme.typography.bodyLarge
     when (p.kind) {

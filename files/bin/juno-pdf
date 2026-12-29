@@ -13,6 +13,7 @@ p{margin:0 0 2.500mm;orphans:3;widows:3}ul,ol{margin:0 0 3mm;padding-left:5.500m
 table{border-collapse:collapse;width:100%;margin:2mm 0 5mm;font-size:9.500pt;line-height:1.38}thead{display:table-header-group}tr{break-inside:avoid}th,td{text-align:left;vertical-align:top;padding:1.900mm 2.600mm;border-bottom:.2mm solid #cbd7d3;overflow-wrap:normal;word-break:normal;hyphens:manual}th{background:#12323a;color:#fff;font-weight:650;vertical-align:bottom}tbody tr:nth-child(even) td{background:#f2f6f4}td:first-child{font-weight:600}td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}table.wide{font-size:8.300pt}table.wide th,table.wide td{padding:1.500mm 1.700mm}td.k,th.k{white-space:nowrap}
 blockquote,.note,.tip{margin:2mm 0 4mm;padding:2.500mm 4mm;border-left:1mm solid #e2980c;background:#fbf5e6;break-inside:avoid}.tip{border-color:#2c7a68;background:#eaf4f0}blockquote p:last-child{margin:0}code,pre{font-family:'Ubuntu Sans Mono',monospace;font-size:9pt;background:#eef2ee}code{padding:0 1mm}pre{padding:3mm 4mm;white-space:pre-wrap;break-inside:avoid}pre code{padding:0;background:none}img{max-width:100%;max-height:150mm;display:block;margin:2mm 0 4mm}.small,small{font-size:8.800pt;color:#5b6d6e}input{margin-right:2mm}"""
 PIC = re.compile(r"!\[[^\]]*\]\(\s*(?:<([^>\n]+)>|((?:[^()\n]|\([^()\n]*\))+?))(?:\s+\"[^\"\n]*\")?\s*\)")  # the path may hold spaces and brackets, as the names of screenshots do
+# The full path of a picture named in a document, looked up from the document's own folder. Empty if there is no such file.
 def where(src, base): return next((p for x in (src, urllib.parse.unquote(src)) if os.path.isfile(p := os.path.realpath(os.path.join(base, os.path.expanduser(re.sub(r"^file://", "", x.strip())))))), "")
 def missing(t, base="."):
     """The pictures that a text names and that can't be put in."""
@@ -22,8 +23,10 @@ def picture(src, base):
     p = where(src, base); e = os.path.splitext(p)[1].lower().lstrip(".").replace("jpg", "jpeg")
     if e not in ("png", "jpeg", "webp", "gif") or "/." in p or not os.path.isfile(p) or os.path.getsize(p) > 30 << 20: return ""
     return f'<img src="data:image/{e};base64,{base64.b64encode(open(p, "rb").read()).decode()}">'
+# Turns bold, italics, code, links and pictures inside a line of Markdown into HTML.
 def inline(t, base="."):
     keep = []
+    # Puts a finished piece aside and leaves a number in its place, so that later steps don't change it.
     def put(h): keep.append(h); return f"\0{len(keep) - 1}\0"
     t = re.sub(r"`([^`]+)`", lambda m: put("<code>" + html.escape(m[1]) + "</code>"), t); t = PIC.sub(lambda m: put(picture(m[1] or m[2], base)), t)
     t = html.escape(t, quote=False); t = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", lambda m: f'<a href="{html.escape(html.unescape(m[2]))}">{m[1]}</a>', t); t = re.sub(r"&lt;br\s*/?&gt;", "<br>", t); t = re.sub(r"(?<![\"'>=\w])(https?://[^\s<>\"\0]*[^\s<>\"\0.,;:!?)*])", lambda m: put(f'<a href="{m[1]}">{m[1]}</a>'), t)
@@ -35,6 +38,7 @@ def table(rows, head):
         c = [plain(r[i]) for r in body if plain(r[i])]; num = bool(c) and all(re.fullmatch(r"[~≈]?\s*[₹$€£]?\s*-?[\d.,]+\s*(?:%|[a-zA-Z°/]{0,4})", x) for x in c); short = bool(c) and max(map(len, c)) <= (18 if n < 5 else 12); cls.append(" ".join(["n"] * num + ["k"] * (short and not num)))
     cell = lambda t, r: "<tr>" + "".join(f'<{t} class="{cls[i]}">{x}</{t}>' for i, x in enumerate(r)) + "</tr>"
     return f'<table class="{"wide" if n > 4 else ""}">' + ("<thead>" + cell("th", rows[0]) + "</thead>" if head else "") + "<tbody>" + "".join(cell("td", r) for r in body) + "</tbody></table>"
+# Turns a whole Markdown text into HTML: headings, lists, tables, notes, code and paragraphs.
 def markdown(t, base="."):
     out, l, i = [], t.replace("\r", "").split("\n"), 0; item = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$"); row = lambda x: [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", x.strip().strip("|"))]
     while i < len(l):
@@ -73,7 +77,9 @@ def markdown(t, base="."):
 class Clean(html.parser.HTMLParser):
     """Only the structure of an HTML file: its own styles, scripts and addresses of pictures stay out."""
     OK = set("h1 h2 h3 h4 p ul ol li b strong i em u s br hr table thead tbody tr th td blockquote div span small code pre a sup sub".split()); VOID = {"br", "hr"}
+    # Starts with nothing collected yet. base: the folder that pictures are looked up in.
     def __init__(self, base): super().__init__(convert_charrefs=True); self.o, self.skip, self.base, self.t = [], 0, base, None
+    # Takes over the start of an allowed element. Scripts, styles and frames are skipped, and tables are collected first.
     def handle_starttag(self, t, a):
         a = dict(a)
         if t in ("style", "script", "head", "title", "svg", "iframe", "object"): self.skip += 1; return
@@ -87,17 +93,21 @@ class Clean(html.parser.HTMLParser):
             if t in ("thead", "tbody", "table"): return
         if t == "img": self.put(picture(a.get("src") or "", self.base))
         elif t in self.OK: self.put(f"<{t}" + (f' class="{a["class"]}"' if a.get("class") in ("note", "tip", "small") else "") + (f' href="{html.escape(a["href"])}"' if t == "a" and re.match(r"https?://", a.get("href") or "") else "") + ">")
+    # Takes over the end of an element. A finished table is laid out in one go.
     def handle_endtag(self, t):
         if t in ("style", "script", "head", "title", "svg", "iframe", "object"): self.skip = max(0, self.skip - 1); return
         if self.skip: return
         if t == "table" and self.t is not None: r, h = self.t; self.t = None; r = [x for x in r if x]; self.o.append(table(r, h) if r else ""); return
         if self.t is not None and t in ("tr", "td", "th", "thead", "tbody"): return
         if t in self.OK and t not in self.VOID: self.put(f"</{t}>")
+    # Takes over the text between elements, made safe for HTML.
     def handle_data(self, d):
         if not self.skip: self.put(html.escape(d, quote=False))
+    # Adds a piece to the page, or to the table cell that is open.
     def put(self, h):
         if self.t is None: self.o.append(h)
         elif self.t[0] and self.t[0][-1]: self.t[0][-1][-1] += h
+# Makes the PDF: turns the text into a page with Juno's layout and prints it with a browser that nobody sees.
 def make(out, text, title="", kind="md", base="."):
     if kind == "html": c = Clean(base); c.feed(text); c.close(); body = "".join(c.o)
     else: body = markdown(text, base)

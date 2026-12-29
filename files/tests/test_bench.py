@@ -4,12 +4,18 @@ sys.dont_write_bytecode = True; T = tempfile.mkdtemp(); os.environ.update(QWEN_C
 l = importlib.machinery.SourceFileLoader("juno", H + "/../bin/qwen-chat-link"); C = importlib.util.module_from_spec(importlib.util.spec_from_loader("juno", l)); l.exec_module(C)
 l = importlib.machinery.SourceFileLoader("bench", H + "/../bin/juno-bench"); X = importlib.util.module_from_spec(importlib.util.spec_from_loader("bench", l)); l.exec_module(X); X.setup(C.Names()); C.BENCH = X
 C.changed = lambda *a: None; C.CHATS = T + "/chats"; front = {"app": "Google Chrome", "title": "Today – Hill News – Practice - Google Chrome", "front": True, "box": [0, 0, 1000, 1000], "at": [0, 0]}; did = []
+# Stands in for the screen and notes every step.
 class Hand:
+    # Notes the step and shows the prepared window.
     def __call__(s, **q): did.append(q); return {"image": "", "windows": [dict(front)], "at": [0, 0], "screen": 1, "screens": 1, "box": [0, 0, 1000, 1000], "front": True}
+    # No name at the pointer is needed here.
     def tell(s, *a): pass
+    # Nothing to close.
     def close(s): pass
 C.local_models = lambda: [{"id": "m", "name": "M", "photos": True, "room": 9000}, {"id": "blind", "name": "Blind", "photos": False, "room": 9000}]; C.HAND = Hand(); X.time.sleep = lambda n, s=time.sleep: s(min(n, .01))
+# A practice chat with a made-up task.
 def talk(policy=lambda n: True): t = X.Practice({"id": "0" * 16, "title": "", "created": 0, "updated": 0, "model": "m", "room": 9000, "tools": ["screen"], "deep": False, "ask": True, "_test": True, "ms": [{"role": "user", "content": "x"}]}); t.begin(policy); return t, {"think": "", "text": "", "doing": "", "stop": False, "hand": True, "screen": True, "steer": []}
+# Whether something is refused, as it should be.
 def refused(f, *e):
     try: f(); return False
     except (e or (RuntimeError,)): return True
@@ -27,6 +33,7 @@ for n in ("mail_draft", "run_command", "file_write", "memory_save", "schedule", 
 front.update(title="Today – Hill News – Practice - Google Chrome", box=[0, 0, 500, 1000]); g = C.HAND(op="look"); g["windows"].append({"app": "Files", "title": "Home", "front": False, "box": [500, 0, 1000, 1000], "at": [0, 0]}); assert refused(lambda: t.right_spot(r, g, 700, 500, "x")) and t.right_spot(r, g, 200, 500, "x") == "Google Chrome"
 # the sites keep what was done, each its own
 s = X.Sites(("127.0.0.1", 0), X.Page); threading.Thread(target=s.serve_forever, daemon=True).start()
+# Sends a request to one of the practice sites.
 def web(host, path, d=None): return urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{s.server_port}{path}", None if d is None else json.dumps(d).encode(), {"Host": host}), timeout=5).read()
 web("aim.test", "/state", {"a": 1}); web("evil.example", "/state", {"b": 1}); web("aim.test", "/did", {"what": "press", "key": "Grid"}); assert json.loads(web("aim.test", "/state")) == {"a": 1} and json.loads(web("quicknotes.test", "/state")) == {} and X.pressed() == ["Grid"] and set(X.STATE) == {"aim.test"}
 page = web("aim.test", "/").decode(); assert all(f"'{x}': [" in page for x in X.SITES) and all(f"['{x}'" in page for x in X.TOOLS)
@@ -81,7 +88,9 @@ assert C.going_on()["screen"] == {"id": "1" * 16, "title": "Songs", "doing": "Cl
 w = threading.Thread(target=lambda: refused(lambda: t.consent(r, "Allow this", "Pay", "", True, {"yes": "Allow", "no": "No"}), C.Refused)); w.start(); e = time.time() + 3
 while not C.ASKED and time.time() < e: time.sleep(.005)
 x = C.going_on()["asks"]; assert len(x) == 1 and x[0]["chat"] == "Songs" and x[0]["ask"]["words"]["yes"] == "Allow" and x[0]["ask"]["all"] is False
+# Stands in for the connection to an app.
 class Out:
+    # Takes an answer and lets it go.
     def put(s, e): pass
 C.op_decide({"ask": x[0]["ask"]["id"], "decision": "reject"}, "phone", Out()); w.join(3); assert C.going_on()["asks"] == []; r["stop"] = True; assert C.going_on()["screen"] is None; C.USING.release()
 print("ok"); sys.stdout.flush(); os._exit(0)

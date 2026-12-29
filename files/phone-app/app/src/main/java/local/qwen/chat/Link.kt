@@ -20,6 +20,7 @@ import org.json.JSONObject
 /** Small private store. Everything is encrypted with a key that never leaves the phone's secure hardware. */
 class Store(c: Context) {
     private val p = c.getSharedPreferences("chat-link", Context.MODE_PRIVATE)
+    // The key that locks everything saved here. It lives in the phone's secure hardware and can't be read out.
     private fun key(): AesKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey("chat-link", null) as? AesKey)?.let { return it }
@@ -29,11 +30,13 @@ class Store(c: Context) {
             generateKey()
         }
     }
+    // Saves something encrypted, or deletes it.
     operator fun set(n: String, v: String?) {
         if (v == null) { p.edit().remove(n).apply(); return }
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         p.edit().putString(n, Base64.encodeToString(c.iv + c.doFinal(v.toByteArray()), Base64.NO_WRAP)).apply()
     }
+    // Reads something and decrypts it. None if that isn't possible.
     operator fun get(n: String): String? = try {
         p.getString(n, null)?.let { val b = Base64.decode(it, Base64.NO_WRAP)
             String(Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, 12)) }.doFinal(b, 12, b.size - 12)) }
@@ -51,12 +54,14 @@ class Link(private val context: Context, val store: Store) {
     val route = MutableStateFlow("")
     val laptop get() = store["laptop"]
 
+    // This phone's end of the link, with a key of its own that is made at the first start.
     private suspend fun endpoint(): Endpoint = ep ?: run {
         IrohAndroid.installAndroidContext(context.applicationContext)
         val k = store["key"]?.let { Base64.decode(it, Base64.NO_WRAP) } ?: SecretKey.generate().toBytes().also { store["key"] = Base64.encodeToString(it, Base64.NO_WRAP) }
         Endpoint.bind(EndpointOptions(preset = presetN0(), secretKey = k)).also { ep = it }
     }
 
+    // The open connection to the laptop, or a new one. Only one is opened at a time.
     private suspend fun connection(id: String, relay: String?): Connection = lock.withLock {
         conn?.takeIf { it.closeReason() == null }?.let { return it }
         route.value = ""
@@ -66,8 +71,11 @@ class Link(private val context: Context, val store: Store) {
         catch (x: IrohException) { throw LinkError("Can't reach your laptop. Check that it is on, awake and online.") }
     }
 
+    // Notes whether the connection is direct or goes through a helper server.
     fun seeRoute() { route.value = try { conn?.takeIf { it.closeReason() == null }?.paths()?.firstOrNull { it.isSelected }?.let { if (it.isRelay) "Encrypted, through a helper server" else "Encrypted, direct to your laptop" } ?: "" } catch (e: Exception) { "" } }
+    // Hangs up.
     fun drop() { val c = conn; conn = null; try { c?.close(0L, "bye".toByteArray()) } catch (e: Exception) { } }
+    // Tells the link that the phone changed networks.
     suspend fun networkChanged() { try { ep?.networkChange() } catch (e: CancellationException) { throw e } catch (e: Throwable) { } }  // it only hurries the reconnecting: if it fails, the next request connects anew
 
     /** Sends one request and passes on each event. Safe to repeat: a send carries a one-time number the laptop checks. */
@@ -104,6 +112,7 @@ class Link(private val context: Context, val store: Store) {
         }
     }.flowOn(Dispatchers.IO)
 
+    // Pairs with the laptop: reads the code, sends its secret, and keeps the laptop's key.
     suspend fun pair(code: String, name: String) {
         val p = code.trim().split("|")
         if (p.size != 4 || p[0] != "QWENCHAT1") throw LinkError("That isn't a Juno code.")
@@ -111,5 +120,6 @@ class Link(private val context: Context, val store: Store) {
         val r = call("pair", "secret" to p[2], "name" to name, to = p[1] to relay).last()
         store["relay"] = relay; store["name"] = r.optString("laptop", "your laptop"); store["laptop"] = p[1]
     }
+    // Forgets the laptop.
     fun forget() { drop(); store["laptop"] = null; store["relay"] = null }
 }

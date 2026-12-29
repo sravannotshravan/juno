@@ -20,6 +20,7 @@ except GLib.Error: VERSION = "?"
 KEYS = {"enter": 0xff0d, "return": 0xff0d, "tab": 0xff09, "escape": 0xff1b, "esc": 0xff1b, "backspace": 0xff08, "delete": 0xffff, "del": 0xffff, "insert": 0xff63, "home": 0xff50, "end": 0xff57, "pageup": 0xff55, "pagedown": 0xff56,
         "left": 0xff51, "up": 0xff52, "right": 0xff53, "down": 0xff54, "space": 0x20, "ctrl": 0xffe3, "control": 0xffe3, "shift": 0xffe1, "alt": 0xffe9, "super": 0xffeb, "win": 0xffeb, "meta": 0xffeb, "menu": 0xff67, "plus": 0x2b, "minus": 0x2d, "comma": 0x2c, "period": 0x2e, "dot": 0x2e, "semicolon": 0x3b, "slash": 0x2f, "backslash": 0x5c, "equal": 0x3d, "question": 0x3f, "grave": 0x60, "print": 0xff61, "printscreen": 0xff61, **{f"numberpad{i}": 0xffb0 + i for i in range(10)}, **{f"f{i}": 0xffbd + i for i in range(1, 13)}}
 
+# The installed apps that show up in the app list.
 def apps(): return [a for a in Gio.AppInfo.get_all() if a.should_show()]
 def app_id(unit):
     """Which app a unit of the desktop belongs to, from the name it gives it."""
@@ -65,6 +66,7 @@ def heard():
         for w in out:
             if f["front"] and w["title"] == f["title"]: w["front"] = True
     return out
+# Whether two names mean the same app, such as "Edge" and "Edge Browser".
 def same_app(a, b): a, b = a.lower().strip(), b.lower().strip(); return bool(a and b) and (a == b or a.startswith(b) or b.startswith(a))
 def browser(name=None):
     """The browser with this name, or the user's usual one."""
@@ -123,13 +125,16 @@ def apart(name, *cmd):
     try: return subprocess.run(["/usr/bin/systemd-run", "--user", "--quiet", "--collect", "-p", "ExitType=cgroup", f"--unit=app-qwen-{re.sub('[^A-Za-z0-9_.]', '_', name)}-{secrets.token_hex(4)}", *cmd], capture_output=True, timeout=10).returncode == 0
     except (OSError, subprocess.TimeoutExpired): return False
 
+# Sees and controls the screens, with the permission the user gave once in GNOME.
 class Screen:
+    # Connects to the desktop, and ends the program at once when the user takes over the mouse or keyboard.
     def __init__(self):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION); self.session = None; self.views = []; self.on = 0; self.pipe = []; self.tune = None; self.at = None; self.dark = False
         self.bus.signal_subscribe("org.gnome.Shell", "local.qwen.Cursor", "Takeover", "/local/qwen/Cursor", None, 0, lambda *_: os._exit(TAKEN))  # the user took the mouse or keyboard: ends in the middle of whatever it is doing, and with it goes the desktop's permission to control anything
         threading.Thread(target=GLib.MainLoop().run, daemon=True).start()
         try: self.call("org.freedesktop.host.portal.Registry", "Register", "(sa{sv})", (APP, {}))  # so the desktop can say who is asking
         except GLib.Error: pass
+    # Sends a request to GNOME's remote desktop service.
     def call(self, iface, method, sig, args, reply=None): return self.bus.call_sync(DEST, PATH, iface, method, GLib.Variant(sig, args), reply, 0, 10000, None)
     def tag(self, method, sig, *a):
         """Tells the desktop's part, which draws the name and a few words at the pointer. Without it everything works the same, only unseen."""
@@ -152,9 +157,11 @@ class Screen:
             if code: raise RuntimeError("Screen control was not allowed on the laptop.")
             return r
         finally: self.bus.signal_unsubscribe(sub)
+    # Whether the laptop's screen is locked.
     def locked(self):
         try: return self.bus.call_sync("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver", "GetActive", None, None, 0, 3000, None).unpack()[0]
         except GLib.Error: return False
+    # Asks GNOME for the screens, the pointer and the keyboard. Uses the saved permission if there is one.
     def open(self):
         if self.locked(): raise RuntimeError("The laptop's screen is locked, so it can't be seen or used. The user has to unlock it at the laptop.")
         if self.session: return
@@ -179,9 +186,11 @@ class Screen:
             view = {"node": node, "size": p.get("size"), "at": tuple(p.get("position") or (0, 0)), "sample": None, "new": threading.Event()}
             o, fds = self.bus.call_with_unix_fd_list_sync(DEST, PATH, SC, "OpenPipeWireRemote", GLib.Variant("(oa{sv})", (s, {})), None, 0, 10000, None, None); fd = fds.get(o.unpack()[0])  # a connection of its own for each screen: they can't share one
             g = Gst.parse_launch(f"pipewiresrc fd={fd} path={node} always-copy=true ! video/x-raw,format=(string){{BGRx,BGRA,RGBx,RGBA}} ! appsink name=a max-buffers=1 drop=true sync=false emit-signals=true")
+            # Keeps the newest picture of this screen whenever GNOME sends one.
             def new(sink, view=view): view["sample"] = sink.emit("pull-sample"); view["new"].set(); return Gst.FlowReturn.OK
             g.get_by_name("a").connect("new-sample", new); g.set_state(Gst.State.PLAYING); self.pipe.append(g); self.views.append(view)
         self.session = s; self.key(0xffe1, 1); self.key(0xffe1, 0); time.sleep(.4)  # the very first key of a new session gets lost: make it a lone Shift
+    # GNOME ended the session, so the pictures stop too.
     def closed(self):
         self.session = None
         for g in self.pipe: g.set_state(Gst.State.NULL)
@@ -206,10 +215,12 @@ class Screen:
             keys = [a] * last + [b] * k if k <= last / 2 else [b] * last + [a] * (last - k)
             for d in keys: self.press("super+shift+" + d); time.sleep(.45)
         self.on = n - 1; self.move(995, 500); time.sleep(.4)
+    # Takes a picture of a screen with Juno's own name tag hidden.
     def shot(self, n=None):
         self.blind(True)
         try: return self.take(n)
         finally: self.blind(False)
+    # Waits for a fresh picture of the chosen screen and gives it back.
     def take(self, n=None):
         if n is not None:
             n = self.which(n)
@@ -235,11 +246,13 @@ class Screen:
         came = False
         for d in (1, -1, 1, -1): v["new"].clear(); self.do("NotifyPointerMotion", "dd", float(d), 0.0); came = v["new"].wait(.25) or came
         return came
+    # Turns the newest picture from GNOME's format into an ordinary one.
     def newest(self, v):
         s = v["sample"]; c = s.get_caps().get_structure(0); w, h, fmt = c.get_value("width"), c.get_value("height"), c.get_value("format"); b = s.get_buffer(); ok, m = b.map(Gst.MapFlags.READ)
         try: im = Image.frombuffer("RGB", (w, h), bytes(m.data), "raw", {"BGRx": "BGRX", "BGRA": "BGRX", "RGBx": "RGBX", "RGBA": "RGBX"}[fmt], len(m.data) // h, 1)
         finally: b.unmap(m)
         return im
+    # Very small grey versions of all screens, without the clock, to see quickly whether anything moves.
     def small(self): return [v["sample"] and self.newest(v).convert("L").resize((96, 54), Image.BOX).crop((0, 3, 96, 54)).tobytes() for v in self.views]  # without the clock
     def settle(self, least=.25, most=1.2):
         """Waits until the screen stands still, such as after a scroll that glides."""
@@ -287,7 +300,9 @@ class Screen:
         im = self.full.crop((round(l), round(t), round(l + pw), round(t + ph))); k = min(1.5, WIDE / im.width, WIDE / im.height); im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
         o = io.BytesIO(); im.save(o, "JPEG", quality=80 if share == 1 and tall in (None, 1) else 85)  # the whole screen: byte for byte the picture that the model has just seen, so that it needs no new reading
         return {"image": base64.b64encode(o.getvalue()).decode(), "box": [l / w * 1000, t / h * 1000, (l + pw) / w * 1000, (t + ph) / h * 1000]}
+    # Sends one pointer or keyboard event to GNOME.
     def do(self, method, sig, *a): self.call(RD, method, "(oa{sv}" + sig + ")", (self.session, {}, *a))
+    # Moves the pointer to a place from 0 to 1000 across and down, and corrects GNOME's fault on scaled screens.
     def move(self, x, y, slide=False):
         v = self.views[self.on]; x, y = float(x), float(y)
         if not (0 <= x <= 1000 and 0 <= y <= 1000): raise RuntimeError("x and y go from 0 to 1000.")
@@ -315,6 +330,7 @@ class Screen:
             if down: self.do("NotifyPointerButton", "iu", 0x110, 0); time.sleep(.05)
             if hold: self.key(hold, 0)
         self.played()
+    # The size a screen is shown in, after scaling.
     def shown(self, v): return v["size"] or self.pixels(v)
     def pixels(self, v):
         """The size of the picture as it is right now. On a scaled screen it is larger than the size that the pointer is counted in."""
@@ -333,8 +349,11 @@ class Screen:
             if all(.2 < i < 5 for i in r) and .8 < l[0] < 1.25 and .8 < l[2] < 1.25 and abs(l[1]) < 100 and abs(l[3]) < 100: line, reach = l, r
         except (KeyError, TypeError, ValueError): pass
         return line, reach
+    # The name under which the correction of a screen is saved: its sizes and the GNOME version.
     def name(self, v): return "{}x{} shown as {}x{}, GNOME {}".format(*self.pixels(v), *self.shown(v), VERSION)
+    # Presses a key down or lets it go.
     def key(self, k, down): self.do("NotifyKeyboardKeysym", "iu", k, down)
+    # Presses a combination of keys, such as ctrl+l, and lets them all go again.
     def press(self, combo):
         ks = []
         for p in re.split(r"\s*\+\s*", combo.strip().lower()):
@@ -345,6 +364,7 @@ class Screen:
             for k in ks: self.key(k, 1); time.sleep(.02)
         finally:
             for k in reversed(ks): self.key(k, 0)
+    # Puts in text through the clipboard, and brings back what was on it before.
     def paste(self, t):
         try: old = subprocess.run(["wl-paste", "-n", "-t", "text"], capture_output=True, timeout=3).stdout
         except Exception: old = b""
@@ -362,6 +382,7 @@ class Screen:
             self.press("escape"); time.sleep(.1); self.press("escape")
             put(old, *(("-t", kind) if kind.startswith("image/") else ())) if old else run("wl-copy", "--clear")
         return {"url": got if re.fullmatch(r"https?://\S{3,8000}", got) else ""}
+    # Carries out one step: looks, clicks, types, scrolls, drags, or opens an app or link.
     def act(self, q):
         op = q["op"]
         if op == "address": return self.address()
@@ -445,6 +466,7 @@ class Screen:
                 while not shell() and time.time() < e: time.sleep(.1)
             time.sleep(.6)
             if shell(): break  # still there: it was not just closing
+    # Opens an app by its name, or brings it to the front if it is open already.
     def app(self, name):
         w = name.strip().lower(); l = apps(); key = lambda a: (a.get_display_name() or a.get_name() or "").lower()
         f = [a for a in l if key(a) == w] or [a for a in l if key(a).startswith(w)] or [a for a in l if w in key(a) or w in (a.get_id() or "").lower() or w == os.path.basename(a.get_executable() or "")]
@@ -471,6 +493,7 @@ class Screen:
         if not f or not apart((a.get_id() or n).removesuffix(".desktop"), "/usr/bin/gio", "launch", f): a.launch([], None)
         return {"name": n, "there": there}
 
+# Waits for steps from Juno, one line each, and answers each with a line. Also lists the apps, or asks for the permission.
 def main():
     if "--apps" in sys.argv:
         b = Gio.AppInfo.get_default_for_uri_scheme("https"); print(json.dumps({"apps": sorted({a.get_display_name() for a in apps()}, key=str.lower), "browser": b.get_display_name() if b else ""}, ensure_ascii=False)); return

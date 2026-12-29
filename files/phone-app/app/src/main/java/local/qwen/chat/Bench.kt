@@ -21,6 +21,7 @@ import org.json.JSONObject
 private val soft @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 private val small @Composable get() = MaterialTheme.typography.bodySmall
 val halt = Color(0xFFC62828)
+// Seconds as minutes and seconds.
 private fun clock(s: Double) = if (s >= 60) "${(s / 60).toInt()} min ${Math.round(s) % 60} s" else "${Math.round(s)} s"
 
 /** The bar at the top of every page while Juno uses the laptop's screen. */
@@ -32,17 +33,24 @@ private fun clock(s: Double) = if (s >= 60) "${(s / 60).toInt()} min ${Math.roun
 /** The test bench. The test runs on the laptop's own screen; bench() in app.js shows the same. */
 class Bench(private val m: Model) {
     var d by mutableStateOf<JSONObject?>(null); var note by mutableStateOf(""); var old by mutableStateOf(false); var on by mutableStateOf(""); var every by mutableStateOf(false); var full by mutableStateOf(false); var silent by mutableStateOf(m.set.getBoolean("silent", false))
+    // Takes over how the test stands.
     private fun got(r: JSONObject) { val l = r.getJSONArray("models").objects().map { it.getString("id") }; if (on !in l) on = l.firstOrNull() ?: ""; if (r.toString() != d?.toString()) d = r }
+    // Asks for that again and again while the page is open.
     suspend fun run() { while (m.paired) { try { got(m.one("bench")) } catch (e: Throwable) { val w = m.fail(e); if ("needs an update" in w || "Unknown" in w) { old = true; return } else if (d == null) note = w }; delay(1800) } }
+    // Starts or stops a test, or empties the scoreboard.
     fun go(what: String, vararg q: Pair<String, Any?>) { note = ""; m.viewModelScope.launch { try { got(m.one("bench", "do" to what, *q)) } catch (e: Throwable) { note = m.fail(e) } } }
 }
 
+// One finished task with its result.
 @Composable private fun Did(t: JSONObject) { val ok = t.getBoolean("ok"); Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(true) { }, Arrangement.spacedBy(12.dp)) {
     Icon(if (ok) R.drawable.ic_check else R.drawable.ic_close, if (ok) "Solved" else "Missed", Modifier.size(20.dp), if (ok) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error)
     Column(Modifier.weight(1f)) { Text(t.getString("name")); if (t.optString("say").isNotEmpty()) Text(t.getString("say"), style = small, color = soft); if (t.optString("why").isNotEmpty()) Text(t.getString("why"), style = small, color = MaterialTheme.colorScheme.error) }; Text("${clock(t.getDouble("sec"))}, ${t.getInt("steps")} steps", style = small, color = soft) } }
+// A coloured icon.
 @Composable private fun Icon(id: Int, what: String?, mod: Modifier, c: Color) = androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(id), what, mod, c)
+// A bar from 0 to 1.
 @Composable private fun Meter(x: Float) = LinearProgressIndicator({ x.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp).height(7.dp), color = gold, trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .14f), drawStopIndicator = {})
 
+// The page of the test bench: the choices, the running test and the scoreboard.
 @Composable fun BenchPage(b: Bench, m: Model) { val life = LocalLifecycleOwner.current; LaunchedEffect(life) { life.repeatOnLifecycle(Lifecycle.State.STARTED) { b.run() } }; var sure by remember { mutableStateOf(false) }; var wipe by remember { mutableStateOf(false) }; val d = b.d
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         Text("Juno gets random tasks for practice websites and apps on your laptop, such as booking a hotel, ordering groceries or sorting files, and has to carry them out. Nothing real is touched, and its questions are answered by the test.", color = soft)

@@ -6,7 +6,9 @@ The window is a browser window without the browser around it, with a profile of 
 import json, os, secrets, socket, subprocess, sys, time
 HOME = os.path.expanduser("~"); CONF = os.environ.get("QWEN_CHAT_DIR") or HOME + "/.config/qwen-chat"; PORT = int(os.environ.get("JUNO_PORT") or 8791); DATA = HOME + "/.local/share/juno-window"
 BROWSERS = ("/usr/bin/microsoft-edge", "/usr/bin/google-chrome", "/usr/bin/chromium")
+# Shows a short message on the desktop.
 def tell(t): subprocess.run(["/usr/bin/notify-send", "-a", "Juno", "-i", "juno", "Juno", t])
+# Whether Juno's service answers on its port.
 def up():
     with socket.socket() as s: s.settimeout(1); return s.connect_ex(("127.0.0.1", PORT)) == 0
 def ticket():
@@ -14,6 +16,7 @@ def ticket():
     t = secrets.token_urlsafe(24); os.makedirs(CONF, mode=0o700, exist_ok=True); f = CONF + "/desk-ticket.json"
     with open(os.open(f + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as o: json.dump({"t": t, "until": time.time() + 60}, o)
     os.replace(f + ".tmp", f); return f"http://127.0.0.1:{PORT}/juno?t={t}"
+# Opens Juno's window. Starts the service first if it is not running, and shows a message if that fails or no suitable browser is there.
 def main():
     if not up():
         subprocess.run(["systemctl", "--user", "enable", "--now", "qwen-chat-link.service"], capture_output=True)

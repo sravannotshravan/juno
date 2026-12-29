@@ -31,6 +31,7 @@ const YOURS = 'color: #241500; font-weight: 700; font-size: 13px; padding: 4px 1
 const GRACE = 1500, NUDGE = 12;   // ms after a question or the start, when the hand is still on the mouse; and how far the mouse has to go, so that a shaking table is not a takeover
 
 export default class JunoCursor extends Extension {
+    // GNOME switches this on: listens to Juno and to the devices.
     enable() {
         this._timers = {};
         this._over = this._turnUser = false;
@@ -42,6 +43,7 @@ export default class JunoCursor extends Extension {
         this._bus.export(Gio.DBus.session, '/local/qwen/Cursor');
     }
 
+    // GNOME switches this off: removes everything from the screen.
     disable() {
         global.backend.disconnect(this._used_);
         this._hand = null;
@@ -52,6 +54,7 @@ export default class JunoCursor extends Extension {
     }
 
     // ---- what others may ask for ----
+    // Shows the name at the pointer with a few words about the step.
     SayAsync([text, kind], call) {
         const who = call.get_sender();
         if (this._over && who === this._who) {   // it was told to let go
@@ -76,6 +79,7 @@ export default class JunoCursor extends Extension {
         call.return_value(null);
     }
 
+    // Plays the click where the pointer is, up to three times.
     Click(times) {
         if (!this._root || this._leaving)
             return;
@@ -91,6 +95,7 @@ export default class JunoCursor extends Extension {
             this._after('press', 110, again);
     }
 
+    // Lists the open windows: app, title, place, and which one has the keyboard.
     Windows() {
         const tracker = Shell.WindowTracker.get_default(), focus = global.display.focus_window;
         const kinds = [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG, Meta.WindowType.UTILITY];
@@ -104,6 +109,7 @@ export default class JunoCursor extends Extension {
         }));
     }
 
+    // Brings a window to the front.
     Front(id) {
         const w = global.get_window_actors().map(a => a.meta_window).find(k => k?.get_id() === id);
         if (!w)
@@ -113,6 +119,7 @@ export default class JunoCursor extends Extension {
         return true;
     }
 
+    // Hides the name and the glow while a picture is taken, and waits until the screen has been drawn without them.
     BlindAsync([on], call) {
         this._stop('blind');
         if (!this._root || this._blind === on) {
@@ -146,6 +153,7 @@ export default class JunoCursor extends Extension {
     }
 
     // ---- what is drawn ----
+    // Puts the name and the glow on the screen.
     _show() {
         if (this._root) {
             if (this._leaving) {
@@ -198,6 +206,7 @@ export default class JunoCursor extends Extension {
     }
 
     // ---- the user's own hand ----
+    // The time in thousandths of a second.
     _now() {
         return GLib.get_monotonic_time() / 1000;
     }
@@ -207,6 +216,7 @@ export default class JunoCursor extends Extension {
         return !!d && (!!d.get_device_node() || !/^virtual /i.test(d.get_device_name() ?? ''));
     }
 
+    // Whether Juno is using the screen now, so that a touch by the user counts as taking over.
     _inControl() {
         return !!this._root && !this._over && !this._leaving && !this._ending && !this._turnUser && this._now() >= this._from;
     }
@@ -246,6 +256,7 @@ export default class JunoCursor extends Extension {
         });
     }
 
+    // Decides whether a movement came from the user: by the device, and by how far it went.
     _judge(busy) {
         const far = this._moves.reduce((a, m) => a + (m.yours && this._now() - m.at < 400 ? m.far : 0), 0), moved = this._movedAt > this._seen - 60;
         if (!this._inControl()) {
@@ -259,6 +270,7 @@ export default class JunoCursor extends Extension {
             this._takeover();
     }
 
+    // The user took over: tells Juno to stop and shows Manual takeover.
     _takeover() {
         this._over = true;
         this._bus.emit_signal('Takeover', null);
@@ -275,6 +287,7 @@ export default class JunoCursor extends Extension {
         this._leave(3000);
     }
 
+    // Keeps the name next to the pointer, on the side that has room.
     _follow(glide) {
         if (!this._root)
             return;
@@ -309,6 +322,7 @@ export default class JunoCursor extends Extension {
         this._name.style = `${this._over ? YOURS : NAME} border-radius: ${c};`;
     }
 
+    // Shows other words, and lets them fade after a while.
     _words(text) {
         if (!this._root)
             return;
@@ -356,6 +370,7 @@ export default class JunoCursor extends Extension {
         g.ease({scale_x: 1, scale_y: 1, duration: 420, mode: Clutter.AnimationMode.EASE_OUT_BACK});
     }
 
+    // Lets everything fade away after a pause.
     _leave(wait) {
         this._after('leave', wait, () => {
             if (!this._root)
@@ -365,6 +380,7 @@ export default class JunoCursor extends Extension {
         });
     }
 
+    // Removes everything at once and stops all timers.
     _drop() {
         for (const k of Object.keys(this._timers ?? {}))
             this._stop(k);
@@ -384,6 +400,7 @@ export default class JunoCursor extends Extension {
         r?.destroy();
     }
 
+    // Remembers which program talks to it, and cleans up when that program ends.
     _watch(who) {
         if (this._watching)
             Gio.bus_unwatch_name(this._watching);
@@ -411,6 +428,7 @@ export default class JunoCursor extends Extension {
     }
 
     // ---- one timer for each purpose ----
+    // Does something later, instead of what was planned under the same name.
     _after(k, ms, go, when = GLib.PRIORITY_DEFAULT) {
         this._stop(k);
         this._timers[k] = GLib.timeout_add(when, ms, () => {
@@ -420,6 +438,7 @@ export default class JunoCursor extends Extension {
         });
     }
 
+    // Cancels something that was planned.
     _stop(k) {
         if (this._timers?.[k])
             GLib.source_remove(this._timers[k]);

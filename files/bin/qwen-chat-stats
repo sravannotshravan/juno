@@ -8,25 +8,35 @@ is missing is left out or shown as --, never guessed, and nothing is read while 
 import ctypes, glob, json, os, re, sys, time
 import psutil
 GB = 1 << 30
+# Reads one small system file. None if it is not there or can't be read.
 def read(p):
     try:
         with open(p) as f: return f.read().strip()
     except (OSError, UnicodeDecodeError): return None
+# Reads a number from a system file, divided by "by" to get the usual unit.
 def num(p, by=1):
     try: return float(read(p)) / by
     except (TypeError, ValueError): return None
+# A number as text with its unit, or two dashes if it is not known.
 def show(v, unit="", n=0): return "--" if v is None else f"{v:,.{n}f}{unit}"
+# A number of bytes as readable text, such as 7.4 GB.
 def size(b): return "--" if b is None else next(f"{b / k:,.{n}f} {u}" for k, u, n in ((1e12, "TB", 2), (1e9, "GB", 1), (1e6, "MB", 1), (1e3, "kB", 0), (1, "B", 0)) if b >= k or k == 1)
+# A number of seconds as days, hours and minutes.
 def span(s): d, h, m = int(s // 86400), int(s % 86400 // 3600), int(s % 3600 // 60); return f"{d} d {h} h" if d else f"{h} h {m} min" if h else f"{m} min"
 
+# How NVIDIA's library hands over the graphics memory: all, free and used.
 class Memory(ctypes.Structure): _fields_ = [("total", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong), ("used", ctypes.c_ulonglong)]
+# How NVIDIA's library hands over how busy the card and its memory are.
 class Rates(ctypes.Structure): _fields_ = [("gpu", ctypes.c_uint), ("memory", ctypes.c_uint)]
 class Nvidia:
     """NVIDIA's library. Loaded only while someone looks, because holding it open keeps the card awake."""
+    # Looks for NVIDIA cards in the system, without waking them up.
     def __init__(self):
         self.lib, self.cards = None, []
         self.dirs = [d for d in glob.glob("/sys/bus/pci/devices/*") if read(d + "/vendor") == "0x10de" and (read(d + "/class") or "").startswith("0x03")]
+    # Whether every NVIDIA card is switched off to save power. Asking it anything would wake it.
     def asleep(self): return bool(self.dirs) and all(read(d + "/power/runtime_status") == "suspended" for d in self.dirs)
+    # Loads NVIDIA's library and gets a handle for each card.
     def open(self):
         try: l = ctypes.CDLL("libnvidia-ml.so.1")
         except OSError: return
@@ -35,12 +45,15 @@ class Nvidia:
         for i in range(n.value):
             h, name = ctypes.c_void_p(), ctypes.create_string_buffer(96)
             if not l.nvmlDeviceGetHandleByIndex_v2(i, ctypes.byref(h)): l.nvmlDeviceGetName(h, name, 96); self.cards.append((name.value.decode(errors="replace"), h))
+    # Lets go of NVIDIA's library, so that the card may sleep again.
     def close(self):
         if self.lib: self.lib.nvmlShutdown(); self.lib, self.cards = None, []
+    # Asks NVIDIA's library for one reading. None if this card doesn't have it.
     def ask(self, name, h, *a, kind=ctypes.c_uint):
         v = kind()
         try: return None if getattr(self.lib, name)(h, *a, ctypes.byref(v)) else v if kind in (Memory, Rates) else v.value
         except AttributeError: return None
+    # The readings of every card that is awake: how busy, memory, heat and power.
     def read(self):
         if not self.dirs or self.asleep(): return []
         if not self.lib: self.open()
@@ -65,6 +78,7 @@ def hwmon():
             if c is not None and 1 < c < 130: t.append((read(f[:-5] + "label") or f"Sensor {re.search(r'temp(\d+)', f)[1]}", c))
         out.setdefault(chip, (d, t))
     return out
+# The temperature of the processor: the sensor for the whole chip if there is one, otherwise the hottest.
 def cpu_temp(s):
     rank = lambda l: next((i for i, n in enumerate(("Tdie", "Tctl", "Package id 0")) if n == l), 9)
     a = [t for c in ("k10temp", "zenpower", "coretemp", "cpu_thermal") if c in s for t in s[c][1]]
@@ -93,7 +107,9 @@ def frames():
 
 class Look:
     """One phone looking. Rates are measured between two calls."""
+    # Takes a first look, because speeds can only be told from two looks.
     def __init__(self): self.nv, self.at, self.old, self.procs, self.top, self.topped = Nvidia(), None, None, {}, [], 0; psutil.cpu_percent(percpu=True); self.read()
+    # Lets go of the graphics card.
     def close(self): self.nv.close()
     def busiest(self, now):
         """Programs by processor use, refreshed every 3 s. Processes of one name are counted together."""
@@ -109,8 +125,10 @@ class Look:
         self.top = [] if first else [(n, c / tick / gap / cores * 100, m) for n, (c, m) in sums.items()]
         if first: self.topped = now - 2.4  # the next look already has something to compare with
         return self.top
+    # All readings as cards for the Laptop page: processor, graphics, memory, disk, network, battery and the busiest programs.
     def read(self):
         now = time.monotonic(); s = hwmon(); cards = []
+        # Adds one card: its title, the big value, the lines for the curve, and the rows below.
         def card(id, title, value, line=None, top=100, rows=(), warn="", sub="", lines=None, bars=None, unit=""): cards.append({"id": id, "title": title, "sub": sub, "value": value, "lines": lines if lines is not None else [] if line is None else [{"name": "", "v": round(line, 1), "text": ""}], "max": top, "rows": [list(r) for r in rows if r], "warn": warn, "bars": bars or []})
         g = frames()
         if g: card("fps", "Game", f"{g[1]:.0f} FPS", g[1], 0, [("Slowest frame in the last second", f"{g[2]:.1f} ms")], sub=g[0])

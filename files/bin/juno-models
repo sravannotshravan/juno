@@ -17,16 +17,20 @@ GOOD = [("unsloth/gemma-4-E2B-it-GGUF", "Quick answers."), ("unsloth/gemma-4-E4B
 TRIES, PAUSE = 8, 8  # how often in a row a download may break off without getting any further, and the seconds between
 CV = threading.RLock(); JOB, BAD = {}, {}  # the one download, and why the last loading failed
 
+# Reads a JSON file. Gives back d if the file is missing, broken or of another kind.
 def load(f, d):
     try:
         with open(f) as x: v = json.load(x)
     except (OSError, ValueError): return d
     return v if isinstance(v, type(d)) else d
+# Writes a JSON file in one go, so that it is never half written.
 def save(f, d):
     os.makedirs(os.path.dirname(f), exist_ok=True)
     with open(f + ".tmp", "w") as x: json.dump(d, x, indent=1, ensure_ascii=False)
     os.replace(f + ".tmp", f)
+# The models that were added in the app.
 def own(): return load(OWN, {})
+# Asks the lock something and gives back its answer, or its reason why not.
 def ask(path, body=None, timeout=20):
     try:
         with urllib.request.urlopen(urllib.request.Request(LOCK + path, None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=timeout) as r: return json.load(r)
@@ -48,11 +52,14 @@ def switch(model):
     if s.get("answers") or s.get("pictures") or s.get("waiting") or s.get("loading"): raise RuntimeError("A model is working now. Try again when it is done.")
     if model not in [m["id"] for m in ask("/v1/models")["data"]]: raise RuntimeError("That model is not here.")
     BAD.clear()
+    # Loads the model in the background and keeps the reason if that fails.
     def go():
         try: ask("/load", {"model": model}, 900)
         except RuntimeError as e: BAD["load"] = str(e).replace(model, own().get(model, {}).get("name", model))[:300]
     threading.Thread(target=go, daemon=True).start(); time.sleep(.4)
+# Has the lock unload the model that is loaded.
 def unload(): BAD.clear(); ask("/unload", {}, 200)
+# Picks the model that is loaded when the laptop starts, or none.
 def boot(model):
     if model and model not in [m["id"] for m in ask("/v1/models")["data"]]: raise RuntimeError("That model is not here.")
     save(BOOT, {"model": model or None})
@@ -61,6 +68,7 @@ def builtin():
     return load(DIR + "/models.json", {})
 
 # ---------- Hugging Face ----------
+# Asks Hugging Face something and gives back its answer, or a reason in plain words.
 def hub(path):
     try:
         with urllib.request.urlopen(urllib.request.Request(HUB + path, headers={"User-Agent": "Juno"}), timeout=25) as r: return json.load(r)
@@ -75,6 +83,7 @@ def knows(arch):
         if l:
             with open(l[0], "rb") as f: ENGINE[arch] = b"\0" + arch.encode() + b"\0" in f.read()
     return ENGINE[arch]
+# Makes a readable name out of the name of a repository.
 def tidy(name): n = re.sub(r"[-_ ]?GGUF$", "", name.split("/")[-1], flags=re.I).replace("-", " ").replace("_", " "); return n[:1].upper() + n[1:]
 # ---------- Strata's own list ----------
 STRATA = {"at": 0, "rows": []}
@@ -82,6 +91,7 @@ ROWS = """import json, sys
 sys.path.insert(0, ".")
 from strata_cli.launch import catalog
 print(json.dumps([{k: getattr(r, k) for k in ("family", "family_title", "model", "id", "about", "download_gb", "verdict", "images", "installed", "recommended", "offered", "custom", "credit")} for r in catalog.Catalog().rows()]))"""
+# The folder with the newest installed version of Strata.
 def home_of_strata():
     l = sorted(glob.glob(HOME + "/.local/share/strata/terminal/*/python/bin/python3"), key=os.path.getmtime); return l[-1].removesuffix("/python/bin/python3") if l else None
 def strata():
@@ -108,6 +118,7 @@ def fetch_strata(i):
     with CV:
         begin(name=r["name"], id=i, size=r["size"], source={"id": i})
     threading.Thread(target=get_strata, args=(r,), daemon=True).start()
+# Has Strata's own installer download a model, and follows how far it is.
 def get_strata(r):
     try:
         free = shutil.disk_usage(HOME).free; log = DIR + "/download.log"
@@ -156,6 +167,7 @@ def listed(kind, words=""):
     q = urllib.parse.urlencode({"filter": "gguf", "sort": "trendingScore" if kind == "trending" else "downloads", "direction": -1, "limit": 40, **({"search": words[:80]} if kind == "search" else {})})
     l = [m for m in hub("/api/models?" + q + "".join(f"&expand[]={x}" for x in ("likes", "downloads", "pipeline_tag", "gated", "gguf"))) if m.get("pipeline_tag") in ("text-generation", "image-text-to-text", "any-to-any", None)]
     return [entry(m) for m in l if not m.get("gated")][:24]
+# One line of the list of models found online: name, maker, likes, downloads, and whether llama.cpp here knows this kind.
 def entry(m): r = m["id"]; return {"repo": r, "name": tidy(r), "by": r.split("/")[0], "about": "", "photos": m.get("pipeline_tag") in ("image-text-to-text", "any-to-any"), "likes": m.get("likes") or 0, "downloads": m.get("downloads") or 0, "runs": knows((m.get("gguf") or {}).get("architecture"))}
 REPO = re.compile(r"[\w-][\w.-]{0,95}/[\w-][\w.-]{0,95}")
 def fit(size):
@@ -180,6 +192,7 @@ def files(repo):
     return {"repo": repo, "name": tidy(repo), "page": f"{HUB}/{repo}", "gated": bool(m.get("gated")), "licence": (m.get("cardData") or {}).get("license") or "", "runs": knows((m.get("gguf") or {}).get("architecture")), "files": out[:40], "eye": eye and {"file": eye["rfilename"], "size": eye["lfs"]["size"]}, "sums": {s["rfilename"]: s["lfs"]["sha256"] for s in sib}, "sizes": {s["rfilename"]: s["lfs"]["size"] for s in sib}}
 
 # ---------- downloading ----------
+# How the running or last download stands, for the app.
 def job():
     with CV: j = {k: JOB[k] for k in ("name", "id", "size", "done", "state", "trouble") if k in JOB}
     if j: j["part"] = j["state"] in ("stopped", "failed") and left(j["id"])  # whether something of it lies on the disk that can be deleted
@@ -189,6 +202,7 @@ def folder(i):
     to = f"{FILES}/{i}"
     if not re.fullmatch(r"hf-[a-z0-9.-]+", str(i)) or os.path.realpath(to) != os.path.realpath(FILES) + "/" + i: raise RuntimeError("Its files are somewhere else, so nothing was deleted.")
     return to
+# Whether files of a download that was not finished lie on the disk.
 def left(i): return str(i).startswith("hf-") and i not in own() and os.path.isdir(f"{FILES}/{i}") and bool(os.listdir(f"{FILES}/{i}"))
 def begin(**j):
     """Marks a download as running. One at a time, and none is left lying about half done."""
@@ -196,6 +210,7 @@ def begin(**j):
         if JOB.get("state") in ("running", "checking"): raise RuntimeError("Another model is being downloaded. Wait until it is done, or stop it.")
         if JOB.get("id") not in (None, j["id"]) and left(JOB["id"]): raise RuntimeError(f"{JOB['name']} is only partly here. Go on with it, or delete it first.")
         JOB.clear(); JOB.update(j, done=0, state="running", stop=False); save(LAST, JOB)
+# Notes how a download ended, with the reason if it failed, and keeps that so that it can go on later.
 def finish(state, e=None):
     with CV:
         JOB.update(state=state)
@@ -208,6 +223,7 @@ def recall():
     """After a restart: a download that was cut off can go on."""
     j = load(LAST, {})
     if not JOB and all(k in j for k in ("name", "id", "size", "done", "state", "source")): JOB.update(j, state="stopped" if j["state"] in ("running", "checking") else j["state"], stop=False)
+# Goes on with the download that was stopped or failed.
 def resume():
     w = JOB.get("source") if JOB.get("state") in ("stopped", "failed") else None
     if not w: raise RuntimeError("There is no download to go on with.")
@@ -233,6 +249,7 @@ def fetch(repo, file):
     if shutil.disk_usage(HOME).free - max(0, size - have) < SPARE: raise RuntimeError(f"Not enough room on the disk: it needs {(size - have) / 1e9:.0f} GB, and 25 GB have to stay free.")
     begin(name=f"{d['name']} {f['label']}", id=i, size=size, source={"repo": repo, "file": file})
     threading.Thread(target=get, args=(d, f, todo, i), daemon=True).start()
+# Ends the work if the user pressed Stop.
 def halt():
     if JOB["stop"]: raise InterruptedError
 def pull(url, part, size, before):
@@ -257,6 +274,7 @@ def sound(part, want):
     with open(part, "rb") as f:
         while b := f.read(1 << 24): halt(); x.update(b)
     return x.hexdigest() == want
+# Downloads the files of a model one after the other, checks each fingerprint, and then adds the model to the list.
 def get(d, f, todo, i):
     to = folder(i); clean = lambda n: re.sub(r"[^\w.-]+", "-", os.path.basename(n)); eye = d["eye"] and d["eye"]["file"]; at = {n: f"{to}/{'eye-' if n == eye else ''}{clean(n)}" for n in todo}
     try:
@@ -274,8 +292,10 @@ def get(d, f, todo, i):
         finish("done")
     except InterruptedError: finish("stopped")
     except Exception as e: finish("failed", e)
+# Asks the running download to stop at its next step.
 def stop():
     if JOB.get("state") in ("running", "checking"): JOB["stop"] = True
+# The models that came with the setup and were deleted, so that they are not shown any more.
 def gone(): return load(GONE, {})
 def parts(i):
     """The files and folders on the disk that only this model uses. Nothing outside the folders of the models, and nothing that another model needs."""
@@ -291,6 +311,7 @@ def parts(i):
     if i not in conf: return []
     roots = [real(r) for r in STORES if os.path.isdir(r)]
     paths = lambda c: {real(x) for x in re.findall(r'"(/[^"]+)"', json.dumps(c, ensure_ascii=False)) if os.path.exists(x) and any(real(x).startswith(r + "/") for r in roots)}
+    # The part of the storage that belongs to one file: the whole folder of its model family, or only the file.
     def home(x):  # …/models/FAMILY/file: the whole folder of the family, because parts of it are only named by Strata's installer
         r = next(r for r in roots if x.startswith(r + "/")); k = x[len(r) + 1:].split("/"); return f"{r}/{k[0]}/{k[1]}" if len(k) > 2 and k[0].lower() in ("models", "packs") else x
     others = set().union(*[paths(c) for k, c in conf.items() if k != i]); out = set()
@@ -302,6 +323,7 @@ def parts(i):
         for h in list(out):
             if os.path.basename(os.path.dirname(h)).lower() == "models": out |= {real(f) for f in glob.glob(f"{r}/dflash2/{glob.escape(os.path.basename(h))}-*") if os.path.isfile(f)}
     return sorted(x for x in out if not any(x != y and x.startswith(y + "/") for y in out))
+# How much space a file or folder really takes on the disk.
 def heavy(f):
     if os.path.isfile(f): return os.stat(f).st_blocks * 512
     return sum(os.lstat(os.path.join(d, n)).st_blocks * 512 for d, _, l in os.walk(f) for n in l)

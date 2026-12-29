@@ -5,11 +5,14 @@ The first time, GNOME asks once for each screen, because OpenSky can only use th
 import fcntl, importlib.machinery, importlib.util, json, os, sys, time, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__)); H = os.path.expanduser("~"); O = H + "/.local/opt/opensky"; sys.dont_write_bytecode = True
 l = importlib.machinery.SourceFileLoader("cal", HERE + "/qwen-chat-calibrate"); K = importlib.util.module_from_spec(importlib.util.spec_from_loader("cal", l)); keep, sys.argv = sys.argv, ["cal", "--import"]; l.exec_module(K); sys.argv = keep
+# The name of the model that is loaded now.
 def model():
     with urllib.request.urlopen("http://127.0.0.1:8090/v1/models", timeout=5) as r: return next((m["id"] for m in json.load(r)["data"] if m["status"]["value"] == "loaded"), None)
+# Opens the window with the targets and waits until it knows the sizes of the screens.
 def show(*a):
     w = K.Talk(sys.executable, "-I", HERE + "/qwen-chat-calibrate", "--window", *a); return w, w.next(15)["screens"]
 TOKENS = K.CONF + "/opensky-screens.json"
+# Reads GNOME's permissions for each screen, and saves new ones so that it doesn't have to ask again.
 def tokens(new=None):
     try: t = json.load(open(TOKENS))
     except (OSError, ValueError): t = {}
@@ -45,6 +48,7 @@ def one(left):
     finally:
         if win: win.end()
         hand.end()
+# Checks OpenSky's clicks on every screen, one after the other, with OpenSky's own code.
 def main():
     lock = open(K.CONF + "/screen.lock", "a")
     try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

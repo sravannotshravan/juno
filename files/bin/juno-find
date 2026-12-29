@@ -6,14 +6,17 @@ The numbers are kept in find.idx, in Juno's own private folder, without the text
 import array, contextlib, glob, json, math, operator, os, re, secrets, socket, subprocess, threading, time, urllib.request
 HOME = os.path.expanduser("~"); LLAMA = os.environ.get("JUNO_FIND_LLAMA") or HOME + "/.local/share/llama"; MODEL = LLAMA + "/embed/all-MiniLM-L6-v2.gguf"; LOCK = threading.Lock(); VERSION = 1
 CLOSE = .40  # below this, two texts have nothing to do with each other
+# The llama.cpp program to run the small model with: the version in use, or the newest one there is.
 def server():
     l = [LLAMA + "/current/llama-server"] + sorted(glob.glob(LLAMA + "/b*/llama-server"), reverse=True); return next((os.path.realpath(x) for x in l if os.access(x, os.X_OK)), None)
+# Whether search by meaning is possible: the program and the small model are both there.
 def ready(): return bool(server()) and os.path.isfile(MODEL)
 @contextlib.contextmanager
 def reader():
     """The small model, only for as long as it is needed. Nobody else can ask it: it wants a key that is made up each time."""
     s = server(); x = socket.socket(); x.bind(("127.0.0.1", 0)); port = x.getsockname()[1]; x.close(); key = secrets.token_hex(24)
     p = subprocess.Popen([s, "-m", MODEL, "--embedding", "--pooling", "mean", "-ngl", "0", "-t", "6", "-c", "4096", "-b", "2048", "-ub", "2048", "-np", "4", "--host", "127.0.0.1", "--port", str(port)], env={"PATH": "/usr/bin:/bin", "HOME": HOME, "LLAMA_API_KEY": key, "CUDA_VISIBLE_DEVICES": "", "LD_LIBRARY_PATH": os.path.dirname(s)}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # Turns texts into lists of numbers that stand for their meaning, 32 at a time, all scaled to the same length.
     def ask(l):
         out = []
         for i in range(0, len(l), 32):
@@ -34,6 +37,7 @@ def pieces(title, said):
     out = [str(title)[:300]]
     for _, t in said: out += [t[i:i + 700] for i in range(0, min(len(t), 8000), 600)]
     return [x for x in out[:400] if x.strip()]
+# Reads the index from the disk. Empty if there is none, or if an older version made it.
 def load(path):
     try:
         with open(path, "rb") as f: head = json.loads(f.readline()); a = array.array("f"); a.frombytes(f.read())
@@ -42,6 +46,7 @@ def load(path):
         for i, (at, start, n) in head["chats"].items(): out[i] = (at, [a[(start + k) * w:(start + k + 1) * w] for k in range(n)])
         return out
     except (OSError, ValueError, KeyError, TypeError): return {}
+# Writes the index: a line that says which numbers belong to which chat, then the numbers. Only the user can read the file.
 def save(path, d):
     head, a, n = {}, array.array("f"), 0
     for i, (at, l) in d.items():
@@ -70,6 +75,7 @@ def close(path, chats, question, most=15):
             if l: s, k = max((sum(map(operator.mul, q, v)), k) for k, v in enumerate(l)); out[i] = (s, (pieces(*chats[i][1:]) + [""] * len(l))[k])
         best = max((s for s, _ in out.values()), default=0); return {i: v for i, v in out.items() if v[0] >= max(CLOSE, .72 * best)}
 FILLER = set("a about again all also an and any are as at be been by can chat chats could did do does earlier find for found from had has have he her him his how i in is it its last look me my of on one or our please previous regarding remember said search show she so some talk talked tell that the their them then there they thing this those time to up us was we were what when where which who why will with would yesterday you your".split())
+# The words that matter in a search, without fillers such as "the". If only fillers are left, all of them.
 def words(text):
     l = list(dict.fromkeys(w for w in re.findall(r"\w+", str(text or "").lower()) if len(w) > 1)); return [w for w in l if w not in FILLER] or l
 def rank(texts, want):

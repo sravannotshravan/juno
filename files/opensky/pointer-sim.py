@@ -3,15 +3,20 @@ import importlib.util, math, os, random, sys, time, types
 p = sys.argv[1]; sys.path.insert(0, os.path.dirname(p)); from importlib.machinery import SourceFileLoader
 sp = importlib.util.spec_from_loader("portal", SourceFileLoader("portal", p)); m = importlib.util.module_from_spec(sp); sys.dont_write_bytecode = True; sp.loader.exec_module(m)
 clock = [100.0]; jobs = []; m.time = types.SimpleNamespace(monotonic=lambda: clock[0])
+# Stands in for GLib with a clock of its own, so that waiting takes no time.
 class G:
+    # Everything else comes from the real GLib.
     def __getattr__(self, k): return getattr(REAL, k)
+    # Notes what has to run later instead of waiting for it.
     def timeout_add(self, ms, f): jobs.append([clock[0] + ms / 1000, ms / 1000, f]); return 1
 REAL = m.GLib; m.GLib = G()
+# Plays 25 pointer moves on a made-up screen, with or without GNOME's fault, and tells how far each one was off.
 def run(pw, ph, scale, bug, n=25):
     w, h = round(pw / scale), round(ph / scale); d = m.Desktop.__new__(m.Desktop); r = random.Random(1); true = [5.3, 7.7]; sent = []
     d.origin, d.size, d.node, d.stopping, d.target, d.cursor, d.point, d.shown, d.repeats, d.observed, d.requested, d.pending_move = (1920, 0), (w, h), 1, False, None, None, None, object(), 0, 0, 0, None; d.activity = m.Activity()
     show = lambda: sent.append((clock[0] + .016, (min(pw - 1, int(true[0] * pw / w)), min(ph - 1, int(true[1] * ph / h)))))
     d.stream = types.SimpleNamespace(refresh=show)
+    # Moves the made-up pointer the way GNOME would.
     def notify(k, sig, *a):
         if k.endswith("Absolute"): f = (w / pw, h / ph) if bug else (1, 1); true[:] = [a[1] * f[0], a[2] * f[1]]
         else: true[0] += a[0]; true[1] += a[1]

@@ -48,6 +48,7 @@ data class Draft(val account: String, val folder: String, val uid: String, val t
 /** One question and everything Qwen thought, did and said about it. Trail entries are (is a step, text). */
 class Turn(val question: String) {
     val trail = mutableStateListOf<Pair<Boolean, String>>(); var answer by mutableStateOf(""); var draft by mutableStateOf<Draft?>(null); var error by mutableStateOf(""); var busy by mutableStateOf(true); var open by mutableStateOf(true)
+    // Takes over one piece of news: thinking, a step, more of the answer, or a draft.
     fun event(e: JSONObject) {
         val v = e.optString("v")
         when (e.getString("t")) {
@@ -71,17 +72,22 @@ class Model(app: Application) : AndroidViewModel(app) {
     private var listing: Job? = null; private var reading: Job? = null; private var helping: Job? = null
     private var nonce = ""; private var nonceFor = ""
 
+    // Turns an error into words. If the laptop has removed this phone, forgets the pairing.
     private fun fail(e: Throwable): String {
         if (e is CancellationException) throw e
         if ((e as? LinkError)?.unpaired == true) { link.forget(); paired = false; clear(); note = e.message ?: "" }
         return e.message?.takeIf { e is LinkError } ?: "Something went wrong. Try again."
     }
+    // Forgets all mail that is shown.
     private fun clear() { items = emptyList(); mail = null; open = null; turns.clear(); side = null; reply = ""; want = ""; accounts = emptyList(); account = "" }
+    // Pairs with the laptop's mail link.
     fun pair(code: String) = viewModelScope.launch {
         busy = true; note = ""
         try { link.pair(code, Build.MODEL); paired = true; locked = false; load() } catch (e: Throwable) { note = fail(e) } finally { busy = false }
     }
+    // Forgets the laptop.
     fun unpair() { link.forget(); paired = false; clear() }
+    // Gets the list of mails, or 40 more.
     fun load(extra: Boolean = false) {
         listing?.cancel(); limit = if (extra) minOf(limit + 40, 200) else 40
         listing = viewModelScope.launch {
@@ -95,6 +101,7 @@ class Model(app: Application) : AndroidViewModel(app) {
             } catch (e: Throwable) { problem = fail(e) } finally { if (listing === coroutineContext[Job]) loading = false }
         }
     }
+    // Opens a mail, with a draft if there is one.
     fun show(d: Draft) {
         reading?.cancel(); helping?.cancel(); writing = false; open = d; mail = null; side = null; want = ""; reply = d.text; note = ""
         reading = viewModelScope.launch {
@@ -102,7 +109,9 @@ class Model(app: Application) : AndroidViewModel(app) {
             catch (e: Throwable) { note = fail(e) }
         }
     }
+    // Closes the open mail.
     fun close() { reading?.cancel(); helping?.cancel(); writing = false; open = null; mail = null; side = null; note = "" }
+    // Has the model sum up the mail or write a reply. If that fails, your own text comes back.
     fun help(op: String) {
         val d = open ?: return; val before = reply; helping?.cancel(); val t = Turn(op); side = t; if (op == "draft") writing = true; note = ""
         helping = viewModelScope.launch {
@@ -113,6 +122,7 @@ class Model(app: Application) : AndroidViewModel(app) {
             finally { t.busy = false; if (side === t) writing = false }
         }
     }
+    // Sends the reply. A one-time number keeps it from going out twice.
     fun send() {
         val d = open ?: return; val m = mail ?: return; val text = reply.trim(); if (text.isEmpty() || writing || sending) return
         val what = "${d.account}|${d.uid}|$text"
@@ -125,20 +135,27 @@ class Model(app: Application) : AndroidViewModel(app) {
             } catch (e: Throwable) { note = fail(e) } finally { sending = false }
         }
     }
+    // Asks a question about the mail.
     fun ask(q: String) {
         if (q.isBlank() || turns.lastOrNull()?.busy == true) return
         val new = turns.none { it.error.isEmpty() }; val t = Turn(q.trim()); turns.add(t)
         viewModelScope.launch { try { link.call("ask", "text" to t.question, "new" to new).collect { t.event(it) } } catch (e: Throwable) { t.error = fail(e) } finally { t.busy = false } }
     }
     private var left = 0L
+    // The app is out of sight.
     fun away() { left = SystemClock.elapsedRealtime() }
+    // The app is open again: connects anew after a pause, and locks after a minute.
     fun back() { val gone = if (left > 0) SystemClock.elapsedRealtime() - left else 0; left = 0; if (gone > 20_000 && turns.none { it.busy } && !sending && !writing) link.drop(); if (gone > 60_000) locked = true }
 }
+// The entries of a list as objects.
 fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+// The entries of a list as texts.
 fun JSONArray.strings() = (0 until length()).map { getString(it) }
 
+// An icon with a name for screen readers.
 @Composable fun Icon(id: Int, what: String?) = androidx.compose.material3.Icon(painterResource(id), what)
 
+// The page for pairing the mail.
 @Composable fun Pairing(m: Model) {
     var typed by remember { mutableStateOf("") }; var typing by remember { mutableStateOf(false) }
     val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { m.pair(it) } }
@@ -154,6 +171,7 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
     }
 }
 
+// The Mail tab with its pages.
 @Composable fun Home(m: Model, menu: () -> Unit) {
     BackHandler(m.tab != 0) { m.tab = 0 }
     Scaffold(bottomBar = { NavigationBar { NavigationBarItem(false, menu, { Icon(R.drawable.ic_menu, null) }, label = { Text("Menu") })
@@ -161,6 +179,7 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
     } }) { p -> Box(Modifier.padding(p).consumeWindowInsets(p).imePadding().fillMaxSize()) { when (m.tab) { 0 -> Inbox(m); 1 -> Ask(m); else -> Laptop(m) } } }
 }
 
+// The list of mails with its search.
 @Composable fun Inbox(m: Model) = Column(Modifier.fillMaxSize()) {
     if (m.loading) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
     if (m.problem.isNotEmpty()) Text(m.problem, Modifier.padding(16.dp, 8.dp), color = MaterialTheme.colorScheme.error)
@@ -190,6 +209,7 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
     }
 }
 
+// One mail, with its summary, the reply and Send.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Reader(m: Model) {
     BackHandler { m.close() }
@@ -231,6 +251,7 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
     if (t.error.isNotEmpty()) Text(t.error, color = MaterialTheme.colorScheme.error)
 }
 
+// The page for questions about the mail.
 @Composable fun Ask(m: Model) = Column(Modifier.fillMaxSize()) {
     var q by remember { mutableStateOf("") }; val scroll = rememberScrollState(); val focus = LocalFocusManager.current; val last = m.turns.lastOrNull()
     LaunchedEffect(m.turns.size) { scroll.animateScrollTo(scroll.maxValue) }
@@ -251,6 +272,7 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
     if (m.turns.isNotEmpty() && last?.busy != true) TextButton({ m.turns.clear() }, Modifier.align(Alignment.CenterHorizontally)) { Text("New conversation") }
 }
 
+// The page with the laptop, the connection and how to unpair.
 @Composable fun Laptop(m: Model) = Column(Modifier.fillMaxSize().padding(20.dp), Arrangement.spacedBy(12.dp)) {
     val route by m.link.route.collectAsState(); var sure by remember { mutableStateOf(false) }; var qwen by remember { mutableStateOf("Checking…") }
     LaunchedEffect(Unit) { qwen = try { var s = ""; m.link.call("status").collect { s = it.getString("qwen") }; when (s) { "on" -> "The model is awake"; "asleep" -> "The model is asleep. It wakes up when you ask something."; else -> "The model's service is not running" } } catch (e: LinkError) { e.message ?: "" } }
@@ -261,6 +283,7 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
     if (sure) AlertDialog({ sure = false }, { TextButton({ sure = false; m.unpair() }) { Text("Disconnect") } }, dismissButton = { TextButton({ sure = false }) { Text("Cancel") } }, title = { Text("Disconnect from the laptop?") }, text = { Text("You will need to scan a new code to use it again. Also remove this phone under Phone in Qwen Mail on the laptop.") })
 }
 
+// The name of a sender without the address.
 fun sender(f: String) = Regex("^\\s*\"?([^\"<]*?)\"?\\s*<").find(f)?.groupValues?.get(1)?.ifEmpty { null } ?: f.trim(' ', '<', '>')
 /** Bold, headings and bullets from Qwen's simple Markdown. Nothing in it can become a link. */
 fun pretty(t: String): AnnotatedString = buildAnnotatedString {

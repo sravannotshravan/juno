@@ -2,6 +2,7 @@
 import os, subprocess, sys, time
 P = os.path.dirname(os.path.abspath(__file__)) + "/../files/bin/qwen-chat-screen"; src = open(P).read(); src = src[:src.rindex("main(); sys.stdout.flush()")]; g = {"__name__": "helper"}; exec(compile(src, P, "exec"), g)
 Gio, GLib, Gst, S = g["Gio"], g["GLib"], g["Gst"], g["Screen"]; V = GLib.Variant; RD = "org.gnome.Mutter.RemoteDesktop"; SC = "org.gnome.Mutter.ScreenCast"
+# Opens the screens of the hidden desktop directly, because nobody is there to click Share.
 def opened(self):
     if self.session: return
     b = self.bus; c = lambda n, p, i, m, v=None: b.call_sync(n, p, i, m, v, None, 0, 8000, None).unpack()
@@ -14,12 +15,15 @@ def opened(self):
     while any("pw" not in v for _, v in todo) and time.time() < e: time.sleep(.05)
     for st, v in todo:
         p = Gst.parse_launch(f"pipewiresrc path={v['pw']} always-copy=true ! video/x-raw,format=(string){{BGRx,BGRA,RGBx,RGBA}} ! appsink name=a max-buffers=1 drop=true sync=false emit-signals=true")
+        # Keeps the newest picture of the hidden screen.
         def new(sink, v=v): v["sample"] = sink.emit("pull-sample"); v["new"].set(); return Gst.FlowReturn.OK
         p.get_by_name("a").connect("new-sample", new); p.set_state(Gst.State.PLAYING); self.pipe.append(p); self.views.append(v)
     self.session = s; time.sleep(.4)
+# Sends a pointer or keyboard event the way the hidden desktop wants it.
 def do(self, method, sig, *a):
     m, s, a = {"NotifyPointerMotion": ("NotifyPointerMotionRelative", "(dd)", a), "NotifyPointerMotionAbsolute": ("NotifyPointerMotionAbsolute", "(sdd)", a), "NotifyPointerButton": ("NotifyPointerButton", "(ib)", (a[0], bool(a[-1]))), "NotifyPointerAxisDiscrete": ("NotifyPointerAxisDiscrete", "(ui)", a), "NotifyKeyboardKeysym": ("NotifyKeyboardKeysym", "(ub)", (a[0], bool(a[-1])))}[method]
     self.bus.call_sync(RD, self.rd, RD + ".Session", m, V(s, a), None, 0, 5000, None)
 S.open, S.do, S.locked = opened, do, lambda self: False
+# Starts a program on its own.
 def apart(name, *cmd): subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); return True
 g["apart"] = apart; g["TOKEN"] = "/dev/null"; g["main"](); sys.stdout.flush(); os._exit(0)

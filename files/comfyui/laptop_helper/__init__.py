@@ -15,12 +15,15 @@ LOCK = ("127.0.0.1", int(os.environ.get("LAPTOP_LOCK_PORT", "8090")))
 # ---------- the graphics card: no prompt runs without holding the lock ----------
 class Turn:
     """This ComfyUI's place in the line for the graphics card. The lock is held for as long as the connection is open."""
+    # state: none, waiting, held or used.
     def __init__(self): self.lock = threading.Lock(); self.state = "none"; self.conn = self.sock = self.keep = None; self.error = ""  # none, waiting, held, used
+    # Gets in line for the graphics card, unless it is already waiting or has it.
     def ask(self):
         with self.lock:
             if self.state != "none": return
             self.state = "waiting"; self.error = ""; self.conn = c = http.client.HTTPConnection(*LOCK, timeout=2400)
         threading.Thread(target=self.wait, args=(c,), daemon=True).start()
+    # Waits in the background until the lock says "yours". Keeps the connection open, because that holds the turn.
     def wait(self, c):
         late = threading.Timer(1.5, lambda: self.tell("waiting")); late.start(); err = ""
         try:
@@ -33,6 +36,7 @@ class Turn:
             if self.conn is not c: return
             self.keep = None if err else r; self.error = err; self.state = "held"
         wake()
+    # Gives the turn back by closing the connection. Also ends a wait.
     def end(self):
         with self.lock:
             c, self.conn, self.keep, self.state = self.conn, None, None, "none"
@@ -41,11 +45,14 @@ class Turn:
             except OSError: pass
             c.close()
         wake()
+    # Whether the lock closed the connection, for example because it was restarted.
     def lost(self):
         try: return bool(select.select([self.sock], [], [], 0)[0])
         except (OSError, ValueError, AttributeError, TypeError): return True
+    # Tells ComfyUI's window how the turn stands.
     def tell(self, s): SERVER.send_sync("laptop.card", {"state": s})
 TURN = Turn()
+# Has ComfyUI look at its queue again.
 def wake():
     f = getattr(Q, "on_change", None)
     if f: f()
@@ -61,6 +68,7 @@ def get(timeout=None):
         if item is not None: TURN.state = "used"
         return item
     TURN.ask(); return None
+# Runs a job only if ComfyUI really has the graphics card to itself. Otherwise the job fails with the reason.
 async def run(self, prompt, prompt_id, extra_data={}, execute_outputs=[]):
     try:
         if TURN.state == "used" and not TURN.error and TURN.conn: return await real_run(self, prompt, prompt_id, extra_data, execute_outputs)
@@ -72,7 +80,9 @@ async def run(self, prompt, prompt_id, extra_data={}, execute_outputs=[]):
         return p
     finally: TURN.end()
 Q.get = get; execution.PromptExecutor.execute_async = run
+# Makes a queue function that also has ComfyUI look at its queue again afterwards.
 def then_wake(f):
+    # Does the same as f, then wakes the queue.
     def g(*a, **k):
         try: return f(*a, **k)
         finally: wake()
@@ -85,8 +95,10 @@ def far():
         from comfy_execution import progress; p = progress.get_progress_state(); l = [s for i, s in list(p.nodes.items()) if s["max"] > 1 and "Sampler" in p.dynprompt.get_node(i)["class_type"]]
         return round(max((min(1.0, s["value"] / s["max"]) for s in l), default=0.0), 3)
     except Exception: return 0.0
+# How ComfyUI is doing: loaded models, memory, its turn, how far the picture is, and what waits.
 @ROUTES.get("/laptop/card")
 async def card(request): return web.json_response({"models": len(mm.current_loaded_models), "reserved": torch.cuda.memory_reserved() if torch.cuda.is_available() else 0, "turn": TURN.state, "far": far() if TURN.state == "used" else 0.0, "queue": Q.get_tasks_remaining(), "downloads": sum(j["status"] in ACTIVE for j in JOBS.values())})
+# Has ComfyUI let go of its models.
 @ROUTES.post("/laptop/unload")
 async def unload(request):
     await request.json(); Q.set_flag("unload_models", True); Q.set_flag("free_memory", True); wake(); return web.json_response({"ok": True})
@@ -101,6 +113,7 @@ def known():
     global KNOWN
     if KNOWN is None:
         KNOWN = {}
+        # Collects every link that comes with a folder.
         def walk(o):
             if isinstance(o, dict):
                 if o.get("url") and o.get("directory"): KNOWN.setdefault(clean(str(o["url"])), str(o["directory"]))
@@ -123,10 +136,14 @@ def folder_for(url, hint):
     for p in reversed(parts[:-1]):
         if ok(names.get(p, p)): return names.get(p, p)
     return next((d for w, d in (("lora", "loras"), ("vae", "vae"), ("controlnet", "controlnet")) if w in parts[-1]), None)
+# Whether a download address is https and belongs to one of the known sites.
 def allowed(url):
     u = urllib.parse.urlsplit(url); return u.scheme == "https" and u.hostname in HOSTS and u.port in (None, 443) and not u.username
+# A download without the fields that are only for this program.
 def show(j): return {k: v for k, v in j.items() if k[0] != "_"}
+# Tells ComfyUI's window how a download stands.
 def tell(j): SERVER.send_sync("laptop.download", show(j))
+# Downloads a model, goes on after a break, and puts the file in its folder once it is complete.
 async def fetch(j):
     part = j["_path"] + ".part"; tries = 0; last = 0
     try:
@@ -164,8 +181,10 @@ async def fetch(j):
     except Exception as e: j.update(status="error", error=str(e) or type(e).__name__); logging.error("Model download: %s", j["error"])
     tell(j)
 
+# All downloads and how they stand.
 @ROUTES.get("/laptop/downloads")
 async def downloads(request): return web.json_response([show(j) for j in JOBS.values()])
+# Starts a download after checking the address, the name, the folder and the free space.
 @ROUTES.post("/laptop/download")
 async def download(request):
     q = await request.json(); url = str(q.get("url") or ""); name = os.path.basename(str(q.get("name") or "") or urllib.parse.unquote(clean(url)))
@@ -180,6 +199,7 @@ async def download(request):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     j = JOBS[i] = {"id": i, "url": url, "filename": name, "directory": d, "status": "pending", "receivedBytes": 0, "totalBytes": 0, "_path": path}
     TASKS[i] = asyncio.create_task(fetch(j)); tell(j); return web.json_response(show(j))
+# Cancels a download.
 @ROUTES.post("/laptop/download/cancel")
 async def cancel(request):
     i = (await request.json()).get("id")

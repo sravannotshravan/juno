@@ -4,9 +4,11 @@ import json, os, re, shutil, time
 H = os.path.expanduser("~"); API = "http://127.0.0.1:8090/v1"
 CAT = json.load(open(os.path.dirname(os.path.abspath(__file__)) + "/../files/opencode/opencode.json"))["providers"]["strata"]["models"]
 MODELS = [(i, m.get("name", i), "image" in (m.get("capabilities") or {}).get("input", []), (m.get("limit") or {}).get("input", 32768), (m.get("limit") or {}).get("output", 8192)) for i, m in CAT.items()]
+# Writes a settings file and keeps a dated copy of the old one.
 def save(p, text):
     if os.path.exists(p): shutil.copy2(p, f"{p}.before-setup-{time.strftime('%Y%m%d-%H%M%S')}")
     os.makedirs(os.path.dirname(p), exist_ok=True); open(p + ".new", "w").write(text); os.replace(p + ".new", p); print("connected:", p.replace(H, "~"))
+# Connects Zed to the local models and to OpenCode, unless it is connected already.
 def zed():
     p = H + "/.config/zed/settings.json"; text = open(p).read() if os.path.exists(p) else "{}"
     if API in text: print("already connected: Zed"); return

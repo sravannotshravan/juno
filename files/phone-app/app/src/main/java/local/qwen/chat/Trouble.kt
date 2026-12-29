@@ -10,11 +10,15 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 /** When the app crashes, it writes down where, and tells the laptop the next time it is open. Only the place in the program and the kind of error, never a chat. It goes nowhere else. */
 object Trouble {
     private var on = false
+    // Where a crash is written down until the laptop has heard of it.
     private fun file(c: Context) = File(c.filesDir, "crash.txt")
+    // The version of the app and of Android, the phone and the time.
     private fun head() = "Juno ${BuildConfigs.version}, Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER} ${Build.MODEL}, ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())}"
+    // The error and the places in the program that led to it, without anything from a chat.
     private fun trace(e: Throwable): String { val o = StringBuilder(); var x: Throwable? = e; var n = 0
         while (x != null && n++ < 4) { o.append(if (n > 1) "caused by " else "").append(x.javaClass.name).append(": ").append((x.message ?: "").replace('\n', ' ').take(200)).append('\n'); x.stackTrace.take(28).forEach { o.append("  ").append(it).append('\n') }; x = x.cause }
         return o.toString() }
+    // From now on every crash is written down before the app ends.
     fun watch(c: Context) { if (on) return; on = true; val a = c.applicationContext; BuildConfigs.version = try { a.packageManager.getPackageInfo(a.packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
         val before = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e -> try { file(a).writeText(head() + ", " + t.name + "\n" + trace(e)) } catch (x: Throwable) { }; before?.uncaughtException(t, e) } }

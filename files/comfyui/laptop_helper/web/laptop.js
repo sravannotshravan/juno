@@ -4,17 +4,24 @@ import { api } from "../../scripts/api.js";
 
 const MODEL = /\.(safetensors|sft|ckpt|pth|pt|bin|gguf)$/i, HOSTS = ["huggingface.co", "civitai.com", "civitai.red", "github.com"];
 const jobs = new Map(); let box;
+// Makes an element of the page with a style and text.
 const el = (tag, css, text) => { const e = document.createElement(tag); e.style.cssText = css || ""; if (text) e.textContent = text; return e; };
+// A number of bytes as readable text.
 const gb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.round(n / 1e6) + " MB";
+// Shows a message in ComfyUI's window.
 const say = (severity, summary, detail) => app.extensionManager.toast.add({ severity, summary, detail, life: 8000 });
+// Sends a request to the helper.
 const post = (p, b) => api.fetchApi(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
+// A link without what follows the question mark.
 const bare = u => u.split("?")[0];
 
+// The folder that the open workflow wants a file in, if it names this link.
 function wanted(url) { // the folder the open workflow asks for
   let found; const walk = o => { if (found || !o || typeof o !== "object") return; if (o.url && o.directory && bare(String(o.url)) === bare(url)) { found = o.directory; return; } Object.values(o).forEach(walk); };
   try { walk(app.graph.serialize()); } catch { /* no workflow open */ }
   return found;
 }
+// Draws the list of downloads in the corner.
 function draw() {
   box ??= document.body.appendChild(el("div", "position:fixed;right:16px;bottom:16px;z-index:10000;width:330px;display:flex;flex-direction:column;gap:8px;font:13px system-ui,sans-serif"));
   box.id = "laptop-downloads"; box.replaceChildren();
@@ -32,17 +39,20 @@ function draw() {
     box.append(c);
   }
 }
+// Takes over news about a download. Finished ones go away after a moment.
 function show(j) {
   const was = jobs.get(j.id)?.status; jobs.set(j.id, j); draw();
   if (j.status === "completed" && was !== "completed") { app.extensionManager.command.execute("Comfy.RefreshNodeDefinitions").catch(() => {}); setTimeout(() => { jobs.delete(j.id); draw(); }, 15000); }
   if (j.status === "cancelled") setTimeout(() => { jobs.delete(j.id); draw(); }, 3000);
 }
+// Asks the helper to download a model, and shows what it answers.
 async function start(url, name, directory, chosen) {
   try {
     const r = await post("/laptop/download", { url, name, directory, chosen }), a = await r.json();
     if (r.ok) show(a); else if (a.choose) show({ id: url, url, filename: name, status: "error", choose: a.choose }); else if (a.have) say("info", "Already there", a.error); else show({ id: url, url, filename: name, directory, status: "error", error: a.error });
   } catch (e) { show({ id: url, url, filename: name, directory, status: "error", error: "ComfyUI does not answer." }); }
 }
+// The file's name if a link downloads a model, otherwise nothing.
 function model(a) { // the file's name, if this link downloads a model
   let u; try { u = new URL(a.href); } catch { return; }
   if (u.protocol !== "https:" || !HOSTS.includes(u.hostname)) return;
@@ -56,6 +66,7 @@ document.addEventListener("click", e => { const a = e.target.closest?.("a[href]"
 
 app.registerExtension({
   name: "laptop.helper",
+  // Listens for news from the helper and catches clicks on links to models.
   async setup() {
     api.addEventListener("laptop.download", e => show(e.detail));
     api.addEventListener("laptop.card", e => { if (e.detail.state === "waiting") say("info", "Waiting for the graphics card", "The language model finishes and unloads first. Then your picture starts by itself."); });

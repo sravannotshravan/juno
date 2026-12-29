@@ -8,23 +8,31 @@ from gi.repository import Adw, Gio, GLib, Gtk
 PORT = int(os.environ.get("COMFY_WINDOW_PORT", "8188")); UNIT = os.environ.get("COMFY_WINDOW_UNIT", "comfyui.service"); URL = f"http://127.0.0.1:{PORT}"
 DATA = os.environ.get("COMFY_WINDOW_DATA") or os.path.expanduser("~/.local/share/comfyui-window"); BROWSERS = ("/usr/bin/microsoft-edge", "/usr/bin/google-chrome", "/usr/bin/chromium")
 
+# Whether something answers on ComfyUI's port.
 def up():
     with socket.socket() as s: s.settimeout(1); return s.connect_ex(("127.0.0.1", PORT)) == 0
+# What Juno's helper in ComfyUI says about the graphics card, or None if there is no helper.
 def state():
     try:
         with urllib.request.urlopen(URL + "/laptop/card", timeout=5) as r: return json.load(r)
     except (OSError, ValueError): return None
+# Runs a systemctl command for the user's own services.
 def ctl(*a): return subprocess.run(["systemctl", "--user", *a], capture_output=True, text=True)
+# The first browser that is installed.
 def browser(): return next(b for b in BROWSERS if os.path.exists(b))
+# The command that opens ComfyUI in a window of its own, with a separate browser profile.
 def window(): return [browser(), f"--app={URL}/", f"--user-data-dir={DATA}/browser", "--no-first-run", "--no-default-browser-check", "--disable-background-mode", "--disable-sync", "--password-store=basic", "--disable-features=msEdgeStartupBoost", "--window-size=1500,950"]
 
 class Splash(Adw.Application):
     """A small window while ComfyUI starts."""
+    # Prepares the small starting window. It gets the same name as the browser window, so that both have one icon.
     def __init__(self): GLib.set_prgname("msedge-127.0.0.1__-Default"); super().__init__(flags=Gio.ApplicationFlags.NON_UNIQUE)  # the name of the browser window, so both get the same icon; self.ok = False
+    # Shows the starting window and begins to wait in the background.
     def do_activate(self):
         self.w = Adw.ApplicationWindow(application=self, title="ComfyUI", default_width=360, default_height=220, resizable=False)
         self.page = Adw.StatusPage(title="Starting ComfyUI…", child=Adw.Spinner()); b = Adw.ToolbarView(content=self.page); b.add_top_bar(Adw.HeaderBar()); self.w.set_content(b); self.w.present()
         threading.Thread(target=self.wait, daemon=True).start()
+    # Waits up to three minutes until ComfyUI answers, then closes. If it does not start, shows the last lines of its log.
     def wait(self):
         end = time.time() + 180; time.sleep(1)
         while time.time() < end:
@@ -32,9 +40,11 @@ class Splash(Adw.Application):
             if ctl("is-failed", UNIT).returncode == 0: break
             time.sleep(.3)
         why = subprocess.run(["journalctl", "--user", "-u", UNIT, "-n", "4", "-o", "cat", "--no-pager"], capture_output=True, text=True).stdout.strip()[-400:]
+        # Changes the window to say that it did not start, and why.
         def bad(): self.page.set_title("ComfyUI did not start"); self.page.set_child(None); self.page.set_description(GLib.markup_escape_text(why))
         GLib.idle_add(bad)
 
+# Opens ComfyUI's window, starts ComfyUI if needed, and stops it again when the window is closed. An older ComfyUI without the helper is refused.
 def main():
     os.makedirs(DATA, mode=0o700, exist_ok=True); lock = open(DATA + "/open", "w")
     try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

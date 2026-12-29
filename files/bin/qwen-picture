@@ -4,8 +4,10 @@ The lock on the graphics card (strata-ondemand) sees to it that the language mod
 import fcntl, io, json, os, re, secrets, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 HOME = os.path.expanduser("~")
 COMFY, COMFY_DIR = int(os.environ.get("QWEN_COMFY_PORT", "8188")), os.environ.get("QWEN_COMFY_DIR") or HOME + "/ComfyUI"
+# The user pressed Stop while a picture was being made.
 class Stopped(Exception): pass
 
+# Sends a request to ComfyUI and gives back its answer: JSON, or the plain bytes of a picture.
 def comfy(path, body=None, raw=False):
     q = urllib.request.Request(f"http://127.0.0.1:{COMFY}{path}", None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(q, timeout=30) as f: b = f.read()
@@ -69,11 +71,14 @@ def close_down(*_):
     if not busy: subprocess.run(["systemctl", "--user", "--no-block", "stop", "comfyui.service"], capture_output=True, timeout=30)
 class session:
     """Starts ComfyUI if needed, and stops it at the end if it was started here and nobody uses it."""
+    # stopped: tells whether the user pressed Stop. say: shows what is happening now.
     def __init__(self, stopped=lambda: False, say=lambda t: None): self.stopped, self.say, self.mine = stopped, say, False
+    # Whether ComfyUI is running with Juno's helper. An older one without the helper is refused.
     def on(self):
         try: comfy("/laptop/card"); return True
         except urllib.error.HTTPError: raise RuntimeError("An older ComfyUI is still open in a terminal window on the laptop. That window has to be closed first.")
         except OSError: return False
+    # Gets ComfyUI ready: waits if it is just closing, and starts it if it is not running.
     def __enter__(self):
         HELD.append(self)
         if LATER: LATER.pop().cancel(); self.mine = True
@@ -89,6 +94,7 @@ class session:
                     time.sleep(.5)
         except BaseException: self.__exit__(); raise
         return self
+    # If this session started ComfyUI, closes it a few minutes later, unless another picture is asked for by then.
     def __exit__(self, *_):
         HELD.remove(self)
         if self.mine and HELD: HELD[0].mine = True
@@ -150,10 +156,13 @@ HOW = "prompt: a full description in English of what is on it, the style, the li
 TOOLS = [{"name": "make", "description": "Make a new picture with the image model on this laptop. Use it when the user asks for a picture, icon, logo, illustration or similar, also as part of a project. It is saved as a PNG; copy it to where the project needs it. " + HOW, "inputSchema": {"type": "object", "properties": {"prompt": S, "shape": {"type": "string", "enum": ["square", "wide", "tall"]}}, "required": ["prompt"]}},
          {"name": "edit", "description": "Change an existing picture or photo with the image model on this laptop, such as another style, colour or background. The result is a new PNG of about one megapixel; the original stays as it is. prompt: what to change, in English. photo: the full path of the picture.", "inputSchema": {"type": "object", "properties": {"prompt": S, "photo": S}, "required": ["prompt", "photo"]}},
          {"name": "video", "description": "Make a short video with the video model on this laptop. Use it when the user asks for a video, clip or animation made by AI. It is saved as an MP4. prompt: what is seen and how it moves, in English. photo: the full path of a picture to start from, if the user wants one brought to life. quality: quick takes about 2 minutes and gives 2 seconds; full takes about 16 minutes and gives 5 seconds, only if the user asks for it.", "inputSchema": {"type": "object", "properties": {"prompt": S, "photo": S, "shape": {"type": "string", "enum": ["wide", "tall"]}, "quality": {"type": "string", "enum": ["quick", "full"]}}, "required": ["prompt"]}}]
+# The tool server for OpenCode: reads its requests line by line and makes, changes or films pictures.
 def mcp():
     out, stops = threading.Lock(), {}
+    # Sends one answer to OpenCode. Only one at a time, so that answers don't mix.
     def send(i, **x):
         with out: print(json.dumps({"jsonrpc": "2.0", "id": i, **x}), flush=True)
+    # Does one request in the background and sends the result, or what went wrong.
     def work(i, n, a):
         try:
             if n == "edit" and not a.get("photo"): raise RuntimeError("Say which picture, with its full path.")

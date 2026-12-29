@@ -3,9 +3,11 @@ The numbers of lines are counted when it runs. Everything else is written by han
 import re,html,os,json,subprocess,tempfile,shutil,base64
 R=os.path.expanduser('~/QwenSetup'); 
 src=open(R+'/docs/doc.py').read(); os.chdir(R+'/docs'); D={}; exec(src[:src.index("arch='''")],D); TMP=tempfile.mkdtemp(); os.chdir(TMP)
+# Turns the simple marks for code and bold into HTML.
 def m(s):
     s=html.escape(s,quote=False); s=re.sub(r'`([^`]+)`',r'<code>\1</code>',s); s=re.sub(r'\*\*(.+?)\*\*',r'<b>\1</b>',s); return s
 E=[];TOC=[]
+# Starts a new chapter.
 def C(t):
     n=len(TOC)+1; TOC.append(t); E.append(f'{"</section>" if n>1 else ""}<section class="ch" id="c{n}"><p class="num">Chapter {n}</p><h1>{m(t)}</h1>')
 H=lambda t:E.append(f'<h3>{m(t)}</h3>')
@@ -13,12 +15,14 @@ P=lambda *a:E.extend(f'<p>{m(x)}</p>' for x in a)
 SM=lambda t:E.append(f'<p class="sm">{m(t)}</p>')
 L=lambda *a:E.append('<ul>'+''.join(f'<li>{m(x)}</li>' for x in a)+'</ul>')
 N=lambda *a:E.append('<ol>'+''.join(f'<li>{m(x)}</li>' for x in a)+'</ol>')
+# A table with its headings and the widths of its columns.
 def T(h,rows,w=None,cls=''):
     cg='<colgroup>'+''.join(f'<col style="width:{x}%">' for x in w)+'</colgroup>' if w else ''
     E.append(f'<table class="{cls}">{cg}<thead><tr>'+''.join(f'<th>{m(x)}</th>' for x in h)+'</tr></thead><tbody>'+''.join('<tr>'+''.join(f'<td>{m(str(x))}</td>' for x in r)+'</tr>' for r in rows)+'</tbody></table>')
 WHY=lambda t:E.append(f'<div class="why"><b>Why it is built this way</b><p>{m(t)}</p></div>')
 PRE=lambda t:E.append('<pre>'+html.escape(t.strip('\n'))+'</pre>')
 DEF='<defs><marker id="m" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L8,4L0,8z" fill="#5a6475"/></marker></defs>'
+# A box with a title and lines, for the drawings.
 def box(x,y,w,h,t,l=(),c='b'):
     hh=16+14*len(l); y0=y+(h-hh)/2+13; o=f'<rect class="{c}" x="{x}" y="{y}" width="{w}" height="{h}" rx="7"/><text class="t {c}t" x="{x+w/2}" y="{y0}" text-anchor="middle">{html.escape(t)}</text>'
     return o+''.join(f'<text class="s {c}t" x="{x+w/2}" y="{y0+15+i*14}" text-anchor="middle">{html.escape(s)}</text>' for i,s in enumerate(l))
@@ -357,6 +361,7 @@ P('Split `qwen-chat-link` into parts. Try it on a second laptop with another gra
 
 C('Explaining it yourself')
 P('Questions people are likely to ask, with short answers in plain words.')
+# A question with its answer.
 def QA(q,a): E.append(f'<div class="qa"><h3>{m(q)}</h3><p>{m(a)}</p></div>')
 QA('What is Juno, in one sentence?','A private assistant that runs on my own laptop, uses its screen, files and mail with my permission, and that I can reach from my phone.')
 QA('Isn’t it just a wrapper around a model?','The model decides the next step. Everything that makes it usable is around it: the loop, the tools, the aiming, the safety rules, the memory, the line for the graphics card, and two apps. I can change the model and the rest stays the same.')
@@ -396,6 +401,7 @@ code{font:9pt "Ubuntu Sans Mono","Ubuntu Mono",monospace;background:#edf2f0;padd
 figure{margin:7pt 0 11pt;break-inside:avoid}figure img{display:block;width:100%;border-radius:6px}figcaption{font-size:9pt;color:#5b6668;margin-top:3pt}svg{display:block;width:100%;height:auto}svg text{font-family:"Ubuntu Sans",sans-serif;fill:#1c2526}.arch .t{font-size:13px;font-weight:600}.arch .s{font-size:11.5px;fill:#445254}.arch .kt{fill:#fff}.b{fill:#e3efed;stroke:#8fb5b1}.p{fill:#f7f5ef;stroke:#cfc8b6}.k{fill:#1a565b}.a{stroke:#5a6475;stroke-width:1.3;fill:none}.chart{break-inside:avoid;margin:2pt 0 5pt}.chart text{font-size:12px}.chart .v{font-weight:600}'''
 star='<svg viewBox="0 0 48 48"><path fill="#f0b445" d="M24 3c2.6 13.6 7.4 18.4 21 21-13.600 2.600-18.400 7.400-21 21-2.600-13.600-7.400-18.400-21-21 13.600-2.600 18.400-7.400 21-21z"/></svg>'
 OUT=R+'/Juno-architecture.pdf'; pages={}
+# Puts the guide together and prints it as a PDF. Finds the page of each chapter for the contents.
 def build():
     toc='<section class="toc"><h1>Contents</h1>'+''.join(f'<a href="#c{i}"><b>{i}</b><span>{m(t)}</span><i>{pages.get(i,"")}</i></a>' for i,t in enumerate(TOC,1))+'</section>'
     cover=f'<div class="cover">{star}<h1>Juno architecture guide</h1><p>How a private AI assistant on one laptop thinks, sees, clicks, asks and remembers, and why it is built that way.</p><p class="d">29 December 2026, phone app 4.2</p></div>'

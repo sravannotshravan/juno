@@ -3,8 +3,11 @@ import http.server, importlib.machinery, importlib.util, json, os, queue, select
 T = tempfile.mkdtemp(); os.environ["QWEN_CHAT_DIR"] = T; sys.dont_write_bytecode = True; asked, left = [], []
 class Slow(http.server.BaseHTTPRequestHandler):
     """A model that is still loading: it takes the question and says nothing."""
+    # Keeps the web server from writing a line for every request.
     def log_message(s, *a): pass
+    # Says that there is one model.
     def do_GET(s): b = b'{"data": [{"id": "m"}]}'; s.send_response(200); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
+    # Takes the question, says nothing, and notes when the other side hangs up.
     def do_POST(s):
         s.rfile.read(int(s.headers["Content-Length"])); asked.append(time.time()); end = time.time() + 15
         while time.time() < end:
@@ -12,14 +15,18 @@ class Slow(http.server.BaseHTTPRequestHandler):
         s.close_connection = True
 v = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow); v.daemon_threads = True; threading.Thread(target=v.serve_forever, daemon=True).start(); os.environ["QWEN_MAIL_API"] = f"http://127.0.0.1:{v.server_port}/v1"
 B = os.path.dirname(os.path.abspath(__file__)) + "/../bin/"
+# Loads a program from this folder.
 def new(n, f): l = importlib.machinery.SourceFileLoader(n, f); m = importlib.util.module_from_spec(importlib.util.spec_from_loader(n, l)); l.exec_module(m); return m
 C = new("juno", B + "qwen-chat-link"); C.qm = new("qm", B + "qwen-mail"); C.CHATS = T + "/chats"; C.model = lambda i: {"id": "m", "name": "M", "room": 90000, "photos": True}; C.L.models = lambda: [{"id": "m"}]
+# Waits until something is true, or fails after some seconds.
 def wait(f, s=6):
     end = time.time() + s
     while not f():
         assert time.time() < end, "it took too long"
         time.sleep(.02)
+# A made-up chat.
 def talk(i): t = C.Talk({"id": i * 16, "title": "x", "created": 0, "updated": 0, "model": "m", "room": 90000, "tools": [], "deep": False, "ask": True, "ms": []}); C.TALKS[i * 16] = t; return t
+# Checks that something takes less than half a second.
 def quick(f): t0 = time.time(); f(); assert time.time() - t0 < .5, time.time() - t0
 n0 = threading.active_count()
 # the model is loading: the answer ends at once, and the laptop hangs up, so that the next message doesn't have to wait
@@ -30,6 +37,7 @@ t = talk("2"); t.say("Hello", ""); wait(lambda: len(asked) == 3); r = t.run; t.l
 # a question is open: Stop ends it, and counts more than an Allow just before
 for ok in (False, True):
     t = talk("3"); t.run = r = {"think": "", "text": "", "doing": "", "stop": False, "hand": False, "steer": []}; res = []
+    # Asks a question and notes how it ended.
     def job():
         try: t.consent(r, "Allow this", "x"); res.append("done")
         except C.Stopped: res.append("stopped")
@@ -44,7 +52,9 @@ def late():
 bad = []; w = threading.Thread(target=late); w.start(); w.join(5); assert not bad and C.HAND.p is None
 # a message that is still on its way
 class Out:
+    # Collects the answers of a request.
     def __init__(s): s.l = []
+    # Adds an answer.
     def put(s, e): s.l.append(e)
 o = Out(); C.op_stop({"mode": "chat", "id": None, "nonce": "n1"}, "phone", o); assert o.l[-1] == {"t": "ok", "id": None, "sent": False}
 try: C.op_say({"mode": "chat", "text": "Hi", "model": "m", "nonce": "n1"}, "phone", o); raise SystemExit("it was sent all the same")

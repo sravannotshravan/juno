@@ -2,6 +2,7 @@
 import os, re, sys
 src = open(os.path.dirname(os.path.abspath(__file__)) + "/../bin/qwen-chat-screen").read(); g = {"__name__": "screen"}; os.environ["QWEN_CHAT_DIR"] = "/nonexistent"; exec(compile(src[:src.index("def main():")], "screen", "exec"), g); S = g["Screen"]; g["time"] = type("T", (), {"sleep": staticmethod(lambda s: None), "time": staticmethod(lambda: 0)})
 L, A, B = ("Built-in display", True, False), ('Acer Technologies 24"', False, True), ('Dell Inc. 27"', False, False)
+# A made-up arrangement of screens.
 def make(mons, on=0):
     g["monitors"] = lambda: mons; s = S.__new__(S); s.views = [{"at": p} for p in sorted(mons)]; s.on = on; s.move = lambda *a, **k: None; return s
 s = make({(0, 0): A, (1920, 0): L}); n = g["named"]([v["at"] for v in s.views])
@@ -16,6 +17,7 @@ for mons in ({(0, 0): A, (1920, 0): L}, {(0, 0): A, (0, 1080): L}, {(0, 0): L, (
     for start in range(len(p)):
         for want in range(len(p)):
             s = make(mons); w = [start]
+            # Moves the made-up window as the keys would.
             def press(k, w=w): d = k.rsplit("+", 1)[1]; assert (d in ("left", "right")) == wide; w[0] = min(max(w[0] + (1 if d in ("right", "down") else -1), 0), len(p) - 1)
             s.press = press; s.bring(want + 1); assert w[0] == want and s.on == want, (mons, start, want, w)
 s = make({(0, 0): A, (1920, 0): A}); assert [x["name"] for x in g["named"]([v["at"] for v in s.views])] == ['left Acer 24" monitor', 'right Acer 24" monitor'] and s.which("right") == 2

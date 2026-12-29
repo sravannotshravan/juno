@@ -24,6 +24,7 @@ import org.json.JSONObject
 data class Row3(val name: String, val value: String, val share: Float?)
 data class Curve(val name: String, val v: Float, val text: String)
 data class Card3(val id: String, val title: String, val sub: String, val value: String, val warn: String, val max: Float, val lines: List<Curve>, val rows: List<Row3>, val bars: List<Float>)
+// Reads one card of readings as the laptop sent it.
 fun card(o: JSONObject) = Card3(o.getString("id"), o.getString("title"), o.getString("sub"), o.getString("value"), o.getString("warn"), o.getDouble("max").toFloat(),
     o.getJSONArray("lines").objects().map { Curve(it.getString("name"), it.getDouble("v").toFloat(), it.getString("text").ifEmpty { o.getString("value") }) },
     o.getJSONArray("rows").let { a -> (0 until a.length()).map { a.getJSONArray(it) }.map { Row3(it.getString(0), it.getString(1), if (it.length() > 2) it.getDouble(2).toFloat() else null) } },
@@ -32,7 +33,9 @@ fun card(o: JSONObject) = Card3(o.getString("id"), o.getString("title"), o.getSt
 /** The laptop's readings. They only flow while this tab is on the screen. */
 class Watch(private val m: Model) {
     var cards by mutableStateOf(listOf<Card3>()); var note by mutableStateOf(""); private val past = mutableStateMapOf<String, List<Curve>>(); private var last = 0L
+    // The earlier values of a curve.
     fun line(c: Card3, l: Curve) = past[c.id + "/" + l.name] ?: emptyList()
+    // Gets the readings once a second while the page is open.
     suspend fun run() {
         if (android.os.SystemClock.elapsedRealtime() - last > 4000) past.clear(); var wait = 1000L  // turning the phone keeps the lines
         while (true) {
@@ -46,6 +49,7 @@ class Watch(private val m: Model) {
 
 private val quiet @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
+// The page with the live readings of the laptop.
 @Composable fun Laptop(m: Model) { val w = m.watch; val life = LocalLifecycleOwner.current
     LaunchedEffect(life) { life.repeatOnLifecycle(Lifecycle.State.STARTED) { w.run() } }
     val old = w.note.isNotEmpty()
@@ -56,6 +60,7 @@ private val quiet @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
     }
 }
 
+// One card with its value, curve and rows.
 @Composable private fun Reading(w: Watch, c: Card3, old: Boolean) = Surface(Modifier.fillMaxWidth().graphicsLayer(alpha = if (old) .5f else 1f), RoundedCornerShape(18.dp), MaterialTheme.colorScheme.surfaceContainer) { Column(Modifier.padding(16.dp, 14.dp), Arrangement.spacedBy(8.dp)) {
     Row(verticalAlignment = Alignment.Top) { Column(Modifier.weight(1f)) { Text(c.title, style = MaterialTheme.typography.titleMedium); if (c.sub.isNotEmpty()) Text(c.sub, style = MaterialTheme.typography.bodySmall, color = quiet) }
         if (c.value.isNotEmpty()) Text(c.value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold) }
@@ -85,6 +90,7 @@ private val quiet @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
     }
 }
 
+// A small bar for each core of the processor.
 @Composable private fun Cores(b: List<Float>) { val ink = MaterialTheme.colorScheme.primary; val track = MaterialTheme.colorScheme.surfaceContainerHighest
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Text("Each of the ${b.size} threads", color = quiet, style = MaterialTheme.typography.bodySmall)
         Canvas(Modifier.fillMaxWidth().height(28.dp).semantics { contentDescription = "Busiest thread ${b.max().toInt()}%" }) { val gap = 2.dp.toPx(); val wide = (size.width - gap * (b.size - 1)) / b.size; val r = CornerRadius(2.dp.toPx())

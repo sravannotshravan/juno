@@ -4,10 +4,13 @@ T = tempfile.mkdtemp(); os.environ["QWEN_CHAT_DIR"] = T; sys.dont_write_bytecode
 p = os.path.dirname(os.path.abspath(__file__)) + "/../bin/qwen-chat-link"; l = importlib.machinery.SourceFileLoader("juno", p); C = importlib.util.module_from_spec(importlib.util.spec_from_loader("juno", l)); l.exec_module(C)
 C.CHATS = T + "/chats"; C.changed = lambda *a: None; said = []; C.SELF.problem = lambda w: said.append(w); C.Talk.wake = lambda s, r: None; C.Talk.know = lambda s, r: None; C.Talk.wanted = lambda s, r: None; C.installed = lambda: ""; C.memory = lambda *a: ""
 C.model = lambda i: {"id": i, "name": "Test", "photos": False, "room": 24000}
+# A made-up chat with a small memory.
 def talk(): return C.Talk({"id": "0" * 16, "title": "", "created": 0, "updated": 0, "model": "m", "room": 24000, "tools": ["files"], "deep": False, "ask": False, "ms": []})
 seen = []
+# Runs a whole job with a made-up model and tool until it ends.
 def go(t, brain, tool, text="Do the big job, and never touch B."):
     seen.clear(); said.clear(); n = [0]
+    # Stands in for the model, and gives notes when it is asked to sum up.
     def chat(ms, a=None, b=None, **k):
         if "You keep notes" in ms[0]["content"]: seen.append(("sum", ms[1]["content"])); return {"content": "Goal: the big job. Done: steps so far, as the results show. Did not work: nothing. Now: open. Left: more steps to do here."}
         seen.append(("work", ms)); n[0] += 1
@@ -36,6 +39,7 @@ t = talk(); k = go(t, lambda n, ms, k: call(n, f"try {n}") if k.get("tools") els
 C.MOST = 70; t = talk(); k = go(t, lambda n, ms, k: call(n, f"s {n}") if k.get("tools") else {"content": "So far."}, lambda n, a: (f"ok {'b' * n}", "Ran", {})); assert k == 71 and "70 steps" in t.d["ms"][-1]["content"]
 # a summary that fails must not end the work
 ch = C.Talk.compact; t = talk(); C.MOST = 300
+# A model that fails at summing up. The job has to go on all the same.
 def broken(ms, a=None, b=None, **k):
     if "You keep notes" in ms[0]["content"]: raise RuntimeError("down")
     broken.n += 1; return call(broken.n, f"s {broken.n}") if broken.n <= 65 else {"content": "Done anyway."}

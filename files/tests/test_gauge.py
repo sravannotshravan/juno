@@ -4,6 +4,7 @@ T = tempfile.mkdtemp(); os.environ["QWEN_CHAT_DIR"] = T; sys.dont_write_bytecode
 p = os.path.dirname(os.path.abspath(__file__)) + "/../bin/qwen-chat-link"; l = importlib.machinery.SourceFileLoader("juno", p); C = importlib.util.module_from_spec(importlib.util.spec_from_loader("juno", l)); l.exec_module(C)
 C.CHATS = T + "/chats"; C.Talk.wake = lambda s, r: None; C.Talk.know = lambda s, r: None; C.Talk.wanted = lambda s, r: None; C.installed = lambda: ""; C.memory = lambda *a: "x" * 500
 M = {"id": "m", "name": "Test", "photos": True, "room": 40000}; C.model = lambda i: M; C.local_models = lambda: [M]
+# A made-up chat.
 def talk(i="0" * 16, **k): t = C.TALKS[i] = C.Talk({"id": i, "title": "T", "created": 0, "updated": 0, "model": "m", "room": 40000, "tools": ["files", "memory"], "deep": False, "ask": True, "ms": [], **k}); return t
 assert [C.slack(x) for x in (None, "", True, "a", .05, .25, .9)] == [None, None, None, None, .1, .25, .6]
 t = talk(); a = t.gauge(); assert a["used"] == a["own"] > 0 and a["at"] == 28000 and a["buffer"] == .3 and a["room"] == 40000, a
@@ -37,6 +38,7 @@ assert n["asks"][0]["ask"]["title"] == "Change a file" and n["asks"][0]["id"] ==
 t.run = None; assert C.going_on()["runs"] == []
 # compacting tells how far it is, only ever forwards, and every step is told in a few words
 t = talk("2" * 16); t.d["ms"] = [m for n in range(30) for m in ({"role": "user", "content": f"q{n} " + "word " * 90}, {"role": "assistant", "content": "a " * 200})]; r = {**r, "stop": False}; t.run = r; parts = []; ch = C.changed; C.changed = lambda: (parts.append((r.get("part"), C.going_on()["runs"][0].get("part"), t.items()[-1].get("part"))), ch())
+# Stands in for a model that takes its time and then writes notes bit by bit.
 def slow(ms, a, b, **k):
     time.sleep(1.5)
     for n in range(1, 21): a("Goal: x. " * 12 * n); time.sleep(.01)

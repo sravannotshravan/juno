@@ -39,12 +39,14 @@ _lock = threading.Lock()
 _checked = {}           # index path -> (time of last check, ok)
 
 
+# Where the search index is kept.
 def _index_path():
     return os.path.join(os.environ.get("QWEN_GUIDE_DIR") or BASE, "index.db")
 
 
 # ---------------------------------------------------------------- reading ---
 
+# Runs a program and gives back what it said, or nothing if it fails or takes too long.
 def _run(*cmd):
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=8,
@@ -53,6 +55,7 @@ def _run(*cmd):
         return ""
 
 
+# Puts text on one line, with single spaces.
 def _squash(text):
     return re.sub(r"\s+", " ", text or "").strip()
 
@@ -87,6 +90,7 @@ def _read_guides():
             text = re.sub(r"<!--.*?-->", "", f.read(), flags=re.S)
         app, title, words, body = None, None, "", []
 
+        # Adds the chapter that was just read to the list, if it has any text.
         def finish():
             if app and title and "\n".join(body).strip():
                 entries.append(dict(kind="guide", app=app, title=title, words=words,
@@ -214,6 +218,7 @@ STATE = (
 )
 
 
+# All settings of one part of GNOME, by name.
 def _settings(schema):
     found = {}
     for line in _run("/usr/bin/gsettings", "list-recursively", schema).splitlines():
@@ -223,6 +228,7 @@ def _settings(schema):
     return found
 
 
+# Reads this laptop's real keyboard shortcuts from GNOME's settings.
 def _read_shortcuts():
     entries = []
     for schema, title, words, only, app in SCHEMAS:
@@ -280,6 +286,7 @@ DIALOGS = (
 )
 
 
+# Reads the shortcuts that some apps list in their own shortcuts window.
 def _read_dialogs(apps):
     entries = []
     for app, path, resource in DIALOGS:
@@ -318,10 +325,12 @@ BLOCKS = {"p", "title", "item", "td", "th", "tr", "note", "section", "synopsis",
           "screen", "list", "steps", "terms", "table", "example", "listing"}
 
 
+# The name of an XML element without the address in front of it.
 def _strip_ns(tag):
     return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
 
+# Turns one part of a GNOME help page into plain text, with keys and steps as a person would write them.
 def _mallard(node, out, steps=None):
     tag = _strip_ns(node.tag)
     if tag in ("info", "media", "figure", "comment", "links") or not tag:
@@ -355,6 +364,7 @@ def _mallard(node, out, steps=None):
         out.append(re.sub(r"\s+", " ", node.tail))
 
 
+# Tidies up text from a help page: spaces, line breaks and list numbers.
 def _tidy(text):
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"(?m)^\s*(\d+\.|-)\s*\n+\s*", r"\1 ", text)
@@ -362,6 +372,7 @@ def _tidy(text):
     return re.sub(r" ([.,;:)])", r"\1", text).strip()
 
 
+# Splits one GNOME help page into entries, one for each section.
 def _page_entries(path, app, source):
     try:
         root = ET.parse(path).getroot()
@@ -374,6 +385,7 @@ def _page_entries(path, app, source):
         elif _strip_ns(el.tag) == "keywords":
             words.append(_squash("".join(el.itertext())))
 
+    # Goes through a section and those inside it, and adds an entry for each one with enough text.
     def walk(node, above):
         title, rest = "", []
         for child in node:
@@ -395,6 +407,7 @@ def _page_entries(path, app, source):
                        words=" ".join(words) + " " + desc, body=part, source=source)
 
 
+# Reads the help books that are installed on this laptop.
 def _read_help():
     entries = []
     for book, app in HELP_APPS.items():
@@ -413,6 +426,7 @@ def _read_help():
     return entries
 
 
+# Reads a help book in the older DocBook format.
 def _docbook(path, app, source):
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -456,6 +470,7 @@ def _docbook(path, app, source):
                            words="", body=part, source=source)
 
 
+# Reads one help page of LibreOffice, with the real names of its keys.
 def _office(path, app, keys):
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -481,6 +496,7 @@ def _office(path, app, keys):
                    words=html.unescape(words), body=part, source="LibreOffice help")
 
 
+# The start files of all installed apps. The user's own version of one wins.
 def _desktop_files():
     seen = {}
     for folder in DESKTOP_DIRS:
@@ -535,6 +551,7 @@ def _read_apps(apps):
     return entries, names
 
 
+# Finds the app in the hand-written guides that a name means.
 def _guide_app(name, apps):
     name = name.lower()
     for app, info in apps.items():
@@ -819,6 +836,7 @@ def tips(app: str) -> str:
         db.close()
 
 
+# Use from the terminal: build the index, show the tips for an app, or search.
 def main(args):
     if args[:1] == ["build"]:
         start = time.time()

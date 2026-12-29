@@ -20,8 +20,11 @@ import androidx.lifecycle.*
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
+// A text from the laptop, or nothing if it sent none.
 private fun JSONObject.word(k: String) = if (isNull(k)) "" else optString(k)
+// A number of bytes as readable text.
 private fun gb(n: Long) = if (n >= 1e9) String.format(java.util.Locale.ROOT, if (n < 1e10) "%.1f GB" else "%.0f GB", n / 1e9) else "${Math.round(n / 1e6)} MB"
+// A large number in words, such as 3 million.
 private fun many(n: Long) = if (n >= 1e6) String.format(java.util.Locale.ROOT, "%.1f million", n / 1e6) else if (n >= 1000) "${Math.round(n / 1e3)} thousand" else "$n"
 
 /** The language models on the laptop: what is loaded, and new ones. The laptop does the work; brains() in app.js shows the same. */
@@ -30,17 +33,24 @@ class Brains(private val m: Model) {
     var d by mutableStateOf<JSONObject?>(null); var note by mutableStateOf(""); private var net = false; var old by mutableStateOf(false); private var busy = false; var trouble by mutableIntStateOf(0); var started by mutableIntStateOf(0)  // these two count up when the page has to show its note or its download
     var kind by mutableStateOf("strata"); var words by mutableStateOf(""); var all by mutableStateOf(false); var shop by mutableStateOf<List<JSONObject>?>(null); var say by mutableStateOf(""); private var shown = ""; private var looking: Job? = null; private var was: String? = null; private var seen = ""
     var versions by mutableStateOf<JSONObject?>(null); var opening by mutableStateOf(""); var get by mutableStateOf<Get?>(null)
+    // Shows why something did not work.
     private fun fail(e: Throwable) { note = m.fail(e); net = false; trouble++ }
     /** Asks again and again while the page is open. */
     suspend fun run() { while (m.paired) { load(); if (old) return; delay(2000) }; d = null }
+    // Asks how the models and a download stand.
     private suspend fun load() { try { val r = m.one("models"); old = false; if (net) { note = ""; net = false }; if (r.toString() != d?.toString()) d = r
             val s = r.optJSONObject("job")?.word("state") ?: ""; if (was != null && was != s && s == "done") m.hello(); was = s
             val k = r.getJSONArray("models").objects().joinToString { it.getString("id") } + (s == "done"); if (k != seen) { seen = k; pick(kind) }
         } catch (e: Throwable) { val w = m.fail(e); if ("needs an update" in w) { old = true; d = null; note = "" } else if (note.isEmpty() || net) { note = w; net = true } } }
+    // Loads, unloads or deletes a model, or picks the one for the start.
     fun go(what: String, model: String? = null) { if (busy) return; busy = true; note = ""; m.viewModelScope.launch { try { try { m.one("model_do", *listOfNotNull("do" to what, model?.let { "model" to it }).toTypedArray()) } catch (e: Throwable) { fail(e) }; load() } finally { busy = false } } }
+    // Starts a download.
     fun fetch(g: Get) { get = null; note = ""; m.viewModelScope.launch { try { m.one("hub_get", *g.q); load(); started++ } catch (e: Throwable) { fail(e) } } }
+    // Shows the versions of a model that can be downloaded.
     fun open(repo: String) { if (opening.isNotEmpty()) return; opening = repo; m.viewModelScope.launch { try { versions = m.one("hub_files", "repo" to repo) } catch (e: Throwable) { fail(e) } finally { opening = "" } } }
+    // Searches, after a short pause so that typing doesn't ask for each letter.
     fun find(t: String) { words = t; pick("search", 500) }
+    // Changes between the lists of models, and gets the new one.
     fun pick(k: String, wait: Long = 0) { if (k != kind) all = false; kind = k; looking?.cancel(); val w = words.trim(); if (k == "search" && w.isEmpty()) { shop = null; say = ""; shown = ""; return }
         looking = m.viewModelScope.launch { delay(wait); if (shown != k + w) { shop = null; say = "Looking…" }
             try { val r = m.one("hub", "kind" to k, "words" to w); shop = r.getJSONArray(if (k == "strata") "strata" else "list").objects(); say = ""; shown = k + w } catch (e: Throwable) { val x = m.fail(e); shop = null; shown = ""; say = x } } }
@@ -48,12 +58,14 @@ class Brains(private val m: Model) {
 
 private val soft @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 private val small @Composable get() = MaterialTheme.typography.bodySmall
+// A line with a title, an explanation and something at the end.
 @Composable private fun Line(title: String, about: String, off: Boolean = false, end: @Composable RowScope.() -> Unit) = Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
     Column(Modifier.weight(1f).alpha(if (off) .6f else 1f)) { Text(title, style = MaterialTheme.typography.titleSmall); Text(about, style = small, color = soft) }; end() }
 /** A button on a card, where a filled one would hardly show in the dark. */
 @Composable private fun Plain(t: String, on: Boolean = true, go: () -> Unit) = OutlinedButton(go, enabled = on, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (on) 1f else .4f)), colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) { Text(t) }
 @Composable private fun Sure(title: String, text: String, yes: String, close: () -> Unit, go: () -> Unit) = AlertDialog(close, { TextButton({ close(); go() }) { Text(yes, color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(close) { Text("Cancel") } }, title = { Text(title) }, text = { Text(text) })
 
+// The Models page: what is loaded, your models, and new ones to get.
 @OptIn(ExperimentalFoundationApi::class)
 @Composable fun Brains(b: Brains) { val life = LocalLifecycleOwner.current; LaunchedEffect(life) { life.repeatOnLifecycle(Lifecycle.State.STARTED) { b.run() } }; val d = b.d
     val noteAt = remember { BringIntoViewRequester() }; val jobAt = remember { BringIntoViewRequester() }; val t0 = remember { b.trouble }; val s0 = remember { b.started }

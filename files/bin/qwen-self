@@ -24,9 +24,11 @@ BIN, SRC = HOME + "/.local/bin", REPO + "/files"
 SERVICES = ("strata-ondemand", "qwen-chat-link", "qwen-mail-link")
 TOKEN = b"__" + b"HOME__"  # stands for the home folder in the repository
 short = lambda p: "~" + p[len(HOME):] if p.startswith(HOME) else p
+# Runs a program and gives back its exit code and everything it said.
 def sh(*a, timeout=30, cwd=None):
     try: r = subprocess.run(a, capture_output=True, text=True, timeout=timeout, errors="replace", cwd=cwd); return r.returncode, (r.stdout + r.stderr).strip()
     except (OSError, subprocess.SubprocessError) as e: return 1, str(e)
+# Asks a service on this laptop and gives back its answer, or None.
 def get(url):
     try:
         with urllib.request.urlopen(url, timeout=4) as r: return json.load(r)
@@ -37,14 +39,17 @@ def engine():
     """The search of qwen-chat-guide, with this setup as its only subject."""
     l = importlib.machinery.SourceFileLoader("self_guide", BIN + "/qwen-chat-guide"); g = importlib.util.module_from_spec(importlib.util.spec_from_loader("self_guide", l)); l.exec_module(g)
     g.GUIDES = BASE + "/guides"; g._index_path = lambda: BASE + "/index.db"; read = g._read_guides
+    # Adds the setup's own code and the saved lessons to what the search covers.
     def guides():
         entries, apps = read(); return entries + code() + lessons(), apps
     g._read_guides = guides; g._read_shortcuts = g._read_help = lambda *a: []; g._read_dialogs = lambda *a: []; g._read_apps = lambda *a: ([], {})
     g._stamp = lambda: hashlib.sha256(json.dumps([g.VERSION, [(p, os.stat(p).st_mtime_ns) for p in sources()]]).encode()).hexdigest()
     return g
+# The programs of the setup that are installed on this laptop.
 def programs():
     l = [f"{BIN}/{n}" for n in sorted(os.listdir(BIN)) if n.startswith(("qwen", "comfyui-window", "juno"))]
     return [p for p in l + [HOME + "/.local/share/strata-ondemand/ondemand.py", HOME + "/ComfyUI/custom_nodes/laptop_helper/__init__.py"] if os.path.isfile(p)]
+# Every file that the search reads: the guides, the programs and the lessons.
 def sources():
     d = BASE + "/guides"; return sorted(d + "/" + n for n in os.listdir(d)) + programs() + [p for p in (BASE + "/lessons.md",) if os.path.exists(p)]
 def code():
@@ -59,10 +64,12 @@ def code():
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and (d := ast.get_docstring(n)):
                 out.append({"title": f"Code in {name}: {n.name}", "words": "source function " + re.sub(r"[_-]", " ", n.name + " " + name), "body": f"{short(p)}, line {n.lineno}\n{d}", "app": "setup", "kind": "code", "source": "its own code"})
     return out
+# The lessons that were saved about this setup, ready for the search.
 def lessons():
     try: l = [x[2:].strip() for x in open(BASE + "/lessons.md", encoding="utf8") if x.startswith("- ")]
     except OSError: return []
     return [{"title": "Lesson learned: " + x[:70], "words": "lesson learned note experience", "body": x, "app": "setup", "kind": "lesson", "source": "a lesson saved here"} for x in l]
+# Saves one lesson with today's date.
 def note(text):
     text = re.sub(r"\s+", " ", str(text)).strip()
     if not 10 <= len(text) <= 600: raise RuntimeError("Write one lesson, in 10 to 600 characters.")
@@ -78,6 +85,7 @@ def unlearn(text):
     os.chmod(p + ".new", 0o600); os.replace(p + ".new", p)
 
 # ---------- live facts ----------
+# The size of a file in gigabytes, or 0 if it is not there.
 def size(p):
     try: return os.path.getsize(os.path.expanduser(p)) / 1e9
     except OSError: return 0
@@ -103,6 +111,7 @@ def facts():
     gpu = sh("nvidia-smi", "--query-gpu=name,memory.used,memory.total,temperature.gpu,driver_version", "--format=csv,noheader")[1]
     ver = [("Strata", sh(BIN + "/strata", "--version")[1].split("(")[0].strip()), ("llama.cpp", os.path.basename(os.path.realpath(HOME + "/.local/share/llama/current"))), ("ComfyUI", (re.search(r'"([\d.]+)"', open(HOME + "/ComfyUI/comfyui_version.py").read()) or [0, "?"])[1] if os.path.exists(HOME + "/ComfyUI/comfyui_version.py") else "not installed"), ("OpenCode", sh(BIN + "/opencode", "--version")[1])]
     with socket.socket() as s: s.settimeout(.5); comfy = s.connect_ex(("127.0.0.1", 8188)) == 0
+    # How many phones are paired in this settings folder.
     def phones(d):
         try: return len(json.load(open(f"{HOME}/.config/{d}/link.json"))["devices"])
         except (OSError, ValueError, KeyError): return 0
@@ -149,6 +158,7 @@ def changed():
             new = open(p, "rb").read().replace(TOKEN, HOME.encode())
             if not os.path.exists(t) or open(t, "rb").read() != new: out.append((rel, t, new))
     return out
+# What differs between the live setup and the source, line by line.
 def diff():
     out = []
     for rel, t, new in changed():
@@ -202,10 +212,12 @@ def healthy(wait=40):
             if not ok: bad.append(d + " link")
         if not bad or time.time() > end: return bad
         time.sleep(1)
+# Writes a live file in one go and keeps its permissions.
 def put(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True); mode = os.stat(path).st_mode & 0o777 if os.path.exists(path) else 0o755 if path.startswith(BIN) or path.endswith(".sh") else 0o644
     with open(path + ".new", "wb") as f: f.write(data)
     os.chmod(path + ".new", mode); os.replace(path + ".new", path)
+# Restarts the services that use one of the changed files, and tells the system about new icons and services.
 def restart(rels):
     if any(r.startswith("icons/") for r in rels): sh("gtk-update-icon-cache", "-q", "-f", "-t", HOME + "/.local/share/icons/hicolor")  # else GNOME doesn't find a new icon
     if any(r.startswith("systemd/") for r in rels): sh("systemctl", "--user", "daemon-reload")
@@ -215,8 +227,10 @@ def restart(rels):
     if any(r in ("bin/qwen-mail-link", "bin/qwen-mail") for r in rels): need.add("qwen-mail-link")
     if need:  # a moment later, so that an answer that is being given over the phone can still arrive
         time.sleep(1); sh("systemctl", "--user", "restart", *sorted(need), timeout=90)
+# How many answers, pictures and waiting prompts there are now. A restart would cut them off.
 def busy():
     s = get("http://127.0.0.1:8090/state") or {}; return s.get("answers", 0) + s.get("pictures", 0) + s.get("waiting", 0)
+# Runs a git command in the source folder.
 def git(*a): return sh("git", "-c", "commit.gpgsign=false", *a, cwd=REPO)
 def apply(why, person=False):
     """Switches the waiting change on. The version before it is kept, and comes back if anything does not come up again."""
@@ -243,6 +257,7 @@ def apply(why, person=False):
     git("add", "-A"); git("commit", "-q", "-m", why); old = sorted(x for x in os.listdir(BASE + "/versions"))[:-20]
     for x in old: shutil.rmtree(f"{BASE}/versions/{x}", ignore_errors=True)
     return f"Applied and working: {', '.join(r for r, *_ in c)}. To go back: qwen-self undo"
+# Puts the files of an earlier version back and restarts what uses them.
 def back(keep):
     man = json.load(open(keep + "/what.json"))
     for rel, x in man["files"].items():
@@ -259,6 +274,7 @@ def undo():
         elif os.path.exists(f"{SRC}/{rel}"): os.remove(f"{SRC}/{rel}")
     git("add", "-A"); git("commit", "-q", "-m", "Undo: " + man["why"])
     return f"Undone: {man['why']}." + (f" Not answering: {', '.join(bad)}." if bad else " Everything works.")
+# The last changes that were applied, with their dates.
 def history(n=12): return git("log", f"-{n}", "--format=%cd  %s", "--date=format:%-d %b %H:%M")[1]
 def problem(what):
     """Notes that something failed. Only the kind of failure: never what the user wrote."""
@@ -279,6 +295,7 @@ TOOLS = [("about", "Everything about this AI setup itself: how it is built, whic
          ("note", "Save one lesson about this setup, such as what fixed a problem or what to avoid. Only what was found out for certain. Never anything personal.", {"text": S}, ["text"], lambda a: note(a["text"])),
          ("send_file", "Give the user a file from this laptop on their phone, to save, open or share, when they work from the phone and ask for it. path: the full path.", {"path": S}, ["path"], lambda a: send_file(a["path"])),
          ("problems", "What failed in this setup in the last days, as kinds and counts. The starting point for improving it.", {}, [], lambda a: problems())]
+# The tool server for OpenCode: search, notes, testing and applying changes.
 def mcp():
     for line in sys.stdin:
         try: q = json.loads(line)

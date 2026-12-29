@@ -8,8 +8,10 @@ assert [C.heat(x) for x in (None, "", "hot", True, float("nan"), -3, 0, .734, 1,
 assert C.warmth(None, False) == {} and C.warmth(0, False) == {"temperature": 0} and C.warmth(1.3, False) == {"temperature": 1.3, "top_p": .9}
 assert C.warmth(1.3, True) == {} and C.warmth(.2, True) == {"temperature": .2}
 got = []
+# Stands in for the model and keeps the settings it was called with.
 def chat(ms, a=None, b=None, **k): got.append(k); return {"content": "Yes."}
 C.qm.chat = chat
+# Sends a message and gives back the settings that reached the model.
 def go(t):
     t.d["ms"].append({"role": "user", "content": "Hello"}); t.start(); end = time.time() + 20
     while t.run and time.time() < end: time.sleep(.01)

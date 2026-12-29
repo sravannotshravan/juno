@@ -2,8 +2,10 @@
 import importlib.util, os, random, socket, sys, threading, time
 sp = importlib.util.spec_from_file_location("lock", os.path.dirname(os.path.abspath(__file__)) + "/../strata-ondemand/ondemand.py"); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
 loaded, running, bad = [None], [0], []
+# Stands in for loading a model, which takes a moment here too.
 def load(x): loaded[0] = None; time.sleep(random.random() / 200); loaded[0] = x
 m.load, m.unload, m.presets, m.log = load, lambda: load("pictures"), lambda: {"a": "a", "b": "b"}, lambda *a: None
+# One prompt or picture that checks whether it is really alone and has the right model.
 def job(x):
     a, b = socket.socketpair(); m.acquire(x, a); running[0] += 1
     if running[0] != 1: bad.append("two at once")
