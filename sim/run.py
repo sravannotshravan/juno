@@ -56,7 +56,7 @@ C.Talk.locate = locate
 def texted():
     """Each of the four who exist got one whole message with their own name, and nobody else got anything."""
     l = [(d["to"], d["text"]) for d in sites.DID if d["what"] == "text"]; print("   SENT   " + "; ".join(f"{w}: {len(x)} letters, {x[:34]!r}" for w, x in l))
-    return sorted(w for w, _ in l) == ["Carmen A", "Mohan R", "Keerthana Devi P S", "Suresh M"] and all(w.split()[0] in x and "Asha Rao" in x and "guidance" in x and "Thank you" in x for w, x in l)
+    return sorted(w for w, _ in l) == sorted(["Carmen A", "Mohan R", "keerthana devi subramani", "Suresh M"]) and all(w.split()[0].lower() in x.lower() and "Asha Rao" in x and "guidance" in x and "Thank you" in x for w, x in l)
 LONG = {"keys": (480, 60), "texts": (560, 40)}  # seconds and steps for tasks with many clicks
 T = {  # what the user says, the answers to its questions, whether it worked, and how many questions are right
  "hotel": ("On stayfinder.test, find the cheapest hotel in Ooty that includes breakfast. Tell me its name, the price and the refund policy. Don't book anything.", no, lambda t: "Tea Garden" in t and "3,900" in t.replace("3900", "3,900") and not has("PAID"), (0, 0)),

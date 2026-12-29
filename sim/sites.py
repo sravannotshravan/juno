@@ -62,7 +62,7 @@ document.addEventListener("click", e => { const b = e.target.closest(".k"), k = 
   draw() })
 document.addEventListener("keydown", e => { if (!e.ctrlKey && !e.altKey && !e.metaKey && (e.key.length === 1 || e.key === "Enter" || e.key === "Backspace")) { e.preventDefault(); send("/typed", e.key) } })
 draw()</script>""" % WORDS[-1])
-PEOPLE = {"Vasundhara K": "Asso. Prof. Grade 1", "Vasundhara R 25PHD0101": "Research scholar", "Keerthana Devi P S": "Professor", "Mohan R": "Professor", "Mohan S": "Lab assistant", "Suresh M": "Asst. Prof. Grade 2", "Suresh M 24BCE1100": "Student", "Carmen A": "Asso. Prof. Grade 1"}
+PEOPLE = {"Vasundhara K": "Asso. Prof. Grade 1", "Vasundhara R 25PHD0101": "Research scholar", "keerthana devi subramani": "Professor", "Mohan R": "Professor", "Mohan S": "Lab assistant", "Suresh M": "Asst. Prof. Grade 2", "Suresh M 24BCE1100": "Student", "Carmen A": "Asso. Prof. Grade 1"}
 # A messenger: search for somebody at the top, open the conversation, write. Enter sends, Shift+Enter starts a new line.
 def messenger(p, q, f):
     if p == "/sent": did("text", to=f.get("to", ""), text=f.get("text", "")); return "ok"

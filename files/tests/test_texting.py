@@ -8,6 +8,8 @@ for who, want in (("Vasundhara M", True), ("Vasundhara K", False), ("VASUNDHARA 
     assert C.fits(who, L)[0] is want, (who, C.fits(who, L))
 assert C.fits("Rahul Sharma", "message Rahul that I'm late")[0] and C.fits("Mom ❤️", "text Mom I'm home")[0] and C.fits("Rahul Sharma", "tell Rahul I will be late")[0] and C.fits("Carmen A", "10008 Carmen A")[0] and C.fits("Carmen B", "10008 Carmen A")[0] is False and C.fits("Vasundhara K", "You wanted to message Vasundhara M, not Vasundhara K")[0] is False and C.fits("Vasundhara K", "Vasundhara K is fine")[0]
 assert C.fits("Some Body", "write some lines to them")[0] is None and C.fits("Will Smith", "it will be late")[0] is None and C.fits("Rahul Sharma", "message rahul please")[0] and C.fits("Rahul Sharma", "text mina, rahul and asha")[0] and C.fits("Sunita @ Kamala Q", "Sunita @ Kamala R")[0] is False and C.fits("Sunita @ Kamala R", "Sunita @ Kamala R")[0]
+# as Teams writes names: joined, in small letters, without the initial, or with the word behind it
+for who, wrote, want in (("velvin rajamohan", "Velvin Raja Mohan M", True), ("Velvin Raja Mohan K", "Velvin Raja Mohan M", False), ("Keerthana Devi Subramani", "Keerthana Devi P.S", True), ("Keerthana Devi Raman", "Keerthana Devi P.S", False), ("Suresh", "Suresh M", False), ("Suresh Kannan", "Suresh M", False), ("Suresh Mani", "Suresh M", True), ("Farhan Idris", "Farhan Idris Md", True), ("Velvin", "Velvin Raja Mohan M", False)): assert C.fits(who, "- [ ] 1 " + wrote)[0] is want, (who, wrote)
 asked, answer, page = [], [True], {"title": "", "box": "", "sent": []}
 # Stands in for the user: notes each question and gives the prepared answer.
 def consent(self, r, title, what, detail="", risky=False, words=None):
@@ -77,6 +79,22 @@ t, r = new(); answer[0] = False; assert write(t, r, "Mohan R") == "no" and page[
 t, r = new(); page["title"] = "Chat | Mohan R | Microsoft Teams"; assert do(t, r, "screen_type", into=BOX, text=msg("Mohan R")) == ""; page["aim"] = "send"; assert do(t, r, "screen_click", target="the blue Send button") == "" and len(asked) == 1 and len(page["sent"]) == 1, (asked, page)
 # in several pieces, as it did it then
 t, r = new(); page["title"] = "Chat | Mohan R | Microsoft Teams"; assert do(t, r, "screen_click", target=BOX) == "" and do(t, r, "screen_type", text="Good afternoon, Dr. Mohan,") == "" and do(t, r, "screen_key", keys="shift+enter") == "" and do(t, r, "screen_type", text="We are Asha Rao and Mina Das") == "" and not asked and not page["sent"]; assert do(t, r, "screen_key", keys="enter") == "" and len(asked) == 1 and page["sent"][0][1] == "Good afternoon, Dr. Mohan,\nWe are Asha Rao and Mina Das"
+# pasting is typing in one go: the same single question, and nobody wrong gets it (on 29 December it asked four times for each person, and skipped the check of the name)
+clip = [""]; import types; run_ = C.subprocess.run; C.subprocess = types.SimpleNamespace(**{**vars(C.subprocess), "run": lambda c, *a, **k: types.SimpleNamespace(stdout=clip[0].encode(), returncode=0) if c[0] == "wl-paste" else run_(c, *a, **k)})
+# The same Teams, in which ctrl+v works.
+class Pastes(Teams):
+    # Puts in what is on the clipboard.
+    def __call__(s, **q):
+        if q.get("keys") == "ctrl+v": page["box"] += clip[0]
+        return Teams.__call__(s, **q)
+C.HAND = Pastes()
+# Pastes a message to somebody and taps Send.
+def paste(t, r, who): clip[0] = msg(who); page.update(title=f"Chat | {who} | Microsoft Teams", aim=""); x = do(t, r, "screen_click", target=BOX) or do(t, r, "screen_key", keys="ctrl+v"); page["aim"] = "send"; x = x or do(t, r, "screen_click", target="the send (paper plane) button at the bottom right of the message box"); page["aim"] = ""; return x
+t, r = new(ask=True); assert [paste(t, r, w) for w in ("Vasundhara M", "Mohan R", "Suresh M")] == ["", "", ""] and len(asked) == 1 and [x[1] for x in page["sent"]] == [msg(w) for w in ("Vasundhara M", "Mohan R", "Suresh M")], (asked, page["sent"])
+assert "somebody else" in paste(t, r, "Vasundhara K") and len(page["sent"]) == 3 and page["box"] == ""
+# the user says that it is the right one after all: asked once, then it goes on
+assert "somebody else" in write(t, r, "Vasundhara K"); t.d["ms"].append({"role": "user", "content": "you are right"}); r = {**r, "steer": [], "draft": "", "hand": False}; C.USING.release(); asked.clear(); assert write(t, r, "Vasundhara K") == "" and [x[0] for x in asked] == ["Is this the right person"] and "Vasundhara M" in asked[0][1], asked
+n = len(page["sent"]); answer[0] = False; assert "somebody else" in write(t, r, "Mohan S"); t.d["ms"].append({"role": "user", "content": "go on"}); assert write(t, r, "Mohan S") == "no" and len(page["sent"]) == n; answer[0] = True; C.HAND = Teams()
 # searching for somebody is no message
 t, r = new(); page["title"] = "Chat | Vasundhara K | Microsoft Teams"; do(t, r, "screen_type", into="the search box at the top of the Teams page", text="Vasundhara M", enter=True); assert not asked and "somebody else" not in t.d["ms"][-1]["content"]
 # what keeps its two OKs: passwords, a chat that has read mail, mail in the browser, and messages nobody asked for
