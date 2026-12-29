@@ -286,7 +286,8 @@ private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for
         items(m.asks, { it.id }) { Column(Modifier.animateItem().padding(bottom = 12.dp)) { AskCard(m, it) } }
         items(m.forms, { it.getString("id") }) { Column(Modifier.animateItem().padding(bottom = 12.dp)) { FormCard(m, it) } }
         if (m.working && m.asks.isEmpty() && m.forms.isEmpty()) item(key = "now") { val x = m.bits.lastOrNull(); if (packing(x)) Compacting(x!!.part) else { val run = x?.kind == "tool" && x.state == "run"; val last = if (run) null else m.bits.takeLast(12).lastOrNull { it.kind == "user" || it.kind == "tool" && it.detail.isNotEmpty() }
-            Doing(if (run) x!!.title.trimEnd('…') else if (x?.kind == "text") "Writing" else "Thinking", if (run) x!!.scene else if (x?.kind == "text") "write" else "", if (run) x!!.live.ifEmpty { x.detail } else last?.detail ?: "", m.m.see) { m.m.see = it } } }
+            Doing(if (run) x!!.title.trimEnd('…') else if (x?.kind == "text") "Writing" else "Thinking", if (run) x!!.scene else if (x?.kind == "text") "write" else "", if (run) x!!.live.ifEmpty { x.detail } else last?.detail ?: "", m.m.see, if (run) x!!.part else 0f) { m.m.see = it } } }
+        if (m.done && !m.working) item(key = "done") { Column(Modifier.animateItem()) { Doing("Done", "done", "", false) { } } }
         if (m.canRetry && !m.working) item(key = "retry") { Button({ m.retry() }, enabled = !m.sending) { Icon(R.drawable.ic_refresh, null); Spacer(Modifier.width(8.dp)); Text(if (m.more) "Continue" else "Try again") } }
         if (m.trouble.isNotEmpty()) item(key = "trouble") { Text(m.trouble, color = MaterialTheme.colorScheme.error) }
         item(key = "end") { Spacer(Modifier.height(1.dp)) } }
@@ -409,14 +410,15 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
             OutlinedButton({ m.answer(f, null) }, enabled = !m.deciding) { Text("Skip") } }
     } } }
 
-@Composable fun DraftCard(m: Pane, d: JSONObject) { val sent = d.getBoolean("sent"); var t by remember(d.getString("id"), sent) { mutableStateOf(d.getString("text")) }; var sure by remember { mutableStateOf(false) }; val to = d.getString("to"); val from = d.getString("sender"); val focus = LocalFocusManager.current
+@Composable fun DraftCard(m: Pane, d: JSONObject) { val sent = d.getBoolean("sent"); var t by remember(d.getString("id"), sent) { mutableStateOf(d.getString("text")) }; var sure by remember { mutableStateOf(false) }; var mine by remember { mutableStateOf(false) }; LaunchedEffect(m.deciding) { if (!m.deciding) mine = false }; val to = d.getString("to"); val from = d.getString("sender"); val focus = LocalFocusManager.current
     Slab { Column(Modifier.padding(18.dp), Arrangement.spacedBy(8.dp)) {
         Text(if (sent) "Reply sent" else "Reply to check", style = big(26, -.02f)); Text("To: $to\nFrom: ${d.getString("account")}\nSubject: ${d.getString("subject")}", style = MaterialTheme.typography.bodySmall)
         if (to != from) Text("Careful: this goes to $to, not to the sender, $from.", color = MaterialTheme.colorScheme.error)
         OutlinedTextField(t, { t = it }, Modifier.fillMaxWidth(), readOnly = sent || m.deciding)
-        if (!sent) Button({ focus.clearFocus(); sure = true }, enabled = t.isNotBlank() && !m.deciding) { Text("Send") }
+        if (!sent && !mine) Button({ focus.clearFocus(); sure = true }, enabled = t.isNotBlank() && !m.deciding) { Text("Send") }
+        Mailing(mine, sent || m.mailed, to)
     } }
-    if (sure) AlertDialog({ sure = false }, { TextButton({ sure = false; m.sendDraft(d, t.trim()) }) { Text("Send") } }, dismissButton = { TextButton({ sure = false }) { Text("Cancel") } }, title = { Text("Send this reply?") }, text = { Text("To $to, from ${d.getString("account")}." + if (to != from) "\n\nThis is not the sender's address." else "") }) }
+    if (sure) AlertDialog({ sure = false }, { TextButton({ sure = false; if (!m.deciding) { m.sendDraft(d, t.trim()); mine = true } }) { Text("Send") } }, dismissButton = { TextButton({ sure = false }) { Text("Cancel") } }, title = { Text("Send this reply?") }, text = { Text("To $to, from ${d.getString("account")}." + if (to != from) "\n\nThis is not the sender's address." else "") }) }
 
 @Composable fun Composer(m: Pane) { val focus = LocalFocusManager.current; val tell = rememberLauncherForActivityResult(RequestPermission()) { }
     val go = { focus.clearFocus(); if (Build.VERSION.SDK_INT >= 33) tell.launch(Manifest.permission.POST_NOTIFICATIONS); m.send() }; val draw = m.shape.isNotEmpty(); val v = m.m.voice; val ask = rememberLauncherForActivityResult(RequestPermission()) { if (it) v.listen(m) else v.note = "Allow the microphone to talk instead of typing." }

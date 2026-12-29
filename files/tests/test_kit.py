@@ -171,4 +171,18 @@ try: t.tool("run_command", {"command": "sleep 0.1 && rm -rf " + F}, r()); raise 
 except C.Refused: assert asked and os.path.isdir(F)
 no[0] = False; C.subprocess.Popen = real_p
 o_ = queue.Queue() if "queue" in globals() else __import__("queue").Queue(); C.op_crash({"text": "Juno 9, main\nboom"}, "x", o_); C.op_crash({"text": "again"}, "x", o_); f_ = T + "/phone-crashes.log"; assert "boom" in open(f_).read() and "again" in open(f_).read() and oct(os.stat(f_).st_mode)[-3:] == "600"
+# which animation goes with a step
+for n_, d_, w_ in (("mail_search", "Searching your mail", "mail"), ("mail_read", "Reading an email", "mail"), ("mail_draft", "Writing a reply", "draft"), ("schedule", "Planning", "clock"), ("picture_make", "Making your picture…", "paint"), ("", "Making your picture…", "paint"), ("", "Changing your picture…", "repaint"), ("", "Making your video. About 2 minutes…", "film"), ("picture_video", "Finishing…", "film"), ("picture_make", "Waiting for your OK…", "wait"), ("picture_make", "Starting the image generator…", "wait"), ("picture_make", "Waiting for the graphics card. The other model unloads first…", "wait"), ("edit", "", "code"), ("file_write", "", "write"), ("web_read", "", "web"), ("screen_click", "", "computer")): assert C.scene(n_, d_) == w_, (n_, d_, C.scene(n_, d_))
+# how far a picture is comes from the image generator, only for those who want to know, and an older helper says nothing
+P_ = C.PIC if hasattr(C.PIC, "tells") else __import__("importlib.util").util.module_from_spec(__import__("importlib.util").util.spec_from_loader("pic", l_ := __import__("importlib.machinery").machinery.SourceFileLoader("pic", os.path.dirname(os.path.abspath(__file__)) + "/../bin/qwen-picture")))
+if P_ is not C.PIC: l_.exec_module(P_)
+def made_(card_, say_):
+    n__ = [0]
+    def comfy_(path, body=None, raw=False):
+        if path == "/prompt": return {"prompt_id": "j"}
+        if path == "/laptop/card": return card_(n__[0])
+        n__[0] += 1; return {"j": {"status": {"status_str": "success"}, "outputs": {}}} if n__[0] > 4 else {}
+    P_.comfy = comfy_; P_.time = type("t", (), {"time": staticmethod(time.time), "sleep": staticmethod(lambda x: None)}); P_.run({}, "Making your picture…", lambda: False, say_)
+g_ = []; made_(lambda k: {"turn": "used", "far": k / 4}, lambda t, far=None: g_.append(far)); assert g_ == sorted(g_) and .02 <= g_[0] < .3 and .9 < g_[-1] <= .97, g_
+g_ = []; made_(lambda k: {"turn": "used"}, lambda t, far=None: g_.append(far)); assert set(g_) == {None}; made_(lambda k: {"turn": "used", "far": .5}, lambda t: g_.append(t)); assert g_[-1] == "Making your picture…"
 print("ok")

@@ -36,6 +36,8 @@ import androidx.lifecycle.*
 import com.journeyapps.barcodescanner.*
 import java.security.SecureRandom
 import kotlinx.coroutines.*
+import local.qwen.chat.Little
+import local.qwen.chat.Mailing
 import local.qwen.chat.R
 import org.json.JSONArray
 import org.json.JSONObject
@@ -64,7 +66,7 @@ class Model(app: Application) : AndroidViewModel(app) {
     var items by mutableStateOf(listOf<Item>()); var more by mutableStateOf(false); var problem by mutableStateOf(""); var loading by mutableStateOf(false)
     var accounts by mutableStateOf(listOf<String>()); var account by mutableStateOf(""); var search by mutableStateOf(""); var unread by mutableStateOf(false); var limit = 40
     var open by mutableStateOf<Draft?>(null); var mail by mutableStateOf<Mail?>(null); var side by mutableStateOf<Turn?>(null)
-    var want by mutableStateOf(""); var reply by mutableStateOf(""); var writing by mutableStateOf(false); var sending by mutableStateOf(false)
+    var want by mutableStateOf(""); var reply by mutableStateOf(""); var writing by mutableStateOf(false); var sending by mutableStateOf(false); var mailed by mutableStateOf(false)
     val turns = mutableStateListOf<Turn>()
     private var listing: Job? = null; private var reading: Job? = null; private var helping: Job? = null
     private var nonce = ""; private var nonceFor = ""
@@ -116,10 +118,10 @@ class Model(app: Application) : AndroidViewModel(app) {
         val what = "${d.account}|${d.uid}|$text"
         if (what != nonceFor) { nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }; nonceFor = what }
         viewModelScope.launch {
-            sending = true; note = ""
+            sending = true; mailed = false; note = ""
             try {
                 link.call("send", "account" to d.account, "folder" to d.folder, "uid" to d.uid, "to" to m.replyTo, "mid" to m.mid, "text" to text, "nonce" to nonce).collect { }
-                nonceFor = ""; Toast.makeText(getApplication(), "Sent to ${m.replyTo}", Toast.LENGTH_LONG).show(); if (open === d) { reply = ""; want = "" }
+                mailed = true; nonceFor = ""; Toast.makeText(getApplication(), "Sent to ${m.replyTo}", Toast.LENGTH_LONG).show(); if (open === d) { reply = ""; want = "" }
             } catch (e: Throwable) { note = fail(e) } finally { sending = false }
         }
     }
@@ -211,7 +213,8 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
             Text("To: ${mail.replyTo}\nFrom: ${m.open?.account}", style = MaterialTheme.typography.bodySmall)
             if (mail.replyTo != mail.sender) Text("Careful: replies go to ${mail.replyTo}, not to the sender, ${mail.sender}.", color = MaterialTheme.colorScheme.error)
             if (m.note.isNotEmpty()) Text(m.note, color = MaterialTheme.colorScheme.error)
-            Button({ focus.clearFocus(); sure = true }, Modifier.align(Alignment.End), enabled = m.reply.isNotBlank() && !m.writing && !m.sending) { Icon(R.drawable.ic_send, null); Spacer(Modifier.width(8.dp)); Text(if (m.sending) "Sending…" else "Send") }
+            Mailing(m.sending, m.mailed, mail.replyTo)
+            if (!m.sending) Button({ focus.clearFocus(); sure = true }, Modifier.align(Alignment.End), enabled = m.reply.isNotBlank() && !m.writing && !m.sending) { Icon(R.drawable.ic_send, null); Spacer(Modifier.width(8.dp)); Text("Send") }
             if (sure) AlertDialog({ sure = false }, { TextButton({ sure = false; m.send() }) { Text("Send") } }, dismissButton = { TextButton({ sure = false }) { Text("Cancel") } }, title = { Text("Send this reply?") },
                 text = { Text("To ${mail.replyTo}, from ${m.open?.account}." + if (mail.replyTo != mail.sender) "\n\nThis is not the sender's address." else "") })
         }
@@ -223,7 +226,7 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
     if (t.trail.isNotEmpty()) TextButton({ t.open = !t.open }, contentPadding = PaddingValues(0.dp)) { Text(if (t.open) "Hide thinking" else "Show thinking") }
     if (t.open) t.trail.forEach { (step, s) -> if (s.isNotBlank()) { if (step) Text("→ $s", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         else Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant)); Text(s.trim(), Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
-    if (t.busy && t.answer.isEmpty()) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+    if (t.busy && (t.answer.isEmpty() || t.question == "draft")) Little(if (t.question == "draft") "draft" else "mail", when (t.question) { "draft" -> "A reply for you to check"; "summarise" -> "Summing it up"; else -> t.trail.lastOrNull { it.first }?.second ?: "Thinking" })
     if (answer && t.answer.isNotEmpty()) Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) { SelectionContainer { Text(pretty(t.answer), Modifier.padding(14.dp)) } }
     if (t.error.isNotEmpty()) Text(t.error, color = MaterialTheme.colorScheme.error)
 }

@@ -97,7 +97,8 @@ class Pane(val m: Model, val code: Boolean) {
     fun history() { listing?.cancel(); listing = m.viewModelScope.launch { try { val r = one("history", "mode" to mode, "text" to search.trim()); pastNote = ""
         past = r.getJSONArray("items").objects().map { Past(it.getString("id"), it.getString("title"), it.getLong("ts"), it.getString("folder"), it.getString("path"), it.getBoolean("busy")) } } catch (e: Throwable) { pastNote = fail(e) } } }
     /** An empty screen for a new conversation. */
-    fun fresh() { following?.cancel(); id = null; shots.evictAll(); bits.clear(); asks.clear(); forms.clear(); title = ""; trouble = ""; working = false; canRetry = false; loading = false; online = false; askFirst = true; plan = false; photo = null; docs.clear(); shape = ""; m.voice.quiet(); m.rest()
+    var done by mutableStateOf(false); private set
+    fun fresh() { following?.cancel(); id = null; done = false; shots.evictAll(); bits.clear(); asks.clear(); forms.clear(); title = ""; trouble = ""; working = false; canRetry = false; loading = false; online = false; askFirst = true; plan = false; photo = null; docs.clear(); shape = ""; m.voice.quiet(); m.rest()
         set.getString("model", "")!!.let { x -> if (m.models.any { it.id == x }) model = x }; tools = set.getStringSet("tools", ALL)!!.toSet(); deep = set.getBoolean("deep", true); temp = set.getFloat("temp", -1f); limit = set.getInt("limit", 0); buffer = set.getFloat("buffer", 0f); ctx = null; set.getString("folder", "")!!.let { if (it.isNotEmpty()) folder = it } }
     fun open(p: Past) { fresh(); id = p.id; title = p.title; if (code) folder = p.path; follow() }
     fun delete(p: Past) = run({ history() }) { one("delete", "mode" to mode, "id" to p.id); if (id == p.id) fresh() }
@@ -117,6 +118,9 @@ class Pane(val m: Model, val code: Boolean) {
             }
         }
     }
+    /** After a job of several steps the star draws a tick, for a moment. Not after a short answer, and not when it was stopped or went wrong. */
+    private fun finish() { val l = bits.drop(bits.indexOfLast { it.kind == "user" } + 1); val end = l.lastOrNull() ?: return; if (end.kind != "text" && end.kind != "card" && !end.made || l.count { it.kind == "tool" } < 3) return
+        done = true; m.viewModelScope.launch { delay(1700); done = false } }
     private fun event(e: JSONObject) {
         when (e.getString("t")) {
             "all" -> { m.online++; val n = e.getJSONArray("items").objects().map(::bit); bits.clear(); bits.addAll(n); loading = false; trouble = "" }
@@ -128,7 +132,7 @@ class Pane(val m: Model, val code: Boolean) {
                 if (e.has("folder")) { folder = e.getString("folder"); askFirst = e.getBoolean("ask"); plan = e.getString("agent") == "plan"; online = e.getBoolean("online") }
                 val a = e.getJSONArray("asks").objects().map { Ask(it.getString("id"), it.getString("title"), it.getString("what"), it.getString("detail"), it.optBoolean("all", true), it.word("yes", "Allow"), it.word("no", "Don't allow"), it.word("more", ""), it.word("mode", ""), it.optJSONObject("bill")?.toString() ?: "") }; if (a != asks.toList()) { asks.clear(); asks.addAll(a) }
                 val f = e.getJSONArray("forms").objects(); if (f.map { it.getString("id") } != forms.map { it.getString("id") }) { forms.clear(); forms.addAll(f) }
-                if (working && !was && m.visible) Working.start(app)
+                if (working && !was && m.visible) Working.start(app); if (working) done = false else if (was) finish()
                 ctx = e.optJSONObject("ctx")
                 if (!m.visible && asks.size + forms.size > had && !Hub.watched) Working.tell(app, "Your laptop is waiting for your OK")
                 if (!working && was) { if (m.visible && m.now === this) m.voice.answer(this); m.rest() }
@@ -161,7 +165,8 @@ class Pane(val m: Model, val code: Boolean) {
             if (n.isNotEmpty() && r.optBoolean("sent")) { text = ""; photo = null; docs.clear(); if (my == null && id == null) { id = r.getString("id"); follow() } } } }
     fun decide(a: Ask, d: String) { if (deciding) return; deciding = true; run({ deciding = false }) { one("decide", "ask" to a.id, "decision" to d); if (d != "reject" && a.mode.isNotEmpty()) shape = if (d == "full") "video-full" else a.mode } }
     fun answer(f: JSONObject, a: JSONObject?) { if (deciding) return; deciding = true; run({ deciding = false }) { one("answer", "form" to f.getString("id"), "answer" to a) } }
-    fun sendDraft(d: JSONObject, t: String) { if (deciding) return; deciding = true; run({ deciding = false }) { one("send", "id" to id, "draft" to d.getString("id"), "text" to t) } }
+    var mailed by mutableStateOf(false); private set
+    fun sendDraft(d: JSONObject, t: String) { if (deciding) return; deciding = true; mailed = false; trouble = ""; run({ deciding = false }) { one("send", "id" to id, "draft" to d.getString("id"), "text" to t); mailed = true } }
     private fun warm(t: Float): Any = if (t < 0) "" else Math.round(t * 100) / 100.0
     /** Changes a choice for this conversation, or for new ones when none is open. */
     fun choose(k: String, v: Any) {

@@ -94,6 +94,9 @@ class session:
         if self.mine and HELD: HELD[0].mine = True
         elif self.mine: t = threading.Timer(STAY, close_down); t.daemon = True; LATER.append(t); t.start()
 
+def tells(say):
+    """Whether it also wants to know how far the picture is."""
+    c = getattr(say, "__code__", None); return bool(c and "far" in c.co_varnames[:c.co_argcount])
 def run(steps, doing, stopped, say):
     """Runs one job in ComfyUI and returns its outputs."""
     job = None
@@ -104,8 +107,8 @@ def run(steps, doing, stopped, say):
             if time.time() > end: raise RuntimeError("It took too long.")
             done = comfy("/history/" + job).get(job)
             if done: break
-            used = comfy("/laptop/card")["turn"] == "used"
-            if used or time.time() - begun > 1.5: say(doing if used else "Waiting for the graphics card. The other model unloads first…")
+            card = comfy("/laptop/card"); used = card["turn"] == "used"; far = {"far": max(.02, .02 + .95 * float(card["far"]))} if used and "far" in card and tells(say) else {}  # an older helper does not know how far it is
+            if used or time.time() - begun > 1.5: say(doing if used else "Waiting for the graphics card. The other model unloads first…", **far)
             time.sleep(.3)
         job = None
         if done["status"]["status_str"] != "success": raise RuntimeError(next((m[1].get("exception_message") for m in done["status"]["messages"] if m[0] == "execution_error"), None) or "It could not be made.")

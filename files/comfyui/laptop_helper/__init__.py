@@ -79,8 +79,14 @@ def then_wake(f):
     return g
 Q.delete_queue_item, Q.wipe_queue = then_wake(Q.delete_queue_item), then_wake(Q.wipe_queue)  # a cancelled prompt gives up its place
 
+def far():
+    """How much of the picture or video is made, 0 to 1: the steps of the sampler, which take nearly all of the time."""
+    try:
+        from comfy_execution import progress; p = progress.get_progress_state(); l = [s for i, s in list(p.nodes.items()) if s["max"] > 1 and "Sampler" in p.dynprompt.get_node(i)["class_type"]]
+        return round(max((min(1.0, s["value"] / s["max"]) for s in l), default=0.0), 3)
+    except Exception: return 0.0
 @ROUTES.get("/laptop/card")
-async def card(request): return web.json_response({"models": len(mm.current_loaded_models), "reserved": torch.cuda.memory_reserved() if torch.cuda.is_available() else 0, "turn": TURN.state, "queue": Q.get_tasks_remaining(), "downloads": sum(j["status"] in ACTIVE for j in JOBS.values())})
+async def card(request): return web.json_response({"models": len(mm.current_loaded_models), "reserved": torch.cuda.memory_reserved() if torch.cuda.is_available() else 0, "turn": TURN.state, "far": far() if TURN.state == "used" else 0.0, "queue": Q.get_tasks_remaining(), "downloads": sum(j["status"] in ACTIVE for j in JOBS.values())})
 @ROUTES.post("/laptop/unload")
 async def unload(request):
     await request.json(); Q.set_flag("unload_models", True); Q.set_flag("free_memory", True); wake(); return web.json_response({"ok": True})
