@@ -121,5 +121,5 @@ class Link(private val context: Context, val store: Store) {
         store["relay"] = relay; store["name"] = r.optString("laptop", "your laptop"); store["laptop"] = p[1]
     }
     // Forgets the laptop.
-    fun forget() { drop(); store["laptop"] = null; store["relay"] = null }
+    fun forget() { drop(); store["laptop"] = null; store["relay"] = null; store["vault"] = null }
 }

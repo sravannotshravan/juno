@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.*
 
 // ---------- what it is doing, drawn small: the star browses, points, reads, writes, remembers and codes. app.js on the laptop draws the same ----------
-private val NAMES = mapOf("load" to "Loading the model", "hear" to "Listening", "find" to "Searching your files", "chart" to "Drawing a chart", "down" to "Downloading a model", "shell" to "Working in the shell", "web" to "Browsing the web", "computer" to "Using your computer", "read" to "Reading", "write" to "Writing", "remember" to "Remembering", "code" to "Coding", "wait" to "Waiting", "ask" to "Juno has a question", "paint" to "Making a picture", "repaint" to "Changing the picture", "film" to "Making a video", "mail" to "Looking at your mail", "draft" to "Writing an email", "send" to "Sending the email", "back" to "Not sent", "clock" to "Planning", "done" to "Done")
+private val NAMES = mapOf("load" to "Loading the model", "hear" to "Listening", "find" to "Searching your files", "chart" to "Drawing a chart", "down" to "Downloading a model", "shell" to "Working in the shell", "web" to "Browsing the web", "computer" to "Using your computer", "read" to "Reading", "write" to "Writing", "remember" to "Remembering", "code" to "Coding", "wait" to "Waiting", "ask" to "Juno has a question", "paint" to "Making a picture", "repaint" to "Changing the picture", "film" to "Making a video", "mail" to "Looking at your mail", "draft" to "Writing an email", "send" to "Sending the email", "back" to "Not sent", "clock" to "Planning", "private" to "Private chat", "nomem" to "Memories", "nolesson" to "Lessons", "offline" to "Searching online", "done" to "Done")
 private const val PI_ = Math.PI.toFloat(); private const val TAU = 2 * PI_; private val PENS = floatArrayOf(50f, 60f, 36f, 56f, 44f)
 // Lets a number from 0 to 1 start and end gently.
 private fun soft(x: Float) = x.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
@@ -142,6 +142,26 @@ private fun DrawScope.draws(kind: String, t: Float, a: Float, ink: Color, gold: 
         "clock" -> { val u = t / .9f; val n = floor(u).toInt(); val s = soft((u - n) / .42f); val f = (n + s) * TAU / 12 - PI_ / 2; val o = f / 12 - .6f; drawCircle(c(ink, .55f), 30f, Offset.Zero, style = Stroke(1.8f))  // a clock, with the star at the tip of its hand
             for (k in 0..11) { val g = k * TAU / 12 - PI_ / 2; val d = (((n + s - k) % 12) + 12) % 12; val r = if (k % 3 != 0) 26f else 24f; line(ink, .34f, if (k % 3 != 0) 1.4f else 2f, cos(g) * r, sin(g) * r, cos(g) * 27, sin(g) * 27); if (d < 4) line(gold, (1 - d / 4) * .95f, if (k % 3 != 0) 1.8f else 2.4f, cos(g) * r, sin(g) * r, cos(g) * 27, sin(g) * 27) }
             line(ink, .7f, 3f, 0f, 0f, cos(o) * 11, sin(o) * 11); line(ink, .5f, 2f, 0f, 0f, cos(f) * 17, sin(f) * 17); drawCircle(c(ink, .7f), 2.2f, Offset.Zero); return At(cos(f) * 18, sin(f) * 18, 8.8f + sin(s * PI_) * 1.2f, f + PI_ / 2) }
+        "private" -> { val s = soft(far); val up = (1 - s) * 9; val hit = sin(soft((far - .8f) / .2f) * PI_)  // a padlock with the star as its keyhole. far: 0 is open, 1 is closed
+            translate(11f, -5 - up) { rotate((1 - s) * .42f * 180 / PI_, Offset.Zero) { drawPath(Path().apply { moveTo(0f, 6 + up * .4f); lineTo(0f, -8f); arcTo(Rect(Offset(-11f, -8f), 11f), 0f, -180f, false); lineTo(-22f, 6 - (1 - s) * 5) }, c(ink, .6f), style = Stroke(3.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)) } }
+            box(ink, .1f + .06f * s, null, -20f, -4f, 40f, 33f, 6f); box(if (s > .5f) gold else ink, .5f + .4f * s, 1.9f, -20 - hit, -4 - hit * .6f, 40 + hit * 2, 33 + hit * 1.2f, 6f)
+            return At(0f, 12 + sin(t * 2.2f) * .7f * (1 - s), 9 + hit * 2 - s * .8f, t * (.9f - .55f * s)) }
+        "nomem" -> { val s = soft(far); drawPath(Path().apply { moveTo(20f, -14f); lineTo(20f, 22f); lineTo(52f, 22f); lineTo(52f, -14f) }, c(ink, .55f - .3f * s), style = Stroke(1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round)); for (k in 0..2) line(ink, .36f - .3f * s, 2.4f, 26f, 15f - k * 7, 46f, 15f - k * 7)  // notes fly from the star into a box. far: 1, and they fade away on the way
+            if (s > .01f) for (y in -26 until 26 step 9) line(gold, .75f * s, 2.2f, 4f, y.toFloat(), 4f, y + 4.5f)
+            for (k in 0..2) { val g = (t / 2.6f + k / 3f) % 1f; val x = -30 + 66 * g; val y = -2 - sin(g * PI_) * 22 + g * 10; val stay = soft(g / .12f) * soft((1 - g) / .1f) * (1 - s * soft((x + 14) / 16)); if (stay > .01f) translate(x, y) { rotate((g - .5f) * .5f * 180 / PI_, Offset.Zero) { box(gold, .9f * stay, 1.6f, -6f, -4.5f, 12f, 9f, 1.8f); line(gold, .6f * stay, 1.4f, -3f, 0f, 3f, 0f) } } }
+            return At(-38f, 4 + sin(t * 2.4f) * 1.5f, 10f, t * .8f) }
+        "nolesson" -> { val s = soft(far); val w = 30 * (1 - s * .93f); val dip = 4 * (1 - s); val u = t / 1.25f; val n = floor(u).toInt(); val f = u - n; val row = n % 3; val go = soft(f / .75f)  // the star writes into a book. far: 1, and the book is closed
+            // The height of a line in the book.
+            fun at(k: Int) = -9f + k * 9
+            for (d in listOf(-1f, 1f)) { val page = Path().apply { moveTo(0f, -16f); quadraticTo(d * w * .5f, -16 - dip, d * w, -18f); lineTo(d * w, 18f); quadraticTo(d * w * .5f, 20 - dip, 0f, 20f) }; drawPath(page, c(ink, .1f)); drawPath(page, c(ink, .55f), style = Stroke(1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round)) }; line(ink, .55f, 1.9f, 0f, -16f, 0f, 20f)
+            if (s > .01f) { box(ink, .5f * s, 1.9f, -17f, -20f, 34f, 42f, 3.5f); line(gold, .9f * s, 2.4f, -17f, 1f, 17f, 1f) }
+            for (k in 0..2) { line(ink, .3f * (1 - s), 2.2f, -24f, at(k), -7f, at(k)); val l = if (k < row) 1f else if (k == row) go else 0f; if (l > .02f) line(gold, (if (k == row) .95f else .5f) * (1 - s), 2.4f, 7f, at(k), 7 + 17 * l, at(k)) }
+            val back = soft((f - .75f) / .25f); val x = 7 + 17 * go - 17 * back; val y = at(row) + (at((row + 1) % 3) - at(row)) * back - 3; return At(x * (1 - s), y * (1 - s) + s, 8 + s * 1.2f, (n + go) * PI_ / 2 * (1 - s) + t * .4f * s) }
+        "offline" -> { val s = soft(far); val r = 23f; val spin = t * .5f * (1 - s * .9f); val dim = 1 - .45f * s; drawCircle(c(ink, .55f * dim), r, Offset.Zero, style = Stroke(1.8f))  // the globe with the star around it. far: 1, and the star lands outside while a line goes through the globe
+            val lat = Path(); for (y in listOf(-10f, 0f, 10f)) { val x = sqrt(r * r - y * y); lat.moveTo(-x, y); lat.quadraticTo(0f, y + 4, x, y) }; drawPath(lat, c(ink, .26f * dim), style = Stroke(1.3f, cap = StrokeCap.Round))
+            for (i in 0..3) { val f = ((i / 4f + spin / PI_) % 1f) * PI_; val x = cos(f) * r; drawArc(c(ink, .34f * dim * sin(f).coerceAtLeast(0f).pow(.7f)), if (x > 0) -90f else 90f, 180f, false, Offset(-abs(x), -r), Size(2 * abs(x), 2 * r), style = Stroke(1.3f)) }
+            if (s > .01f) line(gold, .95f, 3.2f, -19f, -19f, -19 + 38 * s, -19 + 38 * s)
+            val f = t * 1.7f; val x = cos(f) * 40; val y = sin(f) * 13; return At(x + (46 - x) * s, y + (17 - y) * s, 9 + (1 - s) * sin(f) * 1.5f, t * (1.2f - .9f * s), 1f, s < .5f && sin(f) < 0) }
         "done" -> { val p = soft(t / .5f); val l1 = hypot(12f, 12f); val l2 = hypot(23f, 26f); val d = p * (l1 + l2); val x = if (d < l1) -17 + 12 * d / l1 else -5 + 23 * (d - l1) / l2; val y = if (d < l1) 1 + 12 * d / l1 else 13 - 26 * (d - l1) / l2; val k = (t - .45f) / .5f  // once, at the end of a long job: the star draws a tick
             drawPath(Path().apply { moveTo(-17f, 1f); if (d > l1) lineTo(-5f, 13f); lineTo(x, y) }, c(gold, .95f), style = Stroke(5.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
             if (k > 0 && k < 1) for (i in 0..5) { val g = i * TAU / 6 + .3f; val r = 11 + 11 * soft(k); val e = r + 4 * (1 - k); line(gold, .9f * (1 - k), 2f, 18 + cos(g) * r, -13 + sin(g) * r, 18 + cos(g) * e, -13 + sin(g) * e) }
@@ -158,11 +178,16 @@ private fun DrawScope.draws(kind: String, t: Float, a: Float, ink: Color, gold: 
             return At(0f, 0f, 13 * (1 + sin(q * PI_) * .16f), (n + k) * PI_ / 2) } }
     val u = t / 2.6f; val f = soft(min(1f, (u - floor(u)) / .7f)); return At(0f, 0f, 13 * (1 - .28f * sin(f * PI_)), (f + floor(u)) * PI_) }
 
+private val GATES = setOf("private", "nomem", "nolesson", "offline")  // scenes with two ends: far 0 is allowed, 1 is switched off
+/** The scene for a switch: it shows at once what the switch does. */
+@Composable fun Gate(scene: String, name: String, step: String, off: Boolean) = Row(Modifier.fillMaxWidth().height(80.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) { Stage(scene, if (off && scene in GATES) 1f else 0f, false, Modifier.requiredSize(124.dp, 76.dp)) { }; Spacer(Modifier.width(12.dp))
+    Column { Text(name, style = MaterialTheme.typography.titleMedium); Text(step, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+
 /** The star and what it is doing. Short gaps between two steps don't make it jump, and one scene turns into the next. */
 @Composable private fun Stage(want: String, far: Float, hide: Boolean, mod: Modifier, turned: (String) -> Unit) { val ink = MaterialTheme.colorScheme.onSurface; val gold = gold; val c = LocalContext.current; val still = remember { android.provider.Settings.Global.getFloat(c.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     var t by remember { mutableFloatStateOf(1.5f) }; if (!still) LaunchedEffect(Unit) { val z = withFrameNanos { it }; while (true) withFrameNanos { t = (it - z) / 1e9f } }
     var old by remember { mutableStateOf("") }; var kind by remember { mutableStateOf("") }; val mix = remember { Animatable(1f) }
-    var from by remember { mutableFloatStateOf(0f) }; val near by animateFloatAsState(far, tween(if (far > 0) 900 else 0), label = "far")
+    var from by remember { mutableFloatStateOf(0f) }; val near by animateFloatAsState(far, tween(if (want in GATES) 650 else if (far > 0) 900 else 0), label = "far")
     LaunchedEffect(want) { if (want == kind) return@LaunchedEffect; kotlinx.coroutines.delay(60); mix.snapTo(0f); old = kind; kind = want; from = t; turned(want); mix.animateTo(1f, tween(480, easing = LinearEasing)) }
     Canvas(mod) { val u = density; withTransform({ translate(center.x, center.y); scale(u, u, Offset.Zero) }) { val m = if (still) 1f else soft(mix.value)
         // Draws one scene, a little smaller while it comes or goes.

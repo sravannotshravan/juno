@@ -78,7 +78,7 @@ class Out:
     # Adds one event.
     def put(s, e): s.l.append(json.loads(json.dumps(e)))
 o = Out(); w = threading.Thread(target=C.op_shell, args=({"id": "1" * 16, "rows": 20, "cols": 70}, "phone", o)); w.start(); wait(lambda: o.l); assert o.l[0]["size"] == [20, 70] and any("tick 3" in "".join(p[0] for p in l) for l in o.l[0]["set"].values()); n = len(o.l)
-C.op_shell_type({"id": "1" * 16, "text": "echo from the phone\r"}, "phone", Out()); wait(lambda: any("from the phone" == "".join(p[0] for p in l) for e in o.l[n:] if e["t"] == "shell" for l in e["set"].values())); assert all(len(e["set"]) < 12 for e in o.l[n:] if e["t"] == "shell"); assert t.state()["shell"] == {"runs": "", "secret": False}
+C.op_shell_type({"id": "1" * 16, "text": "echo from the phone\r"}, "phone", Out()); wait(lambda: any("from the phone" == "".join(p[0] for p in l) for e in o.l[n:] if e["t"] == "shell" for l in e["set"].values())); assert all(len(e["set"]) < 12 for e in o.l[n:] if e["t"] == "shell"); assert t.state()["shell"] == {"runs": "", "secret": False, "by": ""}
 C.USING.by = object(); C.USING.taken = lambda: True
 for op, bad in (("shell_type", True), ("shell_do", True), ("shell", False)):
     try: C.at_desk(op, {}); assert not bad, op

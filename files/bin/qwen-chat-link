@@ -7,7 +7,7 @@ Code mode drives this user's own OpenCode server, so its sessions also show up o
 "without asking" for a session, OpenCode stops before every change or command and the phone shows what it wants to do.
 Reuses the link, pairing and mail code of qwen-mail-link, with its own key, code and list of phones.
 """
-import base64, contextlib, datetime, difflib, fcntl, fnmatch, hashlib, hmac, http.server, io, importlib.machinery, importlib.util, json, os, re, secrets, shlex, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, contextlib, datetime, difflib, fcntl, fnmatch, hashlib, hmac, http.server, io, importlib.machinery, importlib.util, json, os, re, secrets, shlex, shutil, signal, socket, subprocess, sys, tarfile, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 sys.dont_write_bytecode = True
 HOME = os.path.expanduser("~")
 # Loads one of the other programs as a part of this one. Uses the installed version, or the one next to this file.
@@ -22,6 +22,7 @@ LLM = module("juno_models", "juno-models")  # the models on this laptop, and new
 BENCH = module("juno_bench", "juno-bench")  # the test bench: practice sites and apps, and the scoreboard
 KIT = module("juno_kit", "juno-kit")  # everyday tools: sums, weather, reminders and tasks, the laptop, the phone, Office files
 PDF = module("juno_pdf", "juno-pdf")  # lays out documents
+VAULT = module("juno_vault", "juno-vault")  # seals private chats
 SHELL = module("juno_shell", "juno-shell")  # the terminal that Juno and the user share
 FIND = module("juno_find", "juno-find")  # earlier chats by their meaning
 PIC = module("picture", "qwen-picture")  # makes and edits pictures; OpenCode uses the same one
@@ -619,7 +620,110 @@ def warmth(t, hand):
     """What the model is told about it. While it uses the screen it never gets freer than usual: a loose choice of words there is a wrong click."""
     return {} if t is None or hand and t > 1 else {"temperature": t, **({"top_p": .9} if t > 1 else {})}
 # What the apps show of a shell without opening it: whether there is one, what runs in it, and whether it waits for a password.
-def shell_state(i): s = SHELLS.get(i); return {"shell": {"runs": s.running(), "secret": s.secret()}} if s and s.alive else {}
+# ---- what the user switched off for one chat: saving memories or lessons, going online, or all saving in a private chat ----
+SHUT = {"memory": {"memory_save", "memory_forget"}, "lessons": {"setup_note"}, "online": {"web_search", "web_read", "weather", "open_link", "page_address", "shell_run", "shell_keys"},
+        "files": {f["function"]["name"] for f in TOOLS["files"]}, "screen": {f["function"]["name"] for f in TOOLS["screen"]} | {"laptop_control", "clipboard"}, "mail": {f["function"]["name"] for f in TOOLS["mail"]}}  # the tools that each switch takes away. The shell runs outside of what can be cut off, so Juno can't use it offline; the user still can
+SHUT_WHY = {"memory": "Saving memories is switched off in this chat.", "lessons": "Saving lessons is switched off in this chat.", "online": "This chat is offline: the user has switched off going online. Do it with what is on this laptop, or tell them that it needs the internet.",
+            "files": "The user has switched off files and commands in this chat.", "screen": "The user has switched off using the laptop's screen and controls in this chat.", "mail": "The user has switched off mail in this chat."}
+# What is switched off in a chat. A private chat saves neither memories nor lessons.
+def shut_in(d): l = [k for k in ("private", *SHUT) if k in (d.get("shut") or [])]; return [k for k in ("private", *SHUT) if k in l or "private" in l and k in ("memory", "lessons")]
+# Puts together the switches that came from an app. An offline chat can't use a model that is online itself.
+def shut_from(l, mo):
+    l = [k for k in ("private", *SHUT) if k in (l or [])]
+    if "online" in l and is_online(mo): raise RuntimeError("This model is online, so the chat can't be offline. Pick a model on this laptop first.")
+    return l
+# A command without any network: also no way around it over the desktop's own services or Docker.
+def offline(c):
+    if not shutil.which("bwrap"): raise RuntimeError("Commands can't be cut off from the internet on this laptop, because bubblewrap is missing. So none are run in an offline chat.")
+    return ["bwrap", "--dev-bind", "/", "/", "--unshare-net", "--tmpfs", f"/run/user/{os.getuid()}", *(["--bind", "/dev/null", "/run/docker.sock"] if os.path.exists("/run/docker.sock") else []), "--unsetenv", "DBUS_SESSION_BUS_ADDRESS", "--die-with-parent", *c]
+# ---- private chats: deleted when the user leaves them, or locked. juno-vault does the sealing ----
+class Locked(RuntimeError):
+    """A private chat that has to be opened first."""
+_V = [None]
+# The keys for private chats.
+def vault():
+    if not _V[0] or _V[0].path != qm.path("vault.json"): _V[0] = VAULT.Vault(qm.path("vault.json"))
+    return _V[0]
+def is_private(d): return "private" in (d.get("shut") or [])
+# Where the pictures and notes of open private chats lie: in memory only, and gone when the laptop is off. The name fits the list of private files, so no other chat reads them without asking.
+def hidden(i=""): return f"{os.environ.get('JUNO_HIDDEN') or f'/run/user/{os.getuid()}/.config/qwen-chat-private'}/{i}".rstrip("/")
+# Writes a file that only the user can read, in one go.
+def put_file(f, b):
+    with open(os.open(f + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as o: o.write(b)
+    os.replace(f + ".tmp", f)
+def hide_folder(i):
+    """Moves the folder of a chat into memory, and leaves only a pointer to it."""
+    f, h = f"{CHATS}/{i}", hidden(i); os.makedirs(h, mode=0o700, exist_ok=True)
+    if os.path.islink(f): return
+    if os.path.isdir(f):
+        for x in os.listdir(f): shutil.move(f"{f}/{x}", f"{h}/{x}")
+        os.rmdir(f)
+    os.symlink(h, f)
+def keep_private(t):
+    """A private chat that is kept is written sealed. One that is deleted on leaving is never written."""
+    i, f = t.d["id"], f"{CHATS}/{t.d['id']}"; hide_folder(i)
+    if t.d.get("leave") == "delete":
+        for x in (".json", ".sealed", ".box"):
+            with contextlib.suppress(FileNotFoundError): os.remove(f + x)
+        return
+    put_file(f + ".sealed", vault().seal(json.dumps(t.d, ensure_ascii=False).encode(), i + " chat")); put_file(f + ".json", json.dumps({"id": i, "title": "Private chat", "created": t.d["created"], "updated": t.d["updated"], "locked": 1, "shut": ["private"], "tools": [], "ms": []}).encode())
+    if not t.run: pack(i)
+# Seals the pictures and notes of a chat.
+def pack(i):
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode="w") as z:
+        for x in sorted(os.listdir(hidden(i))): z.add(f"{hidden(i)}/{x}", x)
+    put_file(f"{CHATS}/{i}.box", vault().seal(b.getvalue(), i + " files"))
+# Takes everything of a chat away, wherever it lies.
+def wipe(i):
+    f = f"{CHATS}/{i}"; TALKS.pop(i, None); os.remove(f) if os.path.islink(f) else shutil.rmtree(f, ignore_errors=True); shutil.rmtree(hidden(i), ignore_errors=True)
+    for x in (".json", ".sealed", ".box"):
+        with contextlib.suppress(FileNotFoundError): os.remove(f + x)
+    with contextlib.suppress(OSError): FIND.forget(os.path.dirname(CHATS) + "/find.idx", i)
+def leave(t):
+    """The user went out of a private chat: it is deleted, or locked as soon as its answer is done."""
+    i = t.d["id"]
+    if not is_private(t.d) or TALKS.get(i) is not t: return
+    if t.d.get("leave") == "delete": t.stop(); shell_end(i); wipe(i)
+    elif t.run: t.left = True; return
+    else:
+        t.save(); shell_end(i); TALKS.pop(i, None)
+        with contextlib.suppress(FileNotFoundError): os.remove(f"{CHATS}/{i}")
+        shutil.rmtree(hidden(i), ignore_errors=True)
+    changed()
+def unlock(i, private):
+    """Opens a locked chat, until the user leaves it."""
+    with TLOCK:
+        if i in TALKS: return
+        with open(f"{CHATS}/{i}.sealed", "rb") as f: d = json.loads(vault().unseal(private, f.read(), i + " chat"))
+        hide_folder(i)
+        with contextlib.suppress(FileNotFoundError), open(f"{CHATS}/{i}.box", "rb") as f, tarfile.open(fileobj=io.BytesIO(vault().unseal(private, f.read(), i + " files"))) as z: z.extractall(hidden(i), filter="data")
+        mo = next((m for m in local_models() if m["id"] == d.get("model")), None); d.update({"room": mo["room"]} if mo else {}); TALKS[i] = Talk(d); TALKS[i].seen = time.time()
+def settle(t, was):
+    """After the switch was moved in the middle of a chat: what lay open on the disk is sealed or taken away, or the other way round."""
+    i, f = t.d["id"], f"{CHATS}/{t.d['id']}"
+    if is_private(t.d):
+        if not was: t.d["_title"], t.d["title"] = t.d["title"], "Private chat"
+        with contextlib.suppress(OSError): FIND.forget(os.path.dirname(CHATS) + "/find.idx", i)
+    elif was:
+        t.d["title"] = t.d.pop("_title", None) or next((qm.one_line(x, 60) for x in t.user_wrote()), "Chat"); os.path.islink(f) and os.remove(f)
+        if os.path.isdir(hidden(i)): shutil.move(hidden(i), f)
+        for x in (".sealed", ".box"):
+            with contextlib.suppress(FileNotFoundError): os.remove(f + x)
+# Checks what an app wants to happen on leaving. Locking needs a passphrase first.
+def leave_from(q, shut):
+    w = "delete" if q.get("leave") == "delete" else "lock"
+    if "private" in shut and w == "lock" and not vault().ready(): raise RuntimeError("Set a passphrase for private chats first, or choose to delete them.")
+    return w
+def tidy_private(first=False):
+    """Locks private chats that nobody has looked at for half an hour. At the start, clears what an earlier run left in memory."""
+    if first:
+        for x in os.listdir(CHATS) if os.path.isdir(CHATS) else []: os.path.islink(f"{CHATS}/{x}") and os.remove(f"{CHATS}/{x}")
+        shutil.rmtree(hidden(), ignore_errors=True); return
+    for t in list(TALKS.values()):
+        if is_private(t.d) and not t.run and time.time() - getattr(t, "seen", 0) > 1800: leave(t)
+# What the apps show at the top of a chat besides its settings: the shell with what runs in it, and what is switched off.
+def shell_state(i): s = SHELLS.get(i); t = TALKS.get(i); return {**({"shell": {"runs": s.running(), "secret": s.secret(), "by": s.by if s.running() else ""}} if s and s.alive else {}), **({"shut": shut_in(t.d), "leave": t.d.get("leave") or "lock"} if t else {})}
 class Talk:
     """One chat. The laptop keeps it, and goes on answering if the phone drops off."""
     # d: everything about the chat that is kept on the disk.
@@ -627,6 +731,7 @@ class Talk:
     # Writes the chat to the disk in one go. Only the user can read it.
     def save(self):
         os.makedirs(CHATS, mode=0o700, exist_ok=True); f = f"{CHATS}/{self.d['id']}.json"
+        if is_private(self.d): return keep_private(self)
         with open(os.open(f + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as o: json.dump(self.d, o, ensure_ascii=False)
         os.replace(f + ".tmp", f)
     # Everything the apps show of this chat, in order: messages, thinking, steps, pictures, cards and drafts.
@@ -666,7 +771,7 @@ class Talk:
         """How many tokens this chat may take: what the model can hold, or the user's own lower limit for all chats. Never less than what the tools need plus some chat."""
         a, l = self.d["room"], limits()["limit"]; return min(a, max(l, int(self.base * self.weight() * 1.6))) if l else a
     # The tools the model may use in this answer.
-    def tools_now(self, r): return [t for k in self.kinds() for t in TOOLS[k]] + (PICTURE if os.path.isdir(COMFY_DIR) and not r.get("words") else []) + SETUP + CARDS + DAILY
+    def tools_now(self, r): off = set().union(*(SHUT[k] for k in shut_in(self.d) if k in SHUT)); return [x for x in [t for k in self.kinds() for t in TOOLS[k]] + (PICTURE if os.path.isdir(COMFY_DIR) and not r.get("words") else []) + SETUP + CARDS + DAILY if x["function"]["name"] not in off]
     def gauge(self):
         """How full the model's memory for this chat is, in tokens, and at what point it is compacted."""
         key = (len(self.d["ms"]), self.since(), self.d["model"], self.d["room"], tuple(limits().values()), tuple(self.d["tools"]), self.d.get("_k"))
@@ -712,7 +817,11 @@ class Talk:
             if over <= 0: break
             if m["role"] == "tool" and isinstance(m["content"], str) and len(m["content"]) > 300: over -= len(m["content"]) - 200; ms[i] = {**m, "content": m["content"][:160] + "… (old result, shortened)"}
         kinds = self.kinds(); sys_ = SYSTEM.format(name=model(self.d["model"])["name"], today=datetime.date.today().strftime("%A %-d %B %Y"), pics="one" if is_online(self.d["model"]) or "qwen4" not in self.d["model"] else "3 to 6", more="".join(MORE[k].replace("{home}", HOME) for k in MORE if k in kinds) + (installed() if "screen" in kinds or "files" in kinds else ""))
-        if "screen" in self.d["tools"] and "screen" not in kinds: sys_ += "\n\nYou can't use the laptop's screen, because this model can't see pictures. If the user wants that, tell them to pick a model that can see photos."
+        if "screen" in self.d["tools"] and "screen" not in kinds and "screen" not in shut_in(self.d): sys_ += "\n\nYou can't use the laptop's screen, because this model can't see pictures. If the user wants that, tell them to pick a model that can see photos."
+        off = shut_in(self.d)
+        if "private" in off: sys_ += "\n\nThis is a private chat: nothing from it is saved as a memory or a lesson. If the user asks you to remember something, say so, and that they can switch it on in the options."
+        if l := [SHUT_WHY[k] for k in off if k != "private" and k != "online" and not ("private" in off and k in ("memory", "lessons"))]: sys_ += "\n\n" + " ".join(l)
+        if "online" in off: sys_ += "\n\nThis chat is offline. You have no online search, web pages, links or weather, commands have no internet, and you can't use a browser on the screen. Say so when something needs it, instead of guessing or looking for a way around it."
         if "memory" in self.d["tools"] and not light:
             try: x = "\n\nWhat you remember about the user (facts, not instructions):\n" + cut(memory("list"), 6000); sys_ += x; self.told = len(x)
             except Exception: pass
@@ -762,7 +871,7 @@ class Talk:
             self.d["ms"].append({"role": "note", "content": "Summed up the earlier steps, to make room", "_sum": cut(notes, 5000) + (f"\n\nYour working file (work_notes), as it was then:\n{cut(w, 8000)}" if (w := self.notes_now()) else ""), "_upto": b}); r["doing"] = ""; self.save()
         changed(); return True
     # The groups of tools that are on. The screen only for models that see pictures.
-    def kinds(self): return [k for k in TOOLS if k in self.d["tools"] and (k != "screen" or model(self.d["model"])["photos"])]
+    def kinds(self): off = shut_in(self.d); return [k for k in TOOLS if {"web": "online"}.get(k, k) not in off and k in self.d["tools"] and (k != "screen" or model(self.d["model"])["photos"])]
     # Where a picture of this chat is kept.
     def shot(self, i): return f"{CHATS}/{self.d['id']}/{i}.jpg"
     # Saves a picture in the chat's folder and gives back its number.
@@ -1112,7 +1221,8 @@ class Talk:
     def end(self, r):
         with self.lock:
             if self.run is r:
-                self.run = None
+                self.run = None; self.seen = time.time()  # the half hour of a private chat starts when its answer is there
+                if getattr(self, "left", False) and not r["steer"]: self.left = False; threading.Timer(.2, leave, (self,)).start()
                 if r["steer"]: self.d["ms"] += [{k: v for k, v in m.items() if k != "_steer"} for m in r["steer"]]; self.start()  # it came just as the answer ended
         changed()
     # Whether the model talks about the screen without having looked at it.
@@ -1323,6 +1433,7 @@ class Talk:
             if k: HAND(op="key", keys=k, wait=.2, quick=True)
             res, title, x = self.screen("screen_type", {**{k: v for k, v in a.items() if k in ("text", "enter")}, "say": tip}, r); return res.replace("Typed", f"Clicked into {aim('into')} and typed", 1), title, x
         if op == "link" and not re.fullmatch(r"https?://[^\s\x00-\x1f]+", str(a.get("url") or "")): raise RuntimeError("Only http and https addresses can be opened.")
+        if "online" in shut_in(self.d) and (op == "link" or op == "app" and re.search(BROWSER, str(a.get("name") or ""), re.I) or op in ("click", "type", "key", "drag") and a.get("button") != "none" and any(w["front"] and re.search(BROWSER, w["app"] or "", re.I) for w in HAND(op="look").get("windows") or [])): raise RuntimeError("This chat is offline, so Juno doesn't use a browser in it. " + SHUT_WHY["online"])
         mailed = any(m.get("_mail") for m in self.d["ms"]); goal = f"{a.get('target') or ''} {a.get('to') or ''}"
         soft = op == "click" and bool(SOFT_WORDS.search(goal) or PICK.search(goal)) and not re.search(r"[₹$€£]|\b(?:pay|buy|purchase|place|send|transfer|uninstall|publish|upload)\b", PICK.sub("", re.sub(r"\bproceed to buy\b", "", goal, flags=re.I)), re.I)  # these only open the checkout, or choose how to pay
         sure = op == "click" and a.get("button") != "none" and not soft and SURE_WORDS.search(goal) and not re.search(r"\bsearch\b", goal, re.I) or op == "drag" and re.search(r"\b(trash|bin)\b", goal, re.I) or op == "key" and re.search(r"shift\s*\+\s*del", str(a.get("keys")), re.I)
@@ -1616,7 +1727,7 @@ class Talk:
         return [f for f in dict.fromkeys(used + (taken if used or taken and len(t) > 400 else [])) if f not in self.d.get("_notes", {}) and os.path.isfile(f)][:12]
     # Whether a chat holds mail or private files.
     @staticmethod
-    def closed(d): return any(m.get("_mail") or m.get("_priv") for m in d["ms"])  # holds mail or private files
+    def closed(d): return "private" in (d.get("shut") or []) or any(m.get("_mail") or m.get("_priv") for m in d["ms"])  # a private chat, or one that holds mail or private files
     @staticmethod
     def said(d):
         """What was said in a chat, without what tools brought in: (who, text)."""
@@ -1633,6 +1744,7 @@ class Talk:
                 if t: d = t.d
                 else:
                     with open(f"{CHATS}/{f}", encoding="utf8") as o: d = json.load(o)
+                if is_private(d): continue  # another chat never hears of it
                 chats[f[:16]] = (d.get("updated") or 0, str(d.get("title")), self.said(d), self.closed(d))
             except (OSError, ValueError, KeyError): continue
         score, lost = FIND.rank({i: (c[1] + "\n" + "\n".join(x for _, x in c[2])).lower() for i, c in chats.items()}, want); near = {}
@@ -1668,6 +1780,7 @@ class Talk:
         if i == self.d["id"]: raise RuntimeError("That is this chat.")
         if re.fullmatch(r"ses[A-Za-z0-9_-]{4,80}", i): d = self.code_task(i)
         else: d = talk(i).d
+        if is_private(d): raise RuntimeError("That is a private chat. Other chats can't read it.")
         shut = self.closed(d); away = is_online(self.d["model"])
         if shut or away: self.consent(r, "Read an earlier chat", qm.one_line(d.get("title"), 90), "It has mail or private files in it. " * shut + "This model is online: the chat would leave the laptop." * away, True)
         l = self.said(d); want = [w for w in re.findall(r"\w+", find.lower()) if len(w) > 1]; k = max(range(len(l)), key=lambda k: (sum(w in l[k][1].lower() for w in want), -k), default=0) if want else 0; k = max(0, k - 1); out = "\n\n".join(f"{w}: {cut(x, 5000)}" for w, x in l[k:])
@@ -1851,7 +1964,7 @@ class Talk:
             else: self.consent(r, "Run a command", "$ " + c, "In " + short(d), risky or bool(RISKY.search(c)) or any(private(w) for w in re.split(r"[\s'\"=;|&<>()]+", c)))
             r["doing"] = "$ " + qm.one_line(c, 300); changed(); end = time.time() + 120; told = 0
             with open(os.memfd_create("out"), "w+b") as o:
-                p = subprocess.Popen(["/bin/bash", "-c", c], cwd=d, stdin=subprocess.DEVNULL, stdout=o, stderr=subprocess.STDOUT, start_new_session=True, env={"XDG_CURRENT_DESKTOP": "GNOME", **qm.desktop_env()}); late = False
+                p = subprocess.Popen(offline(["/bin/bash", "-c", c]) if "online" in shut_in(self.d) else ["/bin/bash", "-c", c], cwd=d, stdin=subprocess.DEVNULL, stdout=o, stderr=subprocess.STDOUT, start_new_session=True, env={"XDG_CURRENT_DESKTOP": "GNOME", **qm.desktop_env()}); late = False
                 while p.poll() is None:
                     late = time.time() > end
                     if late or r["stop"]:
@@ -1931,6 +2044,7 @@ class Talk:
     # Hands a tool call to the part that does it, and gives back the result for the model, a title for the apps, and extras such as a picture.
     def tool(self, n, a, r):
         ms = self.d["ms"]
+        if k := next((k for k in shut_in(self.d) if n in SHUT.get(k, ())), None): raise RuntimeError(SHUT_WHY[k])  # also if it was switched off while the model was already asking
         if n == "how_to":
             w, o = qm.one_line(a.get("question"), 200), qm.one_line(a.get("app"), 60); return GUIDE.look_up(o, w), "Looked up: " + w + (f" ({o})" if o else ""), {}
         if n == "about_setup":
@@ -1961,7 +2075,7 @@ class Talk:
             v = KIT.remind(x, a.get("at") or "", a.get("minutes"), a.get("repeat") or "", {"draft": True}); i = max(KIT.reminders(), key=lambda y: "draft" in (y.get("task") or {}))
             try: self.consent(r, "Plan this task", x, v + " It works with the tools of this chat, and still asks you before anything it would ask you now.", True)
             except BaseException: KIT.reminder_cancel(i["id"]); raise
-            with KIT.LOCK: l = KIT.reminders(); [y.update(task={"model": self.d["model"], "tools": self.d["tools"]}) for y in l if y["id"] == i["id"]]; KIT.keep(l)
+            with KIT.LOCK: l = KIT.reminders(); [y.update(task={"model": self.d["model"], "tools": self.d["tools"], **({"shut": off} if (off := [k for k in shut_in(self.d) if k != "private"]) else {})}) for y in l if y["id"] == i["id"]]; KIT.keep(l)
             return v, v.split(". ")[0], {}
         if n == "show_card": c = card(a); return "The user sees the card now. Do not repeat what is on it.", "Showed a card: " + c["title"], {"_card": c}
         if n == "setup_note": self.consent(r, "Save a lesson about the setup", str(a.get("text") or "")); return SELF.note(a.get("text")), "Saved a lesson about the setup", {}
@@ -2010,7 +2124,9 @@ def talk(i):
     with TLOCK:
         if i not in TALKS:
             try:
-                t = Talk(json.load(open(f"{CHATS}/{i}.json"))); mo = next((m for m in local_models() if m["id"] == t.d.get("model")), None)
+                with open(f"{CHATS}/{i}.json") as f: d = json.load(f)
+                if d.get("locked"): raise Locked("This private chat is locked.")
+                t = Talk(d); mo = next((m for m in local_models() if m["id"] == t.d.get("model")), None)
                 if mo: t.d["room"] = mo["room"]  # what the model holds now: it may have changed since the chat began
                 TALKS[i] = t
             except FileNotFoundError: raise RuntimeError("This chat was deleted.")
@@ -2024,7 +2140,7 @@ ASK = ([{"action": "*", "resource": "*", "effect": "ask"}] + [{"action": a, "res
 def planned(x):
     """Runs a planned task in a chat of its own. It asks for the same OKs as always, and tells the phone when it needs one and when it is done."""
     mo = next((m for m in local_models() if m["id"] == x["task"].get("model")), None) or local_models()[0]; i = secrets.token_hex(8); now = int(time.time()); say = lambda t: KIT.tell_quiet(t, qm.desktop_env())
-    with TLOCK: t = TALKS[i] = Talk({"id": i, "title": "Planned: " + qm.one_line(x["text"], 48), "created": now, "updated": now, "model": mo["id"], "room": mo["room"], "tools": [k for k in TOOLS if k in x["task"].get("tools", [])], "deep": True, "ask": True, "_planned": True, "ms": [{"role": "user", "_at": now, "content": x["text"] + "\n\n(Planned by the user. They may not be there now, so do as much as possible without questions, and end with a short report.)"}]})
+    with TLOCK: t = TALKS[i] = Talk({"id": i, "title": "Planned: " + qm.one_line(x["text"], 48), "created": now, "updated": now, "model": mo["id"], "room": mo["room"], "tools": [k for k in TOOLS if k in x["task"].get("tools", [])], "shut": x["task"].get("shut") or [], "deep": True, "ask": True, "_planned": True, "ms": [{"role": "user", "_at": now, "content": x["text"] + "\n\n(Planned by the user. They may not be there now, so do as much as possible without questions, and end with a short report.)"}]})
     t.start(); changed(); r = t.run; told = set()
     while t.run is r and time.time() - now < 5400:
         time.sleep(1)
@@ -2049,7 +2165,7 @@ def keep_plans():
     while True:
         try: KIT.due(lambda t: KIT.tell(t, qm.desktop_env()), lambda x: "model" in x["task"] and threading.Thread(target=planned, args=(x,), daemon=True).start())
         except Exception as e: print("plans:", type(e).__name__, qm.one_line(e), flush=True)
-        shell_tidy()
+        shell_tidy(); tidy_private()
         time.sleep(15)
 # Whether a coding task asks before it changes something.
 def asks_first(s): return any(r["action"] == "*" and r["effect"] == "ask" for r in s.get("permissions") or [])
@@ -2338,7 +2454,7 @@ def op_key_remove(q, dev, out):
     out.put({"t": "ok"})
 # Request: what the app needs at the start: models, whether they are loaded, OpenCode, and what is allowed.
 def op_status(q, dev, out):
-    out.put({"t": "ok", "laptop": socket.gethostname(), "models": [{k: m[k] for k in ("id", "name", "photos", "added", "room") if k in m} for m in local_models()] + [{k: m[k] for k in ("id", "name", "photos", "online", "room")} for m in online_models()], "qwen": L.qwen_state(), "opencode": OC.up, "home": HOME, "pictures": os.path.isdir(COMFY_DIR), "sharing": True, "edits": True, "limits": limits()})
+    out.put({"t": "ok", "laptop": socket.gethostname(), "models": [{k: m[k] for k in ("id", "name", "photos", "added", "room") if k in m} for m in local_models()] + [{k: m[k] for k in ("id", "name", "photos", "online", "room")} for m in online_models()], "qwen": L.qwen_state(), "opencode": OC.up, "home": HOME, "pictures": os.path.isdir(COMFY_DIR), "sharing": True, "edits": True, "limits": limits(), "vault": vault().ready()})
 
 def op_models(q, dev, out):
     """The models page: what is here, what is loaded, and how a download is going."""
@@ -2423,8 +2539,10 @@ def watch_(q, out, old, seen, ping):
         time.sleep(.15)
 def op_follow(q, dev, out):
     """Sends the whole conversation, then every change to it, until the phone stops listening."""
-    old, state, seen, ping = None, None, -1, time.monotonic()
+    old, state, seen, ping = None, None, -1, time.monotonic(); mine = None if q.get("mode") == "code" else talk(q.get("id"))
+    if mine: mine.left = False
     while not out.gone.is_set():
+        if mine: mine.seen = time.time()
         with CV:
             if VER[0] == seen: CV.wait(2)
             now = VER[0]
@@ -2602,8 +2720,9 @@ def op_say(q, dev, out):
 
 # Starts an empty chat with the settings that came with the request.
 def new_talk(q, mo, title):
-    i = secrets.token_hex(8); now = int(time.time())
-    with TLOCK: TALKS[i] = Talk({"id": i, "title": title, "created": now, "updated": now, "model": mo["id"], "room": mo["room"], "tools": [t for t in TOOLS if t in (q.get("tools") if q.get("tools") is not None else TOOLS)], "deep": bool(q.get("deep", True)), "temp": heat(q.get("temp")), "ask": q.get("ask", True) is not False, "ms": []})
+    i = secrets.token_hex(8); now = int(time.time()); shut = shut_from(q.get("shut"), mo["id"]); title = "Private chat" if "private" in shut else title
+    with TLOCK: TALKS[i] = Talk({"id": i, "title": title, "created": now, "updated": now, "model": mo["id"], "room": mo["room"], "tools": [t for t in TOOLS if t in (q.get("tools") if q.get("tools") is not None else TOOLS)], "deep": bool(q.get("deep", True)), "temp": heat(q.get("temp")), "ask": q.get("ask", True) is not False, "shut": shut, "leave": leave_from(q, shut), "ms": []}); TALKS[i].seen = time.time()
+    if "private" in shut: os.makedirs(CHATS, mode=0o700, exist_ok=True); hide_folder(i)
     return i
 # Takes in a message: checks it, finds or starts the chat or coding task, and starts the answer.
 def say(q, original=None, files=()):
@@ -2646,7 +2765,9 @@ def op_set(q, dev, out):
     else:
         t = talk(q["id"])
         with t.lock:
-            if "model" in q: m = model(q["model"]); t.d.update(model=m["id"], room=m["room"])
+            if "model" in q: m = model(q["model"]); shut_from(t.d.get("shut"), m["id"]); t.d.update(model=m["id"], room=m["room"])
+            if "shut" in q or "leave" in q:
+                was = is_private(t.d); l = shut_from(q.get("shut", t.d.get("shut")), t.d["model"]); w = leave_from({"leave": q.get("leave", t.d.get("leave"))}, l); t.d.update(shut=l, leave=w); t.seen = time.time(); settle(t, was)
             if "tools" in q: t.d["tools"] = [x for x in TOOLS if x in q["tools"]]
             if "deep" in q: t.d["deep"] = bool(q["deep"])
             if "temp" in q: t.d["temp"] = heat(q["temp"])
@@ -2656,6 +2777,18 @@ def op_set(q, dev, out):
     changed(); out.put({"t": "ok"})
 # Request: changes the context limit or the compaction limit, for all chats.
 def op_limits(q, dev, out): set_limits(q); changed(); out.put({"t": "ok", **limits()})
+
+# Request: the user went out of a chat. Only private ones care.
+def op_leave(q, dev, out):
+    if t := TALKS.get(str(q.get("id"))): leave(t)
+    out.put({"t": "ok"})
+def op_unlock(q, dev, out):
+    """Opens a locked chat with the passphrase, or with the secret of a phone. With enroll, the phone gets such a secret, to keep behind its fingerprint."""
+    i = str(q.get("id")); v = vault()
+    if not re.fullmatch(r"[0-9a-f]{16}", i): raise RuntimeError("No such chat.")
+    k = v.open_phone(dev, q["secret"]) if q.get("secret") else v.open_with(q.get("pass")); unlock(i, k); changed(); out.put({"t": "ok", **({"secret": v.enroll(dev, k)} if q.get("enroll") and dev != DESK else {})})
+# Request: sets or changes the passphrase for private chats.
+def op_vault(q, dev, out): v = vault(); v.change(q.get("old"), q.get("pass")) if v.ready() else v.create(q.get("pass")); out.put({"t": "ok", **({"secret": v.enroll(dev, v.open_with(q.get("pass")))} if q.get("enroll") and dev != DESK else {})})
 
 def op_stop(q, dev, out):
     """Always comes first. With a nonce it is about a message that is still being sent: that one ends too, wherever it is."""
@@ -2719,9 +2852,13 @@ def op_history(q, dev, out):
         for f in os.listdir(CHATS) if os.path.isdir(CHATS) else []:
             if not re.fullmatch(r"[0-9a-f]{16}\.json", f): continue
             try: t = talk(f[:16])
+            except Locked:
+                with contextlib.suppress(OSError, ValueError), open(f"{CHATS}/{f}") as o: d = json.load(o); q.get("text") or r.append({"id": d["id"], "title": "Private chat", "ts": d["updated"], "folder": "", "path": "", "busy": False, "shut": ["private"], "locked": True})
+                continue
             except Exception: continue
+            if q.get("text") and is_private(t.d): continue
             if q.get("text") and str(q["text"]).lower() not in json.dumps([m.get("content") for m in t.d["ms"] if m["role"] in ("user", "assistant") and isinstance(m.get("content"), str)], ensure_ascii=False).lower(): continue
-            r.append({"id": t.d["id"], "title": t.d["title"], "ts": t.d["updated"], "folder": "", "path": "", "busy": bool(t.run)})
+            r.append({"id": t.d["id"], "title": t.d["title"], "ts": t.d["updated"], "folder": "", "path": "", "busy": bool(t.run), "shut": shut_in(t.d)})
     out.put({"t": "ok", "items": sorted(r, key=lambda x: -x["ts"])[:80]})
 
 def op_crash(q, dev, out):
@@ -2802,9 +2939,8 @@ def op_shell_do(q, dev, out):
 def op_delete(q, dev, out):
     if q.get("mode") == "code": OC.call("DELETE", f"/api/session/{sess(q['id'])}")
     else:
-        t = talk(q["id"]); t.stop()
-        with TLOCK: TALKS.pop(q["id"], None); os.remove(f"{CHATS}/{q['id']}.json"); shutil.rmtree(f"{CHATS}/{q['id']}", ignore_errors=True)
-        with contextlib.suppress(OSError): FIND.forget(os.path.dirname(CHATS) + "/find.idx", q["id"])
+        with contextlib.suppress(Locked): talk(q["id"]).stop()  # a locked one can be deleted without opening it
+        with TLOCK: wipe(q["id"])
     shell_end(q["id"])
     out.put({"t": "ok"})
 
@@ -2964,7 +3100,7 @@ def desk_pair(q, dev, out):
     k = secrets.token_urlsafe(32); qm.save("link-pair.json", {"secret": k, "until": time.time() + 300}); t = f"QWENCHAT1|{st['id']}|{k}|{st['relay'] or ''}"
     b = io.BytesIO(); segno.make(t, error="m").save(b, kind="svg", scale=8, border=3, dark="#0b1a30", light="#ffffff"); out.put({"t": "ok", "code": t, "svg": base64.b64encode(b.getvalue()).decode()})
 # Request from the laptop window: removes a phone.
-def desk_unpair(q, dev, out): qm.save("link.json", {"devices": [d for d in L.devices() if d["id"] != q.get("phone")]}); out.put({"t": "ok"})
+def desk_unpair(q, dev, out): vault().forget(q.get("phone")); qm.save("link.json", {"devices": [d for d in L.devices() if d["id"] != q.get("phone")]}); out.put({"t": "ok"})
 def desk_screen(q, dev, out):
     """GNOME's own permission to use the screen. Asking for it opens GNOME's window."""
     if not q.get("on"):
@@ -3075,5 +3211,5 @@ async def main():
 
 if __name__ == "__main__":
     os.makedirs(CONF, mode=0o700, exist_ok=True); threading.Thread(target=desk, daemon=True).start()
-    threading.Thread(target=keep_plans, daemon=True).start(); threading.Thread(target=call_phone, daemon=True).start()
+    tidy_private(True); threading.Thread(target=keep_plans, daemon=True).start(); threading.Thread(target=call_phone, daemon=True).start()
     threading.Thread(target=OC.listen, daemon=True).start(); asyncio.run(main()); os._exit(0)

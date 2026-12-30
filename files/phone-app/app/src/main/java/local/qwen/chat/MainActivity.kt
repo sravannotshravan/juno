@@ -51,7 +51,7 @@ data class Doc(val name: String, val size: Long, val path: String = "", val uri:
 fun bit(o: JSONObject) = Bit(o.getString("k"), o.optString("text"), o.optString("title"), o.optString("detail"), o.optString("state"), o.optBoolean("photo"), if (o.getString("k") == "draft") o else null, o.optString("shot"), o.optBoolean("made"), o.optBoolean("video"), o.optJSONArray("files")?.objects()?.map { Doc(it.getString("name"), it.optLong("size"), it.getString("path")) } ?: emptyList(), o.optInt("at", -1), o.optJSONObject("bill"), o.optJSONObject("card"), o.optDouble("part", 0.0).toFloat(), o.optString("scene"), o.optString("live"))
 data class Ask(val id: String, val title: String, val what: String, val detail: String, val all: Boolean, val yes: String = "Allow", val no: String = "Don't allow", val more: String = "", val mode: String = "", val bill: String = "")
 data class Llm(val id: String, val name: String, val photos: Boolean, val online: String = "", val room: Int = 0)
-data class Past(val id: String, val title: String, val ts: Long, val folder: String, val path: String, val busy: Boolean)
+data class Past(val id: String, val title: String, val ts: Long, val folder: String, val path: String, val busy: Boolean, val secret: Boolean = false, val locked: Boolean = false)
 data class Listing(val path: String, val show: String, val up: String, val items: List<Pair<String, Boolean>>, val more: Boolean)
 
 /** One tab: its open conversation, choices and unsent message. Both tabs stay live, whichever is in front. */
@@ -63,7 +63,9 @@ class Pane(val m: Model, val code: Boolean) {
     var model by mutableStateOf(set.getString("model", "")!!); var online by mutableStateOf(false)
     var tools by mutableStateOf(set.getStringSet("tools", ALL)!!.toSet()); var deep by mutableStateOf(set.getBoolean("deep", true)); var temp by mutableStateOf(set.getFloat("temp", -1f))  // below 0: the model's own
     var sentAt = 0L; var ctx by mutableStateOf<JSONObject?>(null);
-    var folder by mutableStateOf(set.getString("folder", "")!!); var askFirst by mutableStateOf(true); var plan by mutableStateOf(false)
+    var folder by mutableStateOf(set.getString("folder", "")!!); /** What is switched off in this chat, and what happens to a private one when it is left: lock or delete. */
+    var shut by mutableStateOf(setOf<String>()); var leave by mutableStateOf("lock"); val secret get() = "private" in shut
+    var askFirst by mutableStateOf(true); var plan by mutableStateOf(false)
     var past by mutableStateOf(listOf<Past>()); var search by mutableStateOf(""); var pastNote by mutableStateOf("")
     var text by mutableStateOf(""); var photo by mutableStateOf<ByteArray?>(null); private var original: Uri? = null; private var up = ""; private var ext = ""; var photoInfo by mutableStateOf(""); var progress by mutableStateOf(""); var saving by mutableStateOf(""); var shape by mutableStateOf("")  // not empty: what you write is a picture to make
     val docs = mutableStateListOf<Doc>()  // files from this phone that go with the next message
@@ -106,25 +108,28 @@ class Pane(val m: Model, val code: Boolean) {
         }
         if (share) app.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = app.contentResolver.getType(u) ?: "image/*"; putExtra(Intent.EXTRA_STREAM, u as Parcelable); clipData = ClipData.newRawUri("", u); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         else Toast.makeText(app, if (app.contentResolver.getType(u)?.startsWith("video") == true) "Saved in Movies/Juno" else "Saved in Pictures/Juno", Toast.LENGTH_SHORT).show() }
+    var shellBy by mutableStateOf(""); private set  // who started what runs in the shell
     /** The shell of this chat as the laptop tells it: what runs in it, and whether it waits for a password. */
     var shell by mutableStateOf<Pair<String, Boolean>?>(null); private set; var shellOpen by mutableStateOf(false)
     // Runs something of the shell's screen, without a message in the chat.
     fun go(work: suspend () -> Unit) { m.viewModelScope.launch { work() } }
     // Opens the shell. In a new chat, that starts the chat.
     fun openShell() { if (id != null) { shellOpen = true; return }; if (code) { trouble = "Start a task first. Its shell opens in the same folder."; return }
-        run { val r = one("shell_new", "model" to model, "tools" to JSONArray(tools.toList()), "deep" to deep, "temp" to warm(temp), "ask" to askFirst); if (id == null) { id = r.getString("id"); title = "Shell"; follow(); shellOpen = true } } }
+        run { val r = one("shell_new", "model" to model, "tools" to JSONArray(tools.toList()), "deep" to deep, "temp" to warm(temp), "ask" to askFirst, "shut" to JSONArray(shut.toList()), "leave" to leave); if (id == null) { id = r.getString("id"); title = "Shell"; follow(); shellOpen = true } } }
     // Ends the shell, with everything that runs in it.
     fun endShell() = run({ shellOpen = false }) { one("shell_do", "mode" to mode, "id" to id, "do" to "close") }
     // Gets the list of chats, also by search words.
     fun history() { listing?.cancel(); listing = m.viewModelScope.launch { try { val r = one("history", "mode" to mode, "text" to search.trim()); pastNote = ""
-        past = r.getJSONArray("items").objects().map { Past(it.getString("id"), it.getString("title"), it.getLong("ts"), it.getString("folder"), it.getString("path"), it.getBoolean("busy")) } } catch (e: Throwable) { pastNote = fail(e) } } }
+        past = r.getJSONArray("items").objects().map { Past(it.getString("id"), it.getString("title"), it.getLong("ts"), it.getString("folder"), it.getString("path"), it.getBoolean("busy"), it.optJSONArray("shut")?.strings()?.contains("private") == true, it.optBoolean("locked")) } } catch (e: Throwable) { pastNote = fail(e) } } }
     /** An empty screen for a new conversation. */
     var done by mutableStateOf(false); private set
     // Forgets the open chat and starts with an empty one.
-    fun fresh() { following?.cancel(); id = null; shell = null; shellOpen = false; done = false; shots.evictAll(); bits.clear(); asks.clear(); forms.clear(); title = ""; trouble = ""; working = false; canRetry = false; loading = false; online = false; askFirst = true; plan = false; photo = null; docs.clear(); shape = ""; m.voice.quiet(); m.rest()
+    fun fresh() { following?.cancel(); id?.let { if (secret) m.left(it, leave == "delete") }; shut = emptySet(); leave = "lock"; shellBy = ""; id = null; shell = null; shellOpen = false; done = false; shots.evictAll(); bits.clear(); asks.clear(); forms.clear(); title = ""; trouble = ""; working = false; canRetry = false; loading = false; online = false; askFirst = true; plan = false; photo = null; docs.clear(); shape = ""; m.voice.quiet(); m.rest()
         set.getString("model", "")!!.let { x -> if (m.models.any { it.id == x }) model = x }; tools = set.getStringSet("tools", ALL)!!.toSet(); deep = set.getBoolean("deep", true); temp = set.getFloat("temp", -1f); ctx = null; set.getString("folder", "")!!.let { if (it.isNotEmpty()) folder = it } }
     // Opens an earlier chat.
-    fun open(p: Past) { fresh(); id = p.id; title = p.title; if (code) folder = p.path; follow() }
+    fun open(p: Past) { if (p.locked) { m.unseal(p) { show(p) }; return }; show(p) }
+    // Shows a chat that is not locked.
+    private fun show(p: Past) { fresh(); id = p.id; title = p.title; if (code) folder = p.path; follow() }
     // Deletes a chat.
     fun delete(p: Past) = run({ history() }) { one("delete", "mode" to mode, "id" to p.id); if (id == p.id) fresh() }
 
@@ -137,6 +142,7 @@ class Pane(val m: Model, val code: Boolean) {
                 try { link.call("follow", "mode" to mode, "id" to my).collect { e -> if (id == my) { event(e); wait = 1000L } } }
                 catch (e: Throwable) {
                     val s = fail(e); loading = false; if (!m.paired || id != my) return@launch
+                    if ("chat is locked" in s) { shut = emptySet(); fresh(); history(); trouble = "The private chat was locked, because nobody looked at it."; return@launch }
                     trouble = if ("no longer exists" in s || "was deleted" in s) { working = false; s } else "$s Reconnecting…"
                     if ("Reconnecting" !in trouble) return@launch
                 }
@@ -155,12 +161,12 @@ class Pane(val m: Model, val code: Boolean) {
             "more" -> { val i = e.getInt("i"); if (i < bits.size) bits[i] = bits[i].copy(text = bits[i].text + e.getString("v")) }
             "state" -> {
                 val was = working; val had = asks.size + forms.size; title = e.optString("title"); working = e.getBoolean("busy"); canRetry = e.optBoolean("retry"); more = e.optBoolean("more"); model = e.getString("model"); trouble = ""
-                if (e.has("tools")) { tools = e.getJSONArray("tools").strings().toSet(); deep = e.getBoolean("deep"); temp = e.optDouble("temp", -1.0).toFloat(); if (!code) e.optJSONObject("ctx")?.let(m::limits); askFirst = e.getBoolean("ask") }
+                if (e.has("tools")) { tools = e.getJSONArray("tools").strings().toSet(); deep = e.getBoolean("deep"); temp = e.optDouble("temp", -1.0).toFloat(); if (!code) e.optJSONObject("ctx")?.let(m::limits); askFirst = e.getBoolean("ask"); shut = e.optJSONArray("shut")?.strings()?.toSet() ?: emptySet(); leave = e.optString("leave", "lock") }
                 if (e.has("folder")) { folder = e.getString("folder"); askFirst = e.getBoolean("ask"); plan = e.getString("agent") == "plan"; online = e.getBoolean("online") }
                 val a = e.getJSONArray("asks").objects().map { Ask(it.getString("id"), it.getString("title"), it.getString("what"), it.getString("detail"), it.optBoolean("all", true), it.word("yes", "Allow"), it.word("no", "Don't allow"), it.word("more", ""), it.word("mode", ""), it.optJSONObject("bill")?.toString() ?: "") }; if (a != asks.toList()) { asks.clear(); asks.addAll(a) }
                 val f = e.getJSONArray("forms").objects(); if (f.map { it.getString("id") } != forms.map { it.getString("id") }) { forms.clear(); forms.addAll(f) }
                 if (working && !was && m.visible) Working.start(app); if (working) done = false else if (was) finish()
-                ctx = e.optJSONObject("ctx"); shell = e.optJSONObject("shell")?.let { it.word("runs") to it.optBoolean("secret") }
+                ctx = e.optJSONObject("ctx"); shell = e.optJSONObject("shell")?.let { shellBy = it.word("by"); it.word("runs") to it.optBoolean("secret") }
                 if (!m.visible && asks.size + forms.size > had && !Hub.watched) Working.tell(app, "Your laptop is waiting for your OK")
                 if (!working && was) { if (m.visible && m.now === this) m.voice.answer(this); m.rest() }
             }
@@ -172,7 +178,7 @@ class Pane(val m: Model, val code: Boolean) {
         val my = id; val nonce = UUID.randomUUID().toString(); sending = true; sentAt = SystemClock.elapsedRealtime(); trouble = ""; said = nonce; Working.start(app); m.viewModelScope.launch { delay(20_000); if (!working && !sending) m.rest() }
         post = run({ if (said == nonce) { sending = false; progress = ""; said = "" } }) {
             val q = mutableListOf<Pair<String, Any?>>("mode" to mode, "id" to my, "text" to t, "photo" to p?.let { Base64.encodeToString(it, Base64.NO_WRAP) }, "model" to model, "nonce" to nonce); if (shape.isNotEmpty()) q += "picture" to shape
-            if (my == null) q += if (code) listOf("folder" to folder, "ask" to askFirst, "agent" to if (plan) "plan" else "build") else listOf("tools" to JSONArray(tools.toList()), "deep" to deep, "temp" to warm(temp), "ask" to askFirst)
+            if (my == null) q += if (code) listOf("folder" to folder, "ask" to askFirst, "agent" to if (plan) "plan" else "build") else listOf("tools" to JSONArray(tools.toList()), "deep" to deep, "temp" to warm(temp), "ask" to askFirst, "shut" to JSONArray(shut.toList()), "leave" to leave)
             m.voice.hush(); if (p != null) q += "original" to upload()
             if (d.isNotEmpty()) q += "files" to JSONArray(d.map { x -> m.upload(x.uri!!, x.up, x.name) { progress = it }.put("name", x.name) })
             val r = one("say", *q.toTypedArray()); text = ""; photo = null; docs.removeAll(d); Hub.mine += r.optString("id", my ?: "")
@@ -211,6 +217,8 @@ class Pane(val m: Model, val code: Boolean) {
             "ask" -> askFirst = v as Boolean; "agent" -> plan = v == "plan"; "folder" -> { folder = v as String; set.edit().putString("folder", v).apply() }
         } else run { one("set", "mode" to mode, "id" to id, k to when { v is Set<*> -> JSONArray(v.toList()); k == "temp" -> warm(v as Float); else -> v }) }
     }
+    /** Moves the switches for privacy and for what Juno can reach. The laptop is asked first, so a switch never shows more than what is true. */
+    fun close(s: Set<String>, l: String = leave) { if (id == null) { shut = s; leave = l } else run { one("set", "mode" to mode, "id" to id, "shut" to JSONArray(s.toList()), "leave" to l); shut = s; leave = l } }
     /** A screenshot of the laptop, in full size, as the photo of the next message. */
     fun snap() { if (progress.isNotEmpty()) return; trouble = ""; progress = "Taking a screenshot…"; run({ progress = "" }) { val r = one("screenshot"); val f = java.io.File(app.cacheDir, "laptop.png"); withContext(Dispatchers.IO) { f.writeBytes(Base64.decode(r.getString("image"), Base64.DEFAULT)) }; pick(Uri.fromFile(f)).join() } }
     // Takes in a picked photo: keeps the original, and makes a smaller one for the model.
@@ -228,7 +236,7 @@ class Model(val app: Application) : AndroidViewModel(app) {
     companion object { var live: Model? = null }
     init { live = this }
     // The app's window is gone for good.
-    override fun onCleared() { if (live === this) live = null; super.onCleared() }
+    override fun onCleared() { chat.id?.let { if (chat.secret) left(it, chat.leave == "delete", false) }; if (live === this) live = null; super.onCleared() }
     val screen get() = Hub.screen; var halting by mutableStateOf(false)
     // Begins to listen for questions and running work.
     fun watch() { if (paired) Hub.listen(app) }
@@ -240,6 +248,18 @@ class Model(val app: Application) : AndroidViewModel(app) {
     fun toScreen() { val s = screen ?: return; if (s.optBoolean("test")) keysOpen = true else toChat(s.getString("id"), s.optString("title")) }
     // Shows the answer in a chat that was written to from a notification.
     fun follow(i: String) { for (p in listOf(chat, code)) if (p.id == i) p.again() }
+    var vaulted by mutableStateOf(false); var phrase by mutableStateOf<Phrase?>(null); var finger: ((String, (Boolean) -> Unit) -> Unit)? = null  // finger: asks for the fingerprint, while the window is open
+    /** The user went out of a private chat. The laptop deletes or locks it. This also goes out while the app closes. */
+    fun left(i: String, gone: Boolean, tell: Boolean = true) { CoroutineScope(Dispatchers.IO).launch { try { withTimeout(15_000) { one("leave", "id" to i) }; if (tell) withContext(Dispatchers.Main) { Toast.makeText(app, if (gone) "The private chat is deleted" else "The private chat is locked", Toast.LENGTH_SHORT).show(); chat.history() } } catch (e: Throwable) { } } }  // if it doesn't arrive, the laptop does it by itself after half an hour
+    /** Opens a locked chat: with the fingerprint if this phone may, otherwise with the passphrase. After that the phone may, too. */
+    fun unseal(p: Past, then: () -> Unit) { val key = link.store["vault"]; val ask = finger
+        // Asks for the passphrase.
+        fun words() { phrase = Phrase("Open the private chat", if (ask != null) "Next time your fingerprint is enough on this phone." else "It locks again when you leave it.", false) { w -> val r = one("unlock", "id" to p.id, "pass" to w, "enroll" to (ask != null)); r.optString("secret").let { if (it.isNotEmpty()) link.store["vault"] = it }; then() } }
+        if (key == null || ask == null) { words(); return }
+        ask("Open the private chat") { ok -> if (!ok) words() else viewModelScope.launch { try { one("unlock", "id" to p.id, "secret" to key); then() } catch (e: Throwable) { val s = fail(e); if ("can't open private chats" in s) { link.store["vault"] = null; words() } else chat.trouble = s } } } }
+    /** Makes sure that there is a passphrase before a private chat is kept. */
+    fun needVault(then: () -> Unit) { if (vaulted) { then(); return }; val may = finger != null
+        phrase = Phrase("A passphrase for private chats", "Private chats that you keep are encrypted on your laptop. They open only with this passphrase" + (if (may) ", or with your fingerprint on this phone" else "") + ". It can't be recovered: without it, they stay closed for ever.", true) { w -> val r = one("vault", "pass" to w, "enroll" to may); r.optString("secret").let { if (it.isNotEmpty()) link.store["vault"] = it }; vaulted = true; then() } }
     val link = Hub.link(app); val set = app.getSharedPreferences("choices", 0)
     var paired by mutableStateOf(link.laptop != null); var locked by mutableStateOf(true); var busy by mutableStateOf(false); var note by mutableStateOf("")
     val chat = Pane(this, false); val code = Pane(this, true); val watch = Watch(this); val brains = Brains(this); val bench = Bench(this); val voice = Voice(this); var tab by mutableIntStateOf(set.getInt("tab", 0)); val now get() = if (tab == 1) code else chat
@@ -313,7 +333,7 @@ class Model(val app: Application) : AndroidViewModel(app) {
         try {
             val r = one("status"); models = r.getJSONArray("models").objects().map { Llm(it.getString("id"), it.getString("name"), it.getBoolean("photos"), it.optString("online"), it.optInt("room")) }
             for (x in listOf(chat, code)) if (x.id == null && models.none { it.id == x.model }) x.model = models.firstOrNull()?.id ?: ""
-            pictures = r.optBoolean("pictures"); sharing = r.optBoolean("sharing"); r.optJSONObject("limits")?.let(::limits); edits = r.optBoolean("edits"); home = r.getString("home"); if (code.folder.isEmpty()) code.folder = home; set.edit().putString("home", home).apply()
+            pictures = r.optBoolean("pictures"); sharing = r.optBoolean("sharing"); r.optJSONObject("limits")?.let(::limits); edits = r.optBoolean("edits"); vaulted = r.optBoolean("vault"); home = r.getString("home"); if (code.folder.isEmpty()) code.folder = home; set.edit().putString("home", home).apply()
             laptop = when (r.getString("qwen")) { "on" -> "The model is loaded and ready."; "asleep" -> "The model is asleep. It loads when you ask something."; else -> "The model's service is not running." } + if (r.getBoolean("opencode")) "\nOpenCode is running." else "\nOpenCode is not running. It starts when you use Code mode."
             Trouble.tell(app) { one("crash", "text" to it) }
         } catch (e: Throwable) { laptop = fail(e) }
@@ -349,12 +369,12 @@ class MainActivity : ComponentActivity() {
     private val net = object : ConnectivityManager.NetworkCallback() { override fun onAvailable(n: Network) { m.viewModelScope.launch(Dispatchers.IO + Trouble.net) { m.link.networkChanged(); mail.link.networkChanged(); Hub.poke(); withContext(Dispatchers.Main) { m.online++ } } } }
     // Starts the window: crash reports, the network watcher and the page.
     override fun onCreate(b: Bundle?) {
-        Trouble.watch(this); super.onCreate(b); m.visible = true; mail.open  // both are made here, on the main thread: the network watcher below runs on another one, and making them there at the same time crashed the app
+        Trouble.watch(this); super.onCreate(b); if (getSystemService(KeyguardManager::class.java).isDeviceSecure) m.finger = ::finger; m.visible = true; mail.open  // both are made here, on the main thread: the network watcher below runs on another one, and making them there at the same time crashed the app
         if (b == null) take(intent); enableEdgeToEdge(); if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net)
         setContent {
             Juno {
-                Surface(Modifier.fillMaxSize()) { val using = m.screen.takeIf { !m.locked && m.paired }; Column { using?.let { Using(m, it) }; Box(Modifier.weight(1f).then(if (using != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) { when { m.locked && (m.paired || mail.paired) -> Locked(::unlock); mail.open != null && m.tab == 2 -> local.qwen.mail.Reader(mail); m.file != null -> FileView(m); m.filesOpen -> Files(m); m.now.shellOpen && m.now.id != null && m.tab < 2 && !m.learnedOpen && !m.keysOpen -> ShellView(m.now); m.learnedOpen -> Learned(m); m.keysOpen -> Settings(m); else -> Main(m, mail) } } }; if (!m.locked && m.paired) Incoming(m) }
+                Surface(Modifier.fillMaxSize()) { val using = m.screen.takeIf { !m.locked && m.paired }; Column { using?.let { Using(m, it) }; Box(Modifier.weight(1f).then(if (using != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) { when { m.locked && (m.paired || mail.paired) -> Locked(::unlock); mail.open != null && m.tab == 2 -> local.qwen.mail.Reader(mail); m.file != null -> FileView(m); m.filesOpen -> Files(m); m.now.shellOpen && m.now.id != null && m.tab < 2 && !m.learnedOpen && !m.keysOpen -> ShellView(m.now); m.learnedOpen -> Learned(m); m.keysOpen -> Settings(m); else -> Main(m, mail) } } }; if (!m.locked && m.paired) Incoming(m); if (!m.locked) m.phrase?.let { AskPhrase(m, it) } }
             }
         }
     }
@@ -365,7 +385,7 @@ class MainActivity : ComponentActivity() {
     // Something was shared to Juno while it was open already.
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); take(i) }
     // The window ends, so it no longer watches the network.
-    override fun onDestroy() { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(net); super.onDestroy() }
+    override fun onDestroy() { if (isFinishing || isChangingConfigurations) m.finger = null; getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(net); super.onDestroy() }
     // The window is out of sight.
     override fun onStop() { super.onStop(); if (!isChangingConfigurations) { m.away(); mail.away() } }
     // The window is in sight.
@@ -377,13 +397,17 @@ class MainActivity : ComponentActivity() {
         if (asking) return
         val done = { m.locked = false; if (m.paired) { if (m.models.isEmpty()) m.hello(); m.now.history() } }
         if (!getSystemService(KeyguardManager::class.java).isDeviceSecure) { done(); return }
-        asking = true; val p = BiometricPrompt.Builder(this).setTitle("Unlock Juno")
+        finger("Unlock Juno") { if (it) done() }
+    }
+    // Asks for the fingerprint or the phone's code, and tells whether it was right.
+    private fun finger(title: String, then: (Boolean) -> Unit) {
+        asking = true; val p = BiometricPrompt.Builder(this).setTitle(title)
         if (Build.VERSION.SDK_INT >= 30) p.setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL) else @Suppress("DEPRECATION") p.setDeviceCredentialAllowed(true)
         p.build().authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-            // The right fingerprint: opens the app.
-            override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) { asking = false; done() }
-            // No fingerprint: the app stays locked.
-            override fun onAuthenticationError(c: Int, t: CharSequence?) { asking = false }
+            // The right fingerprint.
+            override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) { asking = false; then(true) }
+            // No fingerprint: it stays locked.
+            override fun onAuthenticationError(c: Int, t: CharSequence?) { asking = false; then(false) }
         })
     }
 }

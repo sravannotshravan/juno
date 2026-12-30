@@ -1,0 +1,77 @@
+#!/usr/bin/python3 -I
+"""Keeps private chats sealed. qwen-chat-link uses it.
+
+There is a pair of keys. The public one seals, and lies here openly: so a chat can always be locked. The private one opens, and is never stored as it is. It is wrapped once with the user's passphrase, and once for each phone with a secret that only that phone has, behind its fingerprint. Whoever has only the laptop's files can open nothing. A forgotten passphrase can't be recovered.
+"""
+import base64, hashlib, json, os, secrets, threading, time
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+RAW = dict(encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw); b64, un64 = lambda b: base64.b64encode(b).decode(), base64.b64decode
+# Makes a key for one purpose out of a secret that is random already.
+def derive(secret, salt, what): return HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=what).derive(secret)
+# Makes a key out of a passphrase. Slow and hungry for memory on purpose, so that guessing takes long.
+def stretch(words, salt): return hashlib.scrypt(words.encode(), salt=salt, n=2 ** 16, r=8, p=1, maxmem=2 ** 27, dklen=32)
+
+class Vault:
+    """The keys, in one file that only the user can read."""
+    # Reads the file, if there is one.
+    def __init__(self, path):
+        self.path, self.lock, self.wrong, self.until = path, threading.Lock(), 0, 0
+        try: self.d = json.load(open(path))
+        except (OSError, ValueError): self.d = {}
+    # Writes the file, in one go.
+    def save(self):
+        os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
+        with open(os.open(self.path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: json.dump(self.d, f)
+        os.replace(self.path + ".tmp", self.path)
+    # Whether a passphrase has been set.
+    def ready(self): return bool(self.d.get("public"))
+    # Wraps the private key with another key.
+    def wrap(self, key, private): n = secrets.token_bytes(12); return {"n": b64(n), "c": b64(AESGCM(key).encrypt(n, private, b"juno key"))}
+    def create(self, words):
+        """Sets the passphrase for the first time."""
+        with self.lock:
+            if self.ready(): raise RuntimeError("There is a passphrase already.")
+            self.check(words); k = X25519PrivateKey.generate(); s = secrets.token_bytes(16)
+            self.d = {"public": b64(k.public_key().public_bytes(**RAW)), "salt": b64(s), "pass": self.wrap(stretch(words, s), k.private_bytes_raw()), "phones": {}}; self.save()
+    # A passphrase has to be long enough to be worth it.
+    def check(self, words):
+        if not isinstance(words, str) or len(words) < 6: raise RuntimeError("Use at least 6 characters.")
+    def open_with(self, words):
+        """The private key, for the right passphrase. After five wrong ones there is a pause."""
+        with self.lock:
+            if not self.ready(): raise RuntimeError("No passphrase has been set yet.")
+            if time.time() < self.until: raise RuntimeError(f"Too many wrong tries. Wait {int(self.until - time.time()) + 1} seconds.")
+            w = self.d["pass"]
+            try: k = AESGCM(stretch(str(words or ""), un64(self.d["salt"]))).decrypt(un64(w["n"]), un64(w["c"]), b"juno key"); self.wrong = 0; return k
+            except InvalidTag:
+                self.wrong += 1
+                if self.wrong >= 5: self.until = time.time() + min(600, 30 * 2 ** (self.wrong - 5))
+                raise RuntimeError("That is not the right passphrase.") from None
+    # Sets another passphrase. The chats stay as they are, because their key does.
+    def change(self, old, new): self.check(new); k = self.open_with(old); s = secrets.token_bytes(16); self.d.update(salt=b64(s), **{"pass": self.wrap(stretch(new, s), k)}); self.save()
+    def enroll(self, phone, private):
+        """Gives a phone a secret of its own that opens the chats. The phone keeps it behind the fingerprint; here is only what it can open."""
+        t = secrets.token_bytes(32); self.d.setdefault("phones", {})[phone] = self.wrap(derive(t, None, b"juno phone"), private); self.save(); return b64(t)
+    # The private key, for the secret of a phone.
+    def open_phone(self, phone, secret):
+        w = self.d.get("phones", {}).get(phone)
+        try: return AESGCM(derive(un64(secret), None, b"juno phone")).decrypt(un64(w["n"]), un64(w["c"]), b"juno key")
+        except (TypeError, ValueError, InvalidTag): raise RuntimeError("This phone can't open private chats yet. Type the passphrase once.") from None
+    # Takes the right away from a phone, for example when it is removed.
+    def forget(self, phone):
+        if self.d.get("phones", {}).pop(phone, None): self.save()
+    def seal(self, data, name):
+        """Locks something so that only the private key opens it. name: what it belongs to, so that two can't be swapped."""
+        if not self.ready(): raise RuntimeError("Set a passphrase for private chats first.")
+        k = X25519PrivateKey.generate(); mine = k.public_key().public_bytes(**RAW); pub = un64(self.d["public"]); n = secrets.token_bytes(12)
+        return b"JUNO1" + mine + n + AESGCM(derive(k.exchange(X25519PublicKey.from_public_bytes(pub)), mine + pub, b"juno chat")).encrypt(n, data, name.encode())
+    # Opens what was sealed.
+    def unseal(self, private, box, name):
+        if box[:5] != b"JUNO1": raise RuntimeError("This private chat is damaged.")
+        k = X25519PrivateKey.from_private_bytes(private); mine, n = box[5:37], box[37:49]
+        try: return AESGCM(derive(k.exchange(X25519PublicKey.from_public_bytes(mine)), mine + k.public_key().public_bytes(**RAW), b"juno chat")).decrypt(n, box[49:], name.encode())
+        except InvalidTag: raise RuntimeError("This private chat is damaged, or was locked with other keys.") from None
