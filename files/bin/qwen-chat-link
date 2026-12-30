@@ -12,7 +12,7 @@ sys.dont_write_bytecode = True
 HOME = os.path.expanduser("~")
 # Loads one of the other programs as a part of this one. Uses the installed version, or the one next to this file.
 def module(name, file="qwen-mail-link"):
-    f = HOME + "/.local/bin/" + file; f = f if os.path.exists(f) else os.path.join(os.path.dirname(os.path.abspath(__file__)), file)  # a new one is not installed yet when the tests run
+    f = os.path.join(os.path.dirname(os.path.abspath(__file__)), file); f = f if os.path.exists(f) else HOME + "/.local/bin/" + file  # the one beside this program: the tests then check what is about to go live, not what is installed
     l = importlib.machinery.SourceFileLoader(name, f)
     m = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, l)); l.exec_module(m); return m
 L, ML = module("chat_link"), module("mail_link")  # two copies: this app's own link, and the mail functions with the mail settings
@@ -168,7 +168,7 @@ TOOLS = {
               F("file_read", "Read a text file, PDF, or Word, Excel, PowerPoint or OpenDocument file. from_line: where to start, for long files.", {"path": S, "from_line": N}, ["path"]),
               F("send_file", "Give the user a file from this laptop on their phone, to save, open or share. Use it whenever they ask you to send, share or give them a file, or after you made a document for them. path: the full path.", {"path": S}, ["path"]),
               F("file_write", "Create a text file, or replace all of its content.", {"path": S, "text": S}, ["path", "text"]),
-              F("make_document", "Make a document: the ending of path decides, .pdf, .docx (Word), .pptx (PowerPoint) or .xlsx (Excel). The only way to make these: never convert with LibreOffice or write them with a command. text: all of it in Markdown: # title, ## sections, lists, **bold**, > notes, tables with | and a --- line (2 to 4 columns, short words in the first), pictures as ![](path), where the path may hold spaces: use the file where it is, never copy or rename it. PowerPoint: every ## starts a slide, with at most 6 short points or one table or one picture. Excel: every table becomes a sheet named after its heading, and cells may hold formulas like =SUM(B2:B9). Or from: an .md or .html file to turn into it. You get a picture of the first page: look at it before you say it is done.", {"path": S, "text": S, "from": S}, ["path"]),
+              F("make_document", "Make a document, or change one that you made: the ending of path decides, .pdf, .docx (Word), .pptx (PowerPoint) or .xlsx (Excel). The only way to make these: never convert with LibreOffice or write them with a command. It can do every layout and font: whatever the user wants of its look goes into style.\ntext: all of it in Markdown: # title, ## sections, lists, **bold**, > notes, tables with | and a --- line (2 to 4 columns, short words in the first; :---: centres, ---: goes right), pictures as ![](path), where the path may hold spaces: use the file where it is, never copy or rename it. Also: left || right on one line, such as a job and its dates; ![Caption](path){width=60% center caption}; ==marked==, ~~struck~~, <u>, x^2^, H~2~O, [^1] with [^1]: note; <center>; <span style=\"color:red;font-size:14pt\">; $$formula in TeX$$; \\\\pagebreak on its own line. PowerPoint: every ## starts a slide, with at most 6 short points or one table or one picture; a line that starts with Notes: is for the speaker. Excel: every table becomes a sheet named after its heading, and cells may hold formulas like =SUM(B2:B9).\nTo change a document of this chat, call it with the same path and only style or changes: its text and look are kept, so never write it again or leave parts out. from: another document of this chat, to make it in another format, or a file to turn into one: .md, .html (keeps its own CSS in a PDF), .docx, .odt, .rtf, .csv.\nWhen it has to fit on a number of pages, set pages: it then gets smaller by itself. Don't cut what the user wrote. You get a picture of the pages: look at it before you say it is done.", {"path": S, "text": S, "from": S, "changes": {"type": "array", "description": "exact pieces of the earlier text and what to put there", "items": {"type": "object", "properties": {"find": S, "replace": S}}}, "style": {"type": "object", "description": "Only what was asked for or clearly fits. theme: juno, plain (black and white), formal (letters, papers), resume (use it for every CV), modern. font, heading_font: any font name. size: points. line: 1, 1.5, 2. space between paragraphs: 0.5 tight, 1, 1.5. color (headings), text_color, background: name or #rrggbb. align: left, justify, center, right. title_align. rule: line under headings. caps. numbered headings. paper: A4, A3, A5, Letter, Legal. landscape. margins: mm, or [top, right, bottom, left]. columns: 1 to 3. header, footer: text, with {page} {pages} {title} {date}. page_numbers. contents. cover. watermark: text. pages: fit into this many. Excel: filter, chart (column, bar, line, pie). PowerPoint: ratio 4:3.", "properties": {k: ({"type": "boolean"} if k in ("rule", "caps", "numbered", "landscape", "page_numbers", "contents", "cover", "filter") else {"type": "number"} if k in ("size", "line", "space", "columns", "pages") else {} if k == "margins" else S) for k in PDF.KEYS}}}, ["path"]),
               F("make_plot", "Draw a graph from numbers as a picture. kind: line, bar, scatter, pie or hist. series: a list like [{\"name\": \"Ooty\", \"y\": [12, 14]}]. x: the labels or numbers below. path: only when the user wants it as a file or you need it in a document, ending in .png; else leave it out, the user sees it anyway. For a few simple bars use show_card.", {"kind": S, "title": S, "x": {"type": "array", "items": {}}, "series": {"type": "array", "items": {"type": "object"}}, "xlabel": S, "ylabel": S, "path": S}, ["kind", "series"]),
               F("look_at_file", "Look at a picture or a page of a PDF on this laptop. page: for a PDF, from 1.", {"path": S, "page": N}, ["path"]),
               F("manage_files", "Copy, move or rename (move), make a folder, move to the trash, zip or unzip. to: the new place, or the .zip, or the new folder. Nothing is ever replaced.", {"do": {"type": "string", "enum": ["copy", "move", "mkdir", "trash", "zip", "unzip"]}, "path": S, "to": S}, ["do", "path"]),
@@ -1865,40 +1865,81 @@ class Talk:
             r["out"] = (r.get("out") or "") + f"\n\n{os.path.basename(f)}\n{v}" if k else f"{os.path.basename(f)}\n{v}"; changed()
             if v: self.notes({"do": "add", "text": f"## Seen on {os.path.basename(f)}\n{v}"})
         return "\n\n".join(f"{short(f)}:\n{self.d['_notes'][f]}" for f in l if self.d["_notes"][f])
+    def earlier_doc(self, p):
+        """What a document of this chat was made from: its text and its look. None if this chat didn't make it."""
+        if d := self.d.get("_docs", {}).get(p): return dict(d)
+        for m in reversed(self.d["ms"]):  # made before this was kept
+            for c in m.get("tool_calls") or []:
+                if c["function"]["name"] != "make_document": continue
+                try: a = json.loads(c["function"]["arguments"] or "{}")
+                except ValueError: continue
+                if a.get("text") and a.get("path") and real(a["path"]) == p: return {"text": str(a["text"]), "kind": "md", "base": HOME, "style": a.get("style") if isinstance(a.get("style"), dict) else {}}
+        return None
     def pdf(self, p, a, r):
-        """A PDF, Word, PowerPoint or Excel file, and a look at its first page."""
-        e = os.path.splitext(p)[1].lower(); name = {".pdf": "PDF", ".docx": "Word file", ".pptx": "presentation", ".xlsx": "Excel file"}.get(e)
+        """A PDF, Word, PowerPoint or Excel file, new or changed, and a look at its pages."""
+        e = os.path.splitext(p)[1].lower(); name = {".pdf": "PDF", ".docx": "Word file", ".pptx": "presentation", ".xlsx": "Excel file"}.get(e); OWN, OFFICE = (".md", ".html", ".htm", ".txt", ".csv"), (".docx", ".odt", ".rtf", ".doc")
         if not name: raise RuntimeError("The path has to end in .pdf, .docx, .pptx or .xlsx.")
-        text = str(a.get("text") or ""); src = real(a["from"]) if a.get("from") and not (text.strip() and not str(a["from"]).lower().endswith((".md", ".html", ".htm", ".txt", ".csv"))) else ""  # some models name the old Word file there as well
-        if src and (private(src) or not os.path.isfile(src) or not src.lower().endswith((".md", ".html", ".htm", ".txt", ".csv"))): raise RuntimeError("from has to be an .md, .html, .csv or .txt file.")
-        if not src and len(text.strip()) < 3: raise RuntimeError("Give the text of the document, or a file to make it from.")
-        there = os.path.exists(p); own = p.startswith(HOME + "/") and "/." not in p[len(HOME):]; mail = any(m.get("_mail") or m.get("_priv") for m in self.d["ms"]); page = src.lower().endswith((".html", ".htm")); text = PDF_text(src) if src else text; base = os.path.dirname(src) if src else HOME
-        if gone := [] if page else PDF.missing(text, base): raise RuntimeError("Nothing was made. These pictures don't exist or can't be used: " + ", ".join(gone[:6]) + ". Look up their real paths and correct the text.")
-        if own and not mail and not private(p) and self.mine(p, there): pass
-        elif there: self.twice(r, f"Replace {short(p)}", f"The {name} that is there now is lost.")
-        else: self.consent(r, f"Make {'an' if name[0] == 'E' else 'a'} {name}", short(p), "From " + short(src) if src else cut(text, 20000), mail or private(p) or not own)
-        r["doing"] = f"Making the {name}…"; changed(); os.makedirs(os.path.dirname(p), exist_ok=True); simple = lambda: ((c := PDF.Clean(base)), c.feed(text), c.close(), "".join(c.o))[3] if page else PDF.markdown(text, base); new = p + ".new" + e; look = p; info = ""
+        text = str(a.get("text") or ""); src = real(a["from"]) if a.get("from") and not (text.strip() and not str(a["from"]).lower().endswith(OWN)) else ""  # some models name the old Word file there as well
+        style = PDF.wishes(a.get("style")); changes = a.get("changes") or []; changes = [c for c in ([changes] if isinstance(changes, dict) else changes) if isinstance(c, dict) and c.get("find")]; was = self.earlier_doc(p); old = (self.earlier_doc(src) if src and not src.lower().endswith(OWN) else None) or (was if not text.strip() and not src else None)
+        if src and not old and (private(src) or not os.path.isfile(src) or not src.lower().endswith(OWN + OFFICE)): raise RuntimeError("from has to be a document of this chat, or an .md, .html, .docx, .odt, .rtf, .csv or .txt file.")
+        if not src and not old and len(text.strip()) < 3: raise RuntimeError("Give the text of the document, or a file to make it from. Only a document that was made in this chat can be changed without its text.")
+        there = os.path.exists(p); own = p.startswith(HOME + "/") and "/." not in p[len(HOME):]; mail = any(m.get("_mail") or m.get("_priv") for m in self.d["ms"]); page = src.lower().endswith((".html", ".htm")); base = os.path.dirname(src) if src else HOME
         with tempfile.TemporaryDirectory() as t:
+            if old: text, page, base = old["text"], old["kind"] == "html", old["base"]; style = {**(old.get("style") or {}), **style}
+            elif src and src.lower().endswith(OFFICE):  # someone else's Word file: its words, tables and pictures, laid out anew
+                subprocess.run(["libreoffice", f"-env:UserInstallation=file://{t}/lo", "--headless", "--convert-to", "html", "--outdir", t, src], capture_output=True, timeout=80); f = f"{t}/{os.path.splitext(os.path.basename(src))[0]}.html"
+                if not os.path.exists(f): raise RuntimeError("That file could not be read.")
+                text, page, base = PDF.plain_html(open(f, encoding="utf8", errors="replace").read()), True, t
+            elif src: text = PDF_text(src)
+            elif was: style = {**(was.get("style") or {}), **style}  # written again without a word about its look: it keeps the one it has
+            for c in changes:
+                if str(c["find"]) not in text: raise RuntimeError(f"Nothing was changed: the document has no “{qm.one_line(c['find'], 80)}”. Copy the piece exactly as you wrote it, Markdown signs too.")
+                text = text.replace(str(c["find"]), str(c.get("replace") or ""))
+            same = bool(old) and not changes; L = PDF.look(style, e != ".pdf")
+            if gone := [] if page else PDF.missing(text, base): raise RuntimeError("Nothing was made. These pictures don't exist or can't be used: " + ", ".join(gone[:6]) + ". Look up their real paths and correct the text.")
+            if own and not mail and not private(p) and self.mine(p, there): pass
+            elif there: self.twice(r, f"Replace {short(p)}", f"The {name} that is there now is lost.")
+            else: self.consent(r, f"Make {'an' if name[0] == 'E' else 'a'} {name}", short(p), "From " + short(src) if src else cut(text, 20000), mail or private(p) or not own)
+            r["doing"] = f"Making the {name}…"; changed(); os.makedirs(os.path.dirname(p), exist_ok=True); new = p + ".new" + e; look = p; info = ""; kind = "html" if page else "md"
+            # The page as simple HTML, for everything but a PDF.
+            def simple():
+                if not page: return PDF.arrange(PDF.markdown(text, base), L)
+                c = PDF.Clean(base); c.feed(text); c.close(); return PDF.arrange("".join(c.o), L)
+            # An Office file as a PDF, to look at it and to count its pages.
+            def shown(f):
+                subprocess.run(["libreoffice", f"-env:UserInstallation=file://{t}/lo", "--headless", "--convert-to", "pdf", "--outdir", t, f], capture_output=True, timeout=80); return f"{t}/{os.path.splitext(os.path.basename(f))[0]}.pdf"
+            count = lambda f: int((re.search(r"Pages:\s+(\d+)", subprocess.run(["pdfinfo", f], capture_output=True, text=True).stdout) or [0, 0])[1])
             try:
-                if e == ".pdf": PDF.make(new, text, "", "html" if page else "md", base)
-                elif e == ".xlsx": info = f", {KIT.excel(new, text)} sheets"
-                elif e == ".pptx": info = f", {KIT.slides(new, simple())} slides"
-                else: KIT.word(new, simple())
+                if e == ".pdf": PDF.make(new, text, "", kind, base, L)
+                elif e == ".xlsx": info = f", {KIT.excel(new, text, L)} sheets"
+                elif e == ".pptx": info = f", {KIT.slides(new, simple()[0], L)} slides"
+                else:
+                    body, heads = simple(); G = {**L, "size": L["size"] or 11, "line": L["line"] or 1.1, "margins": L["margins"] or [19.4, 20.3, 19.4, 20.3]} if L["pages"] else L
+                    # Makes the Word file in this look, and counts its pages.
+                    def pages(S):
+                        if r["stop"]: raise Stopped
+                        KIT.word(new, body, S); return count(shown(new)) if L["pages"] or L["contents"] else 0
+                    S, _ = PDF.fit(pages, G)
+                    if L["contents"] and heads: KIT.word(new, body, S, PDF.pages_of(shown(new), heads))
+                if r["stop"]: raise Stopped
                 os.replace(new, p)
             finally:
                 if os.path.exists(new): os.remove(new)
-            self.made(p); x = {}
+            self.made(p); x = {}; pics = ""
+            if len(text) < 400_000 and base != t: docs = self.d.setdefault("_docs", {}); docs.pop(p, None); docs[p] = {"text": text, "kind": kind, "base": base, "style": style}; [docs.pop(k) for k in list(docs)[:-12]]
             try:
-                if e != ".pdf": subprocess.run(["libreoffice", f"-env:UserInstallation=file://{t}/lo", "--headless", "--convert-to", "pdf", "--outdir", t, p], capture_output=True, timeout=80); look = f"{t}/{os.path.splitext(os.path.basename(p))[0]}.pdf"
-                n = re.search(r"Pages:\s+(\d+)", subprocess.run(["pdfinfo", look], capture_output=True, text=True).stdout); info = info or (f", {n[1]} pages" if n else ""); b = subprocess.run(["pdftoppm", "-jpeg", "-r", "90", "-f", "1", "-l", "1", look], capture_output=True, timeout=30).stdout; x = {"_shot": self.keep(base64.b64encode(b).decode())} if b else {}
+                look = shown(p) if e != ".pdf" else p; n = count(look); info = info or (f", {n} page{'s' * (n != 1)}" if n else ""); m = min(n, 4); subprocess.run(["pdftoppm", "-jpeg", "-r", "90" if m < 2 else "78" if m < 3 else "64", "-f", "1", "-l", str(max(1, m)), look, t + "/seen"], capture_output=True, timeout=40); b = PDF.side_by_side([f"{t}/{f}" for f in sorted(os.listdir(t)) if f.startswith("seen")]); x = {"_shot": self.keep(base64.b64encode(b).decode())} if b else {}; pics = "The picture shows " + ("the page" if n == 1 else f"all {n} pages" if n <= m else f"the first {m} of {n} pages") + "."
             except (OSError, subprocess.SubprocessError): pass
-        body = simple() if e in (".pdf", ".docx") else ""; info += f", {body.count('<img ')} pictures, {body.count('<a href=')} links" if body else ""; told = r.setdefault("told", set()); bad = [] if mail else [x for x in self.doubts(text) if x not in told]; told.update(bad); again = "" if mail or not (l := self.unread(text, base)) else self.read_again(l, r)
+            whole = "" if page and e == ".pdf" else simple()[0] if e in (".pdf", ".docx") else ""; info += f", {whole.count('<img ')} pictures, {whole.count('<a href=' + chr(34) + 'http')} links" if whole else ""
+        if L["notes"]: info += ". About its look: " + "; ".join(L["notes"])
+        if same: return f"Made {short(p)}{info}. Its text is the same as before. {pics} Give it to the user with send_file.", "Made " + short(p), x
+        told = r.setdefault("told", set()); bad = [] if mail else [x for x in self.doubts(text) if x not in told]; told.update(bad); again = "" if mail or not (l := self.unread(text, base)) else self.read_again(l, r)
         if not mail and (odd := self.strange(text)): bad.append("nothing you used gave you these links, so you read them off a picture or guessed: " + ", ".join(odd[:6]) + ". Get each one with page_address, or if you can't, write next to it that it was read from a screenshot and may have a wrong letter")
         odd = [] if mail else [x for x in self.passed_over(text + "\n## Notes\n" + "\n".join(self.d.get("_notes", {}).values())) if x not in told]; told.update(odd)
         if odd: bad.append("these are rated as well as your picks and by more people, but are not among them: " + "; ".join(odd) + ". Any of them that is the kind of thing the user wants belongs at the top of your picks; about the others nothing is needed")
         if again: bad.append("you wrote this partly from memory, because you see only your last few pictures. So your screenshots were read again, one by one. If two notes give different prices for one thing, the price that stands with its old price or rating is right: the other can be from the cart. Compare every name, price, delivery cost, rating and kind of thing in your text with these notes, and add what is missing. Then go through everything the user asked for in this chat, such as pictures or links, and see that it is in there:\n\n" + again + "\n\n")
         if bad: return f"Made {short(p)}{info}, but it is not right yet: " + "; ".join(bad) + ". Correct the text and make it again before you send it.", "Made " + short(p) + ", with things to correct", x
-        return f"Made {short(p)}{info}. The picture shows the first page. Give it to the user with send_file.", "Made " + short(p), x
+        return f"Made {short(p)}{info}. {pics} Give it to the user with send_file.", "Made " + short(p), x
     def mine(self, p, there):
         """A new file in a folder where the user already allowed one in this chat, or a file that this chat made and nobody changed since."""
         try: return self.d.get("_mine", {}).get(p) == os.stat(p).st_mtime_ns if there or os.path.exists(p) else os.path.dirname(p) in self.d.get("_dirs", [])

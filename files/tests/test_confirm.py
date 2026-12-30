@@ -150,7 +150,7 @@ try:
     t.files("file_write", {"path": F + "/a.html", "text": "a"}, r); assert len(asked) == 1; t.files("file_write", {"path": F + "/b.html", "text": "b"}, r); t.files("file_write", {"path": F + "/b.html", "text": "c"}, r); t.files("file_edit", {"path": F + "/a.html", "old": "a", "new": "z"}, r); assert len(asked) == 1, asked
     assert t.makes(f'cd "{F}" && libreoffice --headless --convert-to pdf a.html b.html --outdir . 2>&1; ls -la *.pdf', F) and not t.makes("libreoffice --headless --convert-to pdf a.html --outdir ~/Music", F) and not t.makes(f'cd "{F}" && libreoffice --headless --convert-to pdf a.html; rm b.html', F)
     open(F + "/a.pdf", "w").close(); assert not t.makes(f'cd "{F}" && libreoffice --headless --convert-to pdf a.html', F)
-    k = len(asked); x = t.files("make_pdf", {"path": F + "/plan.pdf", "text": "# A\n\n| a | b |\n|---|---|\n| 1 | 2 |"}, r); assert len(asked) == k and "1 pages" in x[0] and x[2].get("_shot"), x
+    k = len(asked); x = t.files("make_pdf", {"path": F + "/plan.pdf", "text": "# A\n\n| a | b |\n|---|---|\n| 1 | 2 |"}, r); assert len(asked) == k and "1 page" in x[0] and x[2].get("_shot"), x
     open(F + "/theirs.pdf", "w").write("x"); t.files("make_pdf", {"path": F + "/theirs.pdf", "text": "# A b"}, r); assert len(asked) == k + 2; answer[:] = [True] * 20; asked.clear(); asked.append(0)
     open(F + "/b.html", "w").write("changed by the user"); t.files("file_write", {"path": F + "/b.html", "text": "d"}, r); assert len(asked) == 3, "the user's own change was replaced without two OKs"
 finally:

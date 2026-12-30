@@ -1,10 +1,10 @@
 #!/usr/bin/python3 -I
 """Makes a well laid out PDF from Markdown or simple HTML: headings, lists, notes and tables whose words stay whole and whose rows stay together.
 
-  juno-pdf OUT.pdf [--title "..."] < text.md        or        juno-pdf OUT.pdf FILE.md|FILE.html
+  juno-pdf OUT.pdf [--title "..."] [--style '{"font": "Times New Roman", "pages": 1}'] < text.md        or        juno-pdf OUT.pdf FILE.md|FILE.html
 The page is drawn by Edge or Chrome with no access to the network and without scripts. Prints the number of pages.
 """
-import base64, html, html.parser, os, re, subprocess, sys, tempfile, urllib.parse
+import base64, datetime, html, html.parser, io, json, os, re, subprocess, sys, tempfile, urllib.parse
 BROWSERS = ("/usr/bin/google-chrome", "/usr/bin/microsoft-edge", "/usr/bin/chromium")
 CSS = """@page{size:A4;margin:17mm 16mm 18mm;@bottom-right{content:counter(page) " / " counter(pages);font:9pt 'Ubuntu Sans',sans-serif;color:#6b7c7c}@bottom-left{content:"TITLE";font:9pt 'Ubuntu Sans',sans-serif;color:#6b7c7c}}
 *{box-sizing:border-box}body{font:10.5pt/1.5 'Ubuntu Sans','Noto Sans',sans-serif;color:#1a2a2d;margin:0;overflow-wrap:break-word}
@@ -12,35 +12,146 @@ h1{font-size:25pt;line-height:1.1;letter-spacing:-.02em;margin:0 0 5mm;font-weig
 p{margin:0 0 2.500mm;orphans:3;widows:3}ul,ol{margin:0 0 3mm;padding-left:5.500mm}li{margin:0 0 1mm;break-inside:avoid}li::marker{color:#c98407}a{color:#0d6668;text-decoration:none}hr{border:0;border-top:.3mm solid #cbd7d3;margin:5mm 0}
 table{border-collapse:collapse;width:100%;margin:2mm 0 5mm;font-size:9.500pt;line-height:1.38}thead{display:table-header-group}tr{break-inside:avoid}th,td{text-align:left;vertical-align:top;padding:1.900mm 2.600mm;border-bottom:.2mm solid #cbd7d3;overflow-wrap:normal;word-break:normal;hyphens:manual}th{background:#12323a;color:#fff;font-weight:650;vertical-align:bottom}tbody tr:nth-child(even) td{background:#f2f6f4}td:first-child{font-weight:600}td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}table.wide{font-size:8.300pt}table.wide th,table.wide td{padding:1.500mm 1.700mm}td.k,th.k{white-space:nowrap}
 blockquote,.note,.tip{margin:2mm 0 4mm;padding:2.500mm 4mm;border-left:1mm solid #e2980c;background:#fbf5e6;break-inside:avoid}.tip{border-color:#2c7a68;background:#eaf4f0}blockquote p:last-child{margin:0}code,pre{font-family:'Ubuntu Sans Mono',monospace;font-size:9pt;background:#eef2ee}code{padding:0 1mm}pre{padding:3mm 4mm;white-space:pre-wrap;break-inside:avoid}pre code{padding:0;background:none}img{max-width:100%;max-height:150mm;display:block;margin:2mm 0 4mm}.small,small{font-size:8.800pt;color:#5b6d6e}input{margin-right:2mm}"""
+# ---------- how a document looks: one set of wishes for PDF, Word, PowerPoint and Excel ----------
+THEMES = {"juno": {}, "plain": {"color": "#111111", "bare": True}, "formal": {"font": "Times New Roman", "size": 12, "line": 1.5, "color": "#000000", "text_color": "#000000", "align": "justify", "margins": 25, "bare": True, "title_align": "center"},
+          "resume": {"size": 10.5, "line": 1.07, "space": .55, "color": "#000000", "text_color": "#000000", "margins": [13, 15, 13, 15], "bare": True, "title_align": "center", "rule": True, "caps": True, "page_numbers": False, "resume": True}, "modern": {"font": "Lato", "color": "#1f4fd8", "rule": True}}
+PAPERS = {"a3": (297, 420), "a4": (210, 297), "a5": (148, 210), "letter": (215.9, 279.4), "legal": (215.9, 355.6)}
+TWINS = {"times new roman": "Liberation Serif", "times": "Liberation Serif", "arial": "Liberation Sans", "helvetica": "Liberation Sans", "courier new": "Liberation Mono", "calibri": "Carlito", "cambria": "Caladea"}  # free fonts with the same widths
+SERIFS = re.compile(r"roman|times|georgia|garamond|cambria|palatino|serif|book|baskerville|didot|bodoni|century|minion|caslon", re.I); KEYS = "theme font heading_font size line space color text_color align title_align rule caps numbered paper landscape margins columns header footer page_numbers contents cover watermark pages background filter chart ratio".split()
+COLOURS = {"black": "#000000", "white": "#ffffff", "red": "#c0392b", "blue": "#1f4fd8", "navy": "#14284b", "green": "#23663c", "teal": "#0d6668", "purple": "#6a4c93", "orange": "#d9730d", "gold": "#c98407", "grey": "#5b6668", "gray": "#5b6668", "pink": "#c2407a", "brown": "#7a5230", "maroon": "#7b1e2b", "dark": "#12323a"}
+# A colour as #rrggbb, from its name or its number. Empty if it is none.
+def colour(c): c = str(c or "").strip().lower(); c = COLOURS.get(c.replace("dark ", ""), c); c = c if c.startswith("#") else "#" + c; c = "#" + "".join(x * 2 for x in c[1:]) if re.fullmatch(r"#[0-9a-f]{3}", c) else c; return c if re.fullmatch(r"#[0-9a-f]{6}", c) else ""
+# A number, also from words such as "10.5pt" or "15 mm", kept between two limits. None if there is none.
+def number(v, low, high): m = re.search(r"-?\d+(?:\.\d+)?", str(v)) if v is not None and not isinstance(v, bool) else None; return min(high, max(low, float(m[0]))) if m else None
+# Whether a wish is switched on, however it was written.
+def on(v): return v if isinstance(v, bool) else str(v).strip().lower() in ("true", "yes", "on", "1")
+def fonts():
+    """The families that are installed here."""
+    try: return {x.strip() for l in subprocess.run(["fc-list", ":", "family"], capture_output=True, text=True, timeout=10).stdout.splitlines() for x in l.split(",")}
+    except (OSError, subprocess.SubprocessError): return set()
+def real_font(name, have):
+    """The font that is really drawn here for a wish, and what to tell about it."""
+    k = next((f for f in have if f.lower() == name.lower()), "")
+    if k: return k, ""
+    t = TWINS.get(name.lower())
+    if t in have: return t, f"{name} is not installed here, so the pages are drawn with {t}, a free font with the same letter widths that looks almost the same"
+    t = next((f for f in (("Liberation Serif", "Noto Serif", "DejaVu Serif") if SERIFS.search(name) else ("Ubuntu Sans", "Noto Sans", "DejaVu Sans")) if f in have), "sans-serif"); return t, f"{name} is not installed here, so the pages are drawn with {t} instead. Tell the user"
+SAME = {"font_family": "font", "font_name": "font", "font_size": "size", "line_height": "line", "line_spacing": "line", "spacing": "space", "accent": "color", "colour": "color", "accent_color": "color", "heading_color": "color", "font_color": "text_color", "margin": "margins", "max_pages": "pages", "fit": "pages", "toc": "contents", "page_size": "paper", "page_number": "page_numbers", "numbers": "numbered", "underline_headings": "rule", "uppercase": "caps", "template": "theme", "text_align": "align"}
+def wishes(style):
+    """The wishes as they came from a model, with their usual names. A text is read as JSON, or as the name of a theme."""
+    if isinstance(style, str):
+        try: style = json.loads(style)
+        except ValueError: style = {"theme": style} if style.strip() else {}
+    out = {}
+    for k, v in (style if isinstance(style, dict) else {}).items():
+        k = str(k).lower().strip().replace("-", "_").replace(" ", "_")
+        if k == "orientation": k, v = "landscape", str(v).lower().startswith("land")
+        out[SAME.get(k, k)] = v
+    return out
+def look(style=None, office=False):
+    """Reads the wishes for a document, however a model wrote them. Unknown ones are named in notes, and nothing here can stop a document. office: the file only names its font, and each computer draws it with what it has."""
+    raw = {k: v for k, v in wishes(style).items() if v not in (None, "")}
+    L = {"notes": [], "given": sorted(k for k in raw if k in KEYS)}; odd = [k for k in raw if k not in KEYS]; t = str(raw.get("theme") or "juno").lower()
+    if t not in THEMES: L["notes"].append(f"there is no theme {t}, only {', '.join(THEMES)}"); t = "juno"
+    w = {**THEMES[t], **{k: v for k, v in raw.items() if k in KEYS}}; L.update(theme=t, bare=w.get("bare", False), resume=w.get("resume", False)); have = fonts() if w.get("font") or w.get("heading_font") else set()
+    for k in ("font", "heading_font"):
+        if w.get(k): n = re.sub(r"[^\w .&'-]", "", str(w[k]).split(",")[0]).strip()[:60]; L[k] = n; L["real_" + k], say = real_font(n, have); say = f"the file is set in {n}, as asked for. This laptop doesn't have that font and shows it with {L['real_' + k]}, but a computer with {n}, such as one with Word, shows the real one" if say and office else say; say and say not in L["notes"] and L["notes"].append(say)
+    for k, a, b in (("size", 6, 40), ("line", .8, 3), ("space", 0, 3), ("columns", 1, 3), ("pages", 1, 200)):
+        x = w.get(k); x = {"tight": .55, "compact": .55, "loose": 1.5, "single": 1, "double": 2, "normal": None}.get(str(x).lower(), x); L[k] = number(x, a, b)
+    for k in ("color", "text_color", "background"):
+        L[k] = colour(w.get(k)) if w.get(k) else ""
+        if w.get(k) and not L[k]: L["notes"].append(f"{w[k]} is no colour that I know: use a name or #rrggbb")
+    for k in ("rule", "caps", "numbered", "landscape", "contents", "cover", "filter"): L[k] = on(w.get(k, False))
+    L["page_numbers"] = on(w["page_numbers"]) if "page_numbers" in w else None
+    for k in ("align", "title_align"): v = str(w.get(k) or "").lower(); L[k] = {"centre": "center", "justified": "justify"}.get(v, v) if v in ("left", "right", "center", "centre", "justify", "justified") else ""
+    m = w.get("margins"); m = {"narrow": 12.7, "normal": None, "wide": 32}.get(str(m).lower(), m); m = re.findall(r"\d+(?:\.\d+)?", m) if isinstance(m, str) else m
+    if isinstance(m, (int, float)): m = [m]
+    if isinstance(m, dict): m = [m.get(k, 16) for k in ("top", "right", "bottom", "left")]
+    m = [number(x, 0, 80) or 0 for x in m or []]; L["margins"] = None if not m else m * 4 if len(m) == 1 else m * 2 if len(m) == 2 else (m + m[1:2])[:4]
+    pp = str(w.get("paper") or "a4").lower().replace("us ", ""); L["paper"] = PAPERS.get(pp, PAPERS["a4"]); L["paper"] = L["paper"][::-1] if L["landscape"] else L["paper"]; L["paper_name"] = pp
+    for k in ("header", "footer", "watermark"): L[k] = str(w[k])[:160] if w.get(k) and not isinstance(w[k], bool) else ""
+    L["ratio"] = "4:3" if "4:3" in str(w.get("ratio") or w.get("paper") or "") else "16:9"; L["chart"] = next((c for c in ("bar", "line", "pie") if c in str(w.get("chart") or "").lower()), "column" if w.get("chart") else "")
+    if odd: L["notes"].append("these wishes don't exist and were left out: " + ", ".join(odd[:6]) + ". There are: " + ", ".join(KEYS))
+    return L
+# How a heading or footer text is written in the margin of a page: {page}, {pages}, {title} and {date} are filled in.
+def margin_text(t, title): t = t.replace("{title}", title).replace("{date}", datetime.date.today().strftime("%-d %B %Y")); return " ".join("counter(page)" if x == "{page}" else "counter(pages)" if x == "{pages}" else '"' + re.sub(r'[\\"\n<>]', " ", x) + '"' for x in re.split(r"(\{pages?\})", t) if x) or '""'
+def css(L, title, own=False):
+    """The style sheet for the wishes. own: the page has a design of its own, so only what was asked for is laid over it."""
+    z, i = L["size"] or 10.5, " !important" if own else ""; sp = 1 if L["space"] is None else L["space"]; o = []; g = L["given"]; ask = lambda *k: not own or any(x in g for x in k); m = L["margins"]; fam = lambda k: f"'{L['real_' + k]}'," if L.get("real_" + k) else ""
+    if ask("paper", "landscape") and (own or L["paper"] != PAPERS["a4"]): o.append(f"@page{{size:{L['paper'][0]}mm {L['paper'][1]}mm}}")
+    if m and ask("margins", "theme"): o.append("@page{margin:" + " ".join(f"{x}mm" for x in m) + "}")
+    n = L["page_numbers"]; foot = L["footer"] or ("" if n is False else "{title}"); pg = "" if n is False or "{page}" in L["footer"] + L["header"] else "{page} / {pages}"
+    if ask("header", "footer", "page_numbers") and (n is not None or L["header"] or L["footer"]):
+        k = "font:9pt " + (fam("font") or "'Ubuntu Sans',") + "sans-serif;color:" + ("#444" if L["bare"] else "#6b7c7c"); o.append("@page{" + (f"@top-center{{content:{margin_text(L['header'], title)};{k}}}" if L["header"] else "") + f"@bottom-left{{content:{margin_text(foot, title) if foot and pg else '\"\"'};{k}}}@bottom-right{{content:{margin_text(pg, title)};{k}}}" + (f"@bottom-center{{content:{margin_text(foot, title)};{k}}}" if foot and not pg else "") + "}")
+    if L.get("real_font") and ask("font", "theme"): o.append(f"body,p,li,td,th,h1,h2,h3,h4,div,span:not([style*=font-family]){{font-family:{fam('font')}serif{i}}}")
+    if L.get("real_heading_font") and ask("heading_font"): o.append(f"h1,h2,h3,h4{{font-family:{fam('heading_font')}sans-serif{i};font-stretch:normal}}")
+    if own:
+        if "size" in g: o.append(f"body{{font-size:{z}pt!important}}p,li,td,th{{font-size:inherit!important}}")
+        if "line" in g: o.append(f"body,p,li{{line-height:{L['line'] * 1.2:.2f}!important}}")
+    elif L["size"] or L["line"] or L["space"] is not None or L["resume"]:
+        f = z / 10.5; big = (18.5, 11.5, 10.5, 10.5) if L["resume"] else (25, 15, 11.5, 10.5); o.append(f"body{{font-size:{z}pt;line-height:{(L['line'] or 1.25) * 1.2:.3f}}}" + "".join(f"h{k + 1}{{font-size:{b * f:.2f}pt}}" for k, b in enumerate(big)) + f"table{{font-size:{9.5 * f:.2f}pt;line-height:{min(1.38, (L['line'] or 1.2) * 1.2):.2f}}}code,pre{{font-size:{9 * f:.2f}pt}}")
+        o.append(f"h1{{margin-bottom:{5 * sp:.2f}mm}}h2{{margin:{8 * sp:.2f}mm 0 {2.5 * sp:.2f}mm}}h3{{margin:{5 * sp:.2f}mm 0 {1.5 * sp:.2f}mm}}h4{{margin:{4 * sp:.2f}mm 0 {sp:.2f}mm}}p{{margin-bottom:{2.5 * sp:.2f}mm}}ul,ol{{margin-bottom:{3 * sp:.2f}mm}}li{{margin-bottom:{sp:.2f}mm}}table{{margin:{2 * sp:.2f}mm 0 {5 * sp:.2f}mm}}th,td{{padding:{1.9 * max(.4, sp):.2f}mm 2.6mm}}")
+    if L["bare"] and not own: o.append("th{background:none;color:inherit;border-bottom:.4mm solid currentColor}tbody tr:nth-child(even) td{background:none}li::marker{color:inherit}a{color:inherit}blockquote,.note,.tip{background:none;border-color:#777}h1,h2,h3,h4{letter-spacing:0;font-stretch:normal}code,pre{background:#f3f3f3}")
+    if L["color"] and ask("color", "theme"): o.append(f"h1,h2,h3,h4{{color:{L['color']}{i}}}" + ("" if L["bare"] or own else f"th{{background:{L['color']}}}li::marker,a{{color:{L['color']}}}blockquote,.note{{border-color:{L['color']}}}"))
+    if L["text_color"] and ask("text_color", "theme"): o.append(f"body,p,li,td{{color:{L['text_color']}{i}}}")
+    if L["background"] and ask("background"): o.append(f"html{{background:{L['background']}{i}}}@page{{background:{L['background']}}}")
+    if L["align"] and ask("align", "theme"): o.append(f"p,li{{text-align:{L['align']}{i};hyphens:{'auto' if L['align'] == 'justify' else 'manual'}}}")
+    if L["title_align"] and ask("title_align", "theme"): o.append(f"h1{{text-align:{L['title_align']}{i}}}" + (f"h1+p{{text-align:{L['title_align']}}}" if L["resume"] else ""))
+    if L["rule"] and ask("rule", "theme"): o.append("h2{border-bottom:.3mm solid currentColor;padding-bottom:.8mm}")
+    if L["caps"] and ask("caps", "theme"): o.append("h2{text-transform:uppercase;letter-spacing:.04em}")
+    if L["columns"] and L["columns"] > 1 and ask("columns"): o.append(f"body{{column-count:{int(L['columns'])};column-gap:8mm}}h1,.cover,.toc{{column-span:all}}")
+    return "".join(o)
+MORE_CSS = ".lr{display:flex;justify-content:space-between;gap:5mm;align-items:baseline}.lr>:last-child{text-align:right;flex:none;max-width:60%}.pb{break-after:page;height:0}figure{margin:2mm 0 4mm;break-inside:avoid;text-align:center}figure img{display:inline-block;max-width:100%;max-height:225mm}td.mid,th.mid{text-align:center}figcaption{font-size:.88em;opacity:.75;margin-top:1mm}mark{background:#fff0a8;color:inherit}.cover{break-after:page;height:215mm;display:flex;flex-direction:column;justify-content:center;text-align:center}.cover h1{font-size:34pt;margin-bottom:8mm}.toc{break-after:page}.toc p{margin:0 0 1.2mm}.toc a{display:flex;gap:3mm;color:inherit}.toc a>:first-child{flex:1}.t3{padding-left:6mm}.t4{padding-left:12mm}.wm{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:80pt;font-weight:700;color:#888;opacity:.16;transform:rotate(-35deg);white-space:nowrap}.fn{font-size:.86em;border-top:.2mm solid #999;margin-top:6mm;padding-top:2mm}sup,sub{line-height:0}"
+SAFE = re.compile(r"^(?:color|background(?:-color)?|font-(?:size|weight|style|family|variant)|text-(?:decoration|align|transform|indent)|letter-spacing|line-height|margin(?:-\w+)?|padding(?:-\w+)?|border(?:-\w+)*|width|float|vertical-align)$")
+# The harmless part of a style attribute: nothing that loads or covers anything.
+def safe_css(t): return ";".join(f"{k.strip().lower()}:{v.strip()}" for k, _, v in (x.partition(":") for x in html.unescape(t).split(";")) if SAFE.match(k.strip().lower()) and not re.search(r"[<>{}\\]|url|expression|@", v, re.I)).replace('"', "'")
 PIC = re.compile(r"!\[[^\]]*\]\(\s*(?:<([^>\n]+)>|((?:[^()\n]|\([^()\n]*\))+?))(?:\s+\"[^\"\n]*\")?\s*\)")  # the path may hold spaces and brackets, as the names of screenshots do
 # The full path of a picture named in a document, looked up from the document's own folder. Empty if there is no such file.
 def where(src, base): return next((p for x in (src, urllib.parse.unquote(src)) if os.path.isfile(p := os.path.realpath(os.path.join(base, os.path.expanduser(re.sub(r"^file://", "", x.strip())))))), "")
 def missing(t, base="."):
     """The pictures that a text names and that can't be put in."""
     return [s for m in PIC.finditer(re.sub(r"```.*?```|`[^`\n]+`", "", t, flags=re.S)) if not picture(s := m[1] or m[2], base)]
-def picture(src, base):
+def picture(src, base, css=""):
     """A picture on this laptop, put into the page itself. Nothing is fetched."""
     p = where(src, base); e = os.path.splitext(p)[1].lower().lstrip(".").replace("jpg", "jpeg")
     if e not in ("png", "jpeg", "webp", "gif") or "/." in p or not os.path.isfile(p) or os.path.getsize(p) > 30 << 20: return ""
-    return f'<img src="data:image/{e};base64,{base64.b64encode(open(p, "rb").read()).decode()}">'
+    return f'<img{f' style="{css}"' if css else ""} src="data:image/{e};base64,{base64.b64encode(open(p, "rb").read()).decode()}">'
+def figure(name, src, more, base):
+    """A picture with what stands behind it in braces: a width, a side, and caption for its text to be shown."""
+    w = re.search(r"width\s*=\s*[\"']?(\d+(?:\.\d+)?)\s*(%|mm|cm|px|pt|in)?", more or ""); side = next((x for x in ("left", "right", "center") if x in (more or "")), ""); p = picture(src, base, f"width:{w[1]}{w[2] or 'px'}" if w else "")
+    if not p or not (side or "caption" in (more or "")): return p
+    return f'<figure style="text-align:{side or "center"}">{p}' + (f"<figcaption>{html.escape(name)}</figcaption>" if "caption" in more and name else "") + "</figure>"
+def formula(t):
+    """A formula in TeX, drawn as a picture. If that isn't possible, its text stays."""
+    try:
+        import matplotlib; matplotlib.use("Agg"); from matplotlib import mathtext
+        o = io.BytesIO(); mathtext.math_to_image("$" + t.strip().replace("\n", " ") + "$", o, dpi=300, format="png"); from PIL import Image, ImageOps; g = Image.open(io.BytesIO(o.getvalue())).convert("L"); w, _ = g.size; k = Image.new("RGBA", g.size, (20, 20, 20, 0)); k.putalpha(ImageOps.invert(g)); o = io.BytesIO(); k.save(o, "PNG")  # black on nothing, for a page of any colour
+        return f'<figure style="text-align:center"><img style="width:{w / 300 * 25.4:.1f}mm" src="data:image/png;base64,{base64.b64encode(o.getvalue()).decode()}"></figure>'
+    except Exception: return "<pre>" + html.escape(t.strip()) + "</pre>"
+TAGS = re.compile(r"&lt;(/?)(u|s|b|i|em|strong|sub|sup|mark|small|span|font)((?:\s+(?:style|color|face|size)=(?:\"[^\"]*\"|'[^']*'))*)\s*&gt;", re.I)
+# One of the few HTML tags that may stand inside a line, with only the harmless part of its style.
+def tag(m):
+    n = m[2].lower(); a = dict((k.lower(), v[1:-1]) for k, v in re.findall(r"(\w+)=(\"[^\"]*\"|'[^']*')", m[3])); c = safe_css(a.get("style", "")) + (f";color:{colour(a['color'])}" if colour(a.get("color")) else "") + (f";font-family:'{re.sub(chr(91) + '^\\w -]', '', a['face'])}'" if a.get("face") else ""); n = "span" if n == "font" else n
+    return f"</{n}>" if m[1] else f"<{n}" + (f' style="{c.strip(";")}"' if c.strip(";") else "") + ">"
 # Turns bold, italics, code, links and pictures inside a line of Markdown into HTML.
 def inline(t, base="."):
     keep = []
     # Puts a finished piece aside and leaves a number in its place, so that later steps don't change it.
     def put(h): keep.append(h); return f"\0{len(keep) - 1}\0"
-    t = re.sub(r"`([^`]+)`", lambda m: put("<code>" + html.escape(m[1]) + "</code>"), t); t = PIC.sub(lambda m: put(picture(m[1] or m[2], base)), t)
+    t = re.sub(r"`([^`]+)`", lambda m: put("<code>" + html.escape(m[1]) + "</code>"), t); t = re.sub(PIC.pattern.replace(r"!\[[^\]]*\]", r"!\[(?P<n>[^\]]*)\]") + r"(?:\{(?P<m>[^}\n]*)\})?", lambda m: put(figure(m["n"], m[2] or m[3], m["m"], base)), t)
     t = html.escape(t, quote=False); t = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", lambda m: f'<a href="{html.escape(html.unescape(m[2]))}">{m[1]}</a>', t); t = re.sub(r"&lt;br\s*/?&gt;", "<br>", t); t = re.sub(r"(?<![\"'>=\w])(https?://[^\s<>\"\0]*[^\s<>\"\0.,;:!?)*])", lambda m: put(f'<a href="{m[1]}">{m[1]}</a>'), t)
-    t = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: f"<b>{m[1] or m[2]}</b>", t); t = re.sub(r"(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])", r"<i>\1</i>", t); return re.sub(r"\0(\d+)\0", lambda m: keep[int(m[1])], t)
-def table(rows, head):
+    t = TAGS.sub(lambda m: put(tag(m)), t); t = re.sub(r"~~(?=\S)(.+?)(?<=\S)~~", r"<s>\1</s>", t); t = re.sub(r"==(?=\S)([^=\n]+?)(?<=\S)==", r"<mark>\1</mark>", t); t = re.sub(r"\[\^(\w+)\](?!:)", lambda m: put(f"<sup>{m[1]}</sup>"), t); t = re.sub(r"(?<=[\w)])\^([\w+-]{1,8})\^", r"<sup>\1</sup>", t); t = re.sub(r"(?<=[A-Za-z)])~(\w{1,4})~", r"<sub>\1</sub>", t)
+    t = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: f"<b>{m[1] or m[2]}</b>", t); t = re.sub(r"(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])", r"<i>\1</i>", t); t = re.sub(r"\0(\d+)\0", lambda m: keep[int(m[1])], t); a, two, b = t.partition(" || "); return f'<span class="lr"><span>{a.strip()}</span><span>{b.strip()}</span></span>' if two else t  # what stands after || goes to the right edge
+def table(rows, head, sides=()):
     """Short columns such as prices and times never wrap; long ones share what is left."""
     n = max(len(r) for r in rows); rows = [r + [""] * (n - len(r)) for r in rows]; plain = lambda c: html.unescape(re.sub(r"<[^>]+>", "", c)).strip(); body = rows[1:] if head else rows; cls = []
     for i in range(n):
-        c = [plain(r[i]) for r in body if plain(r[i])]; num = bool(c) and all(re.fullmatch(r"[~≈]?\s*[₹$€£]?\s*-?[\d.,]+\s*(?:%|[a-zA-Z°/]{0,4})", x) for x in c); short = bool(c) and max(map(len, c)) <= (18 if n < 5 else 12); cls.append(" ".join(["n"] * num + ["k"] * (short and not num)))
+        c = [plain(r[i]) for r in body if plain(r[i])]; num = bool(c) and all(re.fullmatch(r"[~≈]?\s*[₹$€£]?\s*-?[\d.,]+\s*(?:%|[a-zA-Z°/]{0,4})", x) for x in c); short = bool(c) and max(map(len, c)) <= (18 if n < 5 else 12); side = sides[i] if i < len(sides) else ""; cls.append(" ".join(["n"] * (num and not side) + ["k"] * (short and not num) + [side] * bool(side)))
     cell = lambda t, r: "<tr>" + "".join(f'<{t} class="{cls[i]}">{x}</{t}>' for i, x in enumerate(r)) + "</tr>"
     return f'<table class="{"wide" if n > 4 else ""}">' + ("<thead>" + cell("th", rows[0]) + "</thead>" if head else "") + "<tbody>" + "".join(cell("td", r) for r in body) + "</tbody></table>"
 # Turns a whole Markdown text into HTML: headings, lists, tables, notes, code and paragraphs.
 def markdown(t, base="."):
-    out, l, i = [], t.replace("\r", "").split("\n"), 0; item = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$"); row = lambda x: [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", x.strip().strip("|"))]
+    out, notes, l, i = [], [], t.replace("\r", "").split("\n"), 0; item = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$"); row = lambda x: [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", x.strip().strip("|"))]
     while i < len(l):
         x = l[i]
         if not x.strip(): i += 1
@@ -49,11 +160,20 @@ def markdown(t, base="."):
             while j < len(l) and not l[j].strip().startswith("```"): j += 1
             out.append("<pre>" + html.escape("\n".join(l[i + 1:j])) + "</pre>"); i = j + 1
         elif m := re.match(r"^(#{1,4})\s+(.*?)\s*#*$", x): out.append(f"<h{len(m[1])}>{inline(m[2], base)}</h{len(m[1])}>"); i += 1
+        elif re.fullmatch(r"\s*(?:\\(?:pagebreak|newpage)|<(?:pagebreak|page-?break)\s*/?>|-{2,}\s*page\s*(?:break)?\s*-{2,}|\f)\s*", x, re.I): out.append('<div class="pb"></div>'); i += 1
+        elif m := re.fullmatch(r"\s*<(/?)(div|center|p)((?:\s+(?:style|align)=(?:\"[^\"]*\"|'[^']*'))*)\s*>\s*", x, re.I):  # a frame around several lines, such as <center>
+            a = dict((k.lower(), v[1:-1]) for k, v in re.findall(r"(\w+)=(\"[^\"]*\"|'[^']*')", m[3])); side = "center" if m[2].lower() == "center" else re.sub(r"[^a-z]", "", a.get("align", "").lower()); c = ";".join(filter(None, [f"text-align:{side}" if side else "", safe_css(a.get("style", ""))])); out.append("</div>" if m[1] else f'<div style="{c}">' if c else "<div>"); i += 1
+        elif m := re.fullmatch(r"\s*<center>(.+)</center>\s*", x, re.I): out.append(f'<p style="text-align:center">{inline(m[1], base)}</p>'); i += 1
+        elif x.strip().startswith("$$"):
+            j = i; f = x.strip()[2:]
+            while not f.rstrip().endswith("$$") and j + 1 < len(l): j += 1; f += "\n" + l[j]
+            out.append(formula(f.rstrip().removesuffix("$$"))); i = j + 1
+        elif m := re.match(r"^\[\^(\w+)\]:\s*(.+)$", x): notes.append((m[1], inline(m[2], base))); i += 1
         elif re.fullmatch(r"\s*([-*_])(\s*\1){2,}\s*", x): out.append("<hr>"); i += 1
         elif "|" in x and i + 1 < len(l) and re.fullmatch(r"\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*", l[i + 1]) and "-" in l[i + 1]:
-            r = [row(x)]; i += 2
+            r = [row(x)]; sides = ["mid" if c.startswith(":") and c.endswith(":") else "n" if c.endswith(":") else "" for c in row(l[i + 1])]; i += 2
             while i < len(l) and "|" in l[i] and l[i].strip(): r.append(row(l[i])); i += 1
-            out.append(table([[inline(c, base) for c in y] for y in r], True))
+            out.append(table([[inline(c, base) for c in y] for y in r], True, sides))
         elif x.lstrip().startswith(">"):
             j = i
             while j < len(l) and l[j].lstrip().startswith(">"): j += 1
@@ -65,15 +185,40 @@ def markdown(t, base="."):
                 if m == "more": out.append("<br>" + inline(l[i].strip(), base)); i += 1; continue
                 d = len(m[1].expandtabs(4)); tag = "ol" if m[2][0].isdigit() else "ul"
                 while stack and d < stack[-1][0]: out.append(f"</li></{stack.pop()[1]}>")
+                if stack and d == stack[-1][0] and tag != stack[-1][1]: out.append(f"</li></{stack.pop()[1]}>")
                 if not stack or d > stack[-1][0]: stack.append((d, tag)); out.append(f"<{tag}" + (f' start="{int(re.sub(r"[^0-9]", "", m[2]))}"' if tag == "ol" else "") + ">")
                 else: out.append("</li>")
                 out.append("<li>" + re.sub(r"^\[( |x|X)\]\s+", lambda k: "☐ " if k[1] == " " else "☑ ", inline(m[3], base))); i += 1
             while stack: out.append(f"</li></{stack.pop()[1]}>")
         else:
             j = i
-            while j < len(l) and l[j].strip() and not re.match(r"^(#{1,4}\s|\s*>|```)", l[j]) and not item.match(l[j]) and not (j > i and l[j].lstrip().startswith("|")): j += 1
-            j = max(j, i + 1); out.append("<p>" + "<br>".join(inline(y.strip(), base) for y in l[i:j]) + "</p>"); i = j
-    return "".join(out)
+            while j < len(l) and l[j].strip() and not re.match(r"^(#{1,4}\s|\s*>|```|\$\$|\[\^\w+\]:|\s*</?(?:div|center|p)\b|\s*\\(?:pagebreak|newpage)|\s*<page)", l[j]) and not item.match(l[j]) and not (j > i and l[j].lstrip().startswith("|")): j += 1
+            j = max(j, i + 1); out.append("<p>" + re.sub(r"(</span></span>)<br>", r"\1", "<br>".join(inline(y.strip(), base) for y in l[i:j])) + "</p>"); i = j
+    return re.sub(r"<p>(<figure.*?</figure>)</p>", r"\1", "".join(out)) + (f'<div class="fn">{"".join(f"<p><sup>{n}</sup> {x}</p>" for n, x in notes)}</div>' if notes else "")
+# The words of a piece of HTML, without its tags.
+def words(h): return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", h))).strip()
+def arrange(body, L):
+    """Numbers the headings, and puts a cover and a list of contents in front, if that was asked for."""
+    c = [0, 0, 0]; heads = []; one = len(re.findall(r"<h1\b", body)) < 2
+    # One heading: with its number, and a name to jump to.
+    def head(m):
+        k = int(m[1]); t = m[3]
+        if L["numbered"] and (k > 1 or not one): d = k - (2 if one else 1); c[d:] = [c[d] + 1 if d < 3 else 0] + [0] * (2 - d) if d < 3 else c[d:]; t = (".".join(map(str, c[:d + 1])) + (". " if d == 0 else " ") if d < 3 else "") + t
+        if k > 1 or not one: heads.append((k if one else k + 1, f"h{len(heads)}", words(t))); return f'<h{k}{m[2]} id="h{len(heads) - 1}">{t}</h{k}>'
+        return f"<h{k}{m[2]}>{t}</h{k}>"
+    body = re.sub(r"<h([1-4])([^>]*)>(.*?)</h\1>", head, body, flags=re.S); front = ""
+    if L["cover"] and (m := re.match(r"\s*<h1[^>]*>.*?</h1>(?:\s*<p>.*?</p>)*", body, re.S)): front = f'<div class="cover">{m[0]}</div>'; body = body[m.end():]
+    if L["contents"] and heads:
+        toc = '<div class="toc"><h2>Contents</h2>' + "".join(f'<p class="t{k}"><a href="#{i}"><span>{html.escape(t)}</span><span>\1{i}\1</span></a></p>' for k, i, t in heads if k < 5) + "</div>"
+        if front or not (m := re.match(r"\s*<h1[^>]*>.*?</h1>", body, re.S)): front += toc
+        else: front = m[0] + toc; body = body[m.end():]
+    return front + body, heads
+def pages_of(pdf, heads):
+    """On which page each heading stands. The list of contents itself has a number behind each line, so it isn't mixed up."""
+    t = subprocess.run(["pdftotext", "-layout", pdf, "-"], capture_output=True, text=True, timeout=40).stdout.split("\f"); flat = lambda x: re.sub(r"\W+", "", x).lower(); at = {}; p = 0; l = [[flat(y) for y in x.split("\n")] for x in t]
+    for _, i, h in heads:
+        h = flat(h); q = next((k for k in range(p, len(l)) if any(y and (y == h or len(y) > 11 and h.startswith(y)) for y in l[k])), p); p = q; at[i] = q + 1
+    return at
 class Clean(html.parser.HTMLParser):
     """Only the structure of an HTML file: its own styles, scripts and addresses of pictures stay out."""
     OK = set("h1 h2 h3 h4 p ul ol li b strong i em u s br hr table thead tbody tr th td blockquote div span small code pre a sup sub".split()); VOID = {"br", "hr"}
@@ -107,26 +252,93 @@ class Clean(html.parser.HTMLParser):
     def put(self, h):
         if self.t is None: self.o.append(h)
         elif self.t[0] and self.t[0][-1]: self.t[0][-1][-1] += h
-# Makes the PDF: turns the text into a page with Juno's layout and prints it with a browser that nobody sees.
-def make(out, text, title="", kind="md", base="."):
+class Design(html.parser.HTMLParser):
+    """An HTML file with a design of its own: that stays, and everything that runs or loads something goes."""
+    NO = {"script", "iframe", "object", "embed", "link", "base", "form", "noscript", "template", "applet", "frame", "frameset", "audio", "video"}; ALONE = {"link", "base", "embed", "frame"}
+    # Starts with nothing collected yet. base: the folder that pictures are looked up in.
+    def __init__(self, base): super().__init__(convert_charrefs=False); self.o, self.css, self.no, self.style, self.base = [], [], 0, False, base
+    # Takes over an element with its style, without anything that runs.
+    def handle_starttag(self, t, a):
+        if t in self.NO: self.no += t not in self.ALONE; return
+        if t == "style": self.style = True; return
+        if self.no or t in ("html", "head", "body", "meta", "title"):
+            if t == "body" and not self.no: self.css += [f"body{{{c}}}" for k, v in a if k == "style" and (c := self.clean(v or ""))]
+            self.no += t == "title"; return
+        if t == "img": d = dict(a); w = d.get("width") or ""; self.o.append(picture(d.get("src") or "", self.base, self.clean(d.get("style") or "").replace('"', "'") + (f";width:{w}px" if w.isdigit() else ""))); return
+        self.o.append(f"<{t}" + "".join(f' {k}="{html.escape(self.clean(v or "") if k == "style" else v or "")}"' for k, v in a if re.fullmatch(r"[a-zA-Z][\w:-]*", k) and not k.lower().startswith("on") and (k.lower() not in ("href", "xlink:href", "src", "srcdoc", "action", "formaction", "background") or re.match(r"(?:https?://|#|mailto:)", v or "") and k.lower() == "href")) + ">")
+    # Ends an element.
+    def handle_endtag(self, t):
+        if t in self.NO or t == "title": self.no = max(0, self.no - (t not in self.ALONE)); return
+        if t == "style": self.style = False; return
+        if not self.no and t not in ("html", "head", "body", "meta"): self.o.append(f"</{t}>")
+    # Text, or the rules of a style sheet.
+    def handle_data(self, d): self.no or (self.css.append(self.clean(d)) if self.style else self.o.append(html.escape(d, quote=False)))
+    # Signs such as &amp; stay as they are.
+    def handle_entityref(self, n): self.no or self.style or self.o.append(f"&{n};")
+    def handle_charref(self, n): self.no or self.style or self.o.append(f"&#{n};")
+    # A style without anything that loads a file.
+    def clean(self, c): return re.sub(r"@import[^;]*;?|url\((?!\s*['\"]?data:image)[^)]*\)|expression\([^)]*\)|</?style", "", c, flags=re.I)
+# The words, tables and pictures of an HTML file that an Office program wrote, without the styles it put on everything.
+def plain_html(t): return re.sub(r"\s(?:style|class|align|lang|dir|bgcolor|face|size|color)=(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", "", re.sub(r"<style.*?</style>", "", t, flags=re.S | re.I), flags=re.I)
+def side_by_side(files):
+    """Up to four pages in one picture, so that a model sees the whole document."""
+    if not files: return b""
+    from PIL import Image
+    l = [Image.open(f).convert("RGB") for f in files]; n = len(l); a = n if n < 4 and l[0].height > l[0].width else 1 if n == 1 else 2; w, h = max(i.width for i in l), max(i.height for i in l); s = Image.new("RGB", (a * (w + 8) - 8, -(-n // a) * (h + 8) - 8), "#888"); [s.paste(i, (k % a * (w + 8), k // a * (h + 8))) for k, i in enumerate(l)]; o = io.BytesIO(); s.save(o, "JPEG", quality=88); return o.getvalue()
+# Whether an HTML file has a design of its own.
+def designed(t): return bool(re.search(r"<style\b[^>]*>[^<]*\{|\sstyle\s*=", t, re.I))
+def to_html(text, kind, base, L):
+    """The body of the page, the headings in it, and its own style sheet if it has one."""
+    if kind == "html" and designed(text): c = Design(base); c.feed(text); c.close(); return "".join(c.o), [], "".join(c.css)
     if kind == "html": c = Clean(base); c.feed(text); c.close(); body = "".join(c.o)
     else: body = markdown(text, base)
+    return (*arrange(body, L), None)
+def tighter(L, k, own):
+    """The same wishes, a step smaller. k: from 0, as asked for, to 1, the smallest that is still good to read: 9 points, and margins of 10 mm."""
+    if own: return {**L, "zoom": 1 - .28 * k}
+    z = L["size"] or 10.5; m = L["margins"] or [17, 16, 18, 16]; s = 1 if L["space"] is None else L["space"]; ln = L["line"] or 1.25; low = lambda a, b: a if a <= b else a + (b - a) * k; return {**L, "size": low(z, 9), "line": low(ln, 1), "space": low(s, .3), "margins": [low(x, 10) for x in m]}
+# In words, what was made smaller so that it fits.
+def fitted(L, k, own): return f"{100 * L.get('zoom', 1):.0f}% of its size" if own else f"{L['size']:.1f} pt, line spacing {L['line']:.2f}, margins {min(L['margins']):.0f} mm"
+def fit(count, L, own=False):
+    """Finds the largest look that keeps the document within its pages. count: makes it and gives back how many pages it has. Returns the look and the pages."""
+    n = count(L)
+    if not L["pages"] or n <= L["pages"]: return L, n
+    S = tighter(L, 1, own); m = count(S)
+    if m > L["pages"]: L["notes"].append(f"it has {m} pages even at the smallest size that is good to read ({fitted(S, 1, own)}), not {int(L['pages'])}. Tell the user, or ask what may go: don't leave anything out by yourself"); S["notes"] = L["notes"]; return S, m
+    a, b, best = 0, 1, (S, m)
+    for _ in range(4):
+        k = (a + b) / 2; T = tighter(L, k, own); m = count(T)
+        if m <= L["pages"]: b, best = k, (T, m)
+        else: a = k
+    count(best[0]); L["notes"].append(f"to fit {int(L['pages'])} page{'s' if L['pages'] > 1 else ''}, it was made smaller by itself: {fitted(best[0], b, own)}"); return best
+# Makes the PDF: turns the text into a page with Juno's layout, or the look that was asked for, and prints it with a browser that nobody sees.
+def make(out, text, title="", kind="md", base=".", style=None):
+    L = style if isinstance(style, dict) and "notes" in style else look(style); body, heads, own = to_html(text, kind, base, L)
     if title and "<h1" not in body: body = f"<h1>{html.escape(title)}</h1>" + body
-    head = title or html.unescape(re.sub(r"<[^>]+>", "", (re.search(r"<h1[^>]*>(.*?)</h1>", body, re.S) or [0, ""])[1])); foot = re.sub(r'[\\"\n<>]', " ", head)[:90]
+    head = title or words((re.search(r"<h1[^>]*>(.*?)</h1>", body, re.S) or [0, ""])[1]); foot = re.sub(r'[\\"\n<>]', " ", head)[:90]
     if not re.sub(r"<[^>]+>", "", body).strip() and "<img" not in body: raise RuntimeError("There is nothing to put into the PDF.")
     b = next((x for x in BROWSERS if os.path.exists(x)), None)
     if not b: raise RuntimeError("Making a PDF needs Edge, Chrome or Chromium.")
     with tempfile.TemporaryDirectory(prefix="juno-pdf-") as d:
-        with open(d + "/a.html", "w", encoding="utf8") as f: f.write(f'<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:"><title>{html.escape(head)}</title><style>{CSS.replace("TITLE", foot)}</style><body>{body}</body></html>')
-        r = subprocess.run([b, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--disable-sync", "--password-store=basic", f"--user-data-dir={d}/p", "--host-resolver-rules=MAP * ~NOTFOUND", "--no-pdf-header-footer", f"--print-to-pdf={d}/a.pdf", f"file://{d}/a.html"], capture_output=True, text=True, timeout=90)
-        if not os.path.exists(d + "/a.pdf"): raise RuntimeError("The browser could not make the PDF. " + (r.stderr.strip().splitlines() or [""])[-1][:200])
+        # Prints the page once in this look, and counts its pages.
+        def count(S, at=None):
+            t = re.sub("\1(h\\d+)\1", lambda m: str((at or {}).get(m[1], 0)), body) + (f'<div class="wm">{html.escape(S["watermark"])}</div>' if S["watermark"] else ""); sheet = (own + (f"html{{zoom:{S['zoom']}}}" if S.get("zoom", 1) != 1 else "") if own is not None else CSS.replace("TITLE", foot)) + MORE_CSS + css(S, foot, own is not None)
+            with open(d + "/a.html", "w", encoding="utf8") as f: f.write(f'<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:"><title>{html.escape(head)}</title><style>{sheet}</style><body>{t}</body></html>')
+            if os.path.exists(d + "/a.pdf"): os.remove(d + "/a.pdf")
+            r = subprocess.run([b, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--disable-sync", "--password-store=basic", f"--user-data-dir={d}/p", "--host-resolver-rules=MAP * ~NOTFOUND", "--no-pdf-header-footer", f"--print-to-pdf={d}/a.pdf", f"file://{d}/a.html"], capture_output=True, text=True, timeout=90)
+            if not os.path.exists(d + "/a.pdf"): raise RuntimeError("The browser could not make the PDF. " + (r.stderr.strip().splitlines() or [""])[-1][:200])
+            return len(re.findall(rb"/Type\s*/Page\b", open(d + "/a.pdf", "rb").read()))
+        S, n = fit(count, L, own is not None)
+        if L["contents"] and heads: n = count(S, pages_of(d + "/a.pdf", heads))
         data = open(d + "/a.pdf", "rb").read()
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True); t = out + ".part"
     with open(t, "wb") as f: f.write(data)
-    os.replace(t, out); return len(re.findall(rb"/Type\s*/Page\b", data))
+    os.replace(t, out); return n
 if __name__ == "__main__":
     a = sys.argv[1:]; title = ""
     if "--title" in a: k = a.index("--title"); title = a[k + 1]; del a[k:k + 2]
+    style = None
+    if "--style" in a: k = a.index("--style"); style = a[k + 1]; del a[k:k + 2]
     if not a or not a[0].lower().endswith(".pdf"): raise SystemExit(__doc__)
     f = a[1] if len(a) > 1 else None; text = open(f, encoding="utf8", errors="replace").read() if f else sys.stdin.read()
-    print(make(a[0], text, title, "html" if f and f.lower().endswith((".html", ".htm")) else "md", os.path.dirname(os.path.abspath(f)) if f else os.path.expanduser("~")))
+    print(make(a[0], text, title, "html" if f and f.lower().endswith((".html", ".htm")) else "md", os.path.dirname(os.path.abspath(f)) if f else os.path.expanduser("~"), style))

@@ -218,124 +218,233 @@ def rows_of(t):
         import csv, io; r = [x for x in csv.reader(io.StringIO(str(t).strip())) if x]
         if r and max(map(len, r)) > 1: out = [("Sheet1", r)]
     return out
-def excel(p, text):
-    """A workbook with a sheet for each table: bold headings, real numbers, and formulas for cells that start with =."""
-    t = rows_of(text)
+CASH = {"₹": '"₹"#,##0.##', "$": '"$"#,##0.00', "€": '"€"#,##0.00', "£": '"£"#,##0.00', "¥": '"¥"#,##0'}; DAYS = (("%Y-%m-%d", r"\d{4}-\d\d-\d\d"), ("%d/%m/%Y", r"\d\d?/\d\d?/\d{4}"), ("%d.%m.%Y", r"\d\d?\.\d\d?\.\d{4}"), ("%d %b %Y", r"\d\d? [A-Z][a-z]{2} \d{4}"), ("%d %B %Y", r"\d\d? [A-Z][a-z]{3,8} \d{4}"))
+def day_of(t):
+    """A date as the number that Excel counts days with, or None."""
+    for f, k in DAYS:
+        if re.fullmatch(k, t):
+            try: return (datetime.datetime.strptime(t, f) - datetime.datetime(1899, 12, 30)).days
+            except ValueError: pass
+def excel(p, text, L=None):
+    """A workbook with a sheet for each table: bold headings, real numbers, money, dates, and formulas for cells that start with =. L: how it should look, from look() in juno-pdf, with filter, and chart for a diagram beside each table."""
+    L = L or {}; raw = str(text); keep = re.sub(r"\*\*(?=[^|*\n]*\*\*)", "\2", raw); t = rows_of(keep); sides = []; cur = None
     if not t: raise RuntimeError("An Excel file needs at least one table, with | between the columns.")
-    col = lambda i: (chr(64 + i // 26) if i >= 26 else "") + chr(65 + i % 26); names = []
+    for l in raw.split("\n"):  # :---: and ---: say how a column stands
+        if re.fullmatch(r"\s*\|?[\s:|-]+\|?\s*", l) and "-" in l and "|" in l: sides.append(["center" if c.strip().startswith(":") and c.strip().endswith(":") else "right" if c.strip().endswith(":") else "" for c in l.strip().strip("|").split("|")])
+    col = lambda i: (chr(64 + i // 26) if i >= 26 else "") + chr(65 + i % 26); names = []; ink = hex_(L.get("color")) or "12323A"; font = E_(L.get("font") or "Calibri"); size = L.get("size") or 11; bright = sum(int(ink[k:k + 2], 16) * w for k, w in ((0, .3), (2, .59), (4, .11))) > 150; fmts, xfs = [], [(0, 0, 0, "", 0)]
     for n, _ in t:
-        b = re.sub(r"[\\/*?:\[\]]", " ", n).strip()[:28] or "Sheet"; x, k = b, 2
+        b = re.sub(r"[\\/*?:\[\]\2]", " ", n).strip()[:28] or "Sheet"; x, k = b, 2
         while x.lower() in map(str.lower, names): x = f"{b[:25]} {k}"; k += 1
         names.append(x)
+    # The number of a cell style: its format, whether it is bold or a heading, and its side. Made when it is first needed.
+    def xf(fmt="", bold=0, side="", wrap=0):
+        n = {"": 0, "0.00%": 10, "yyyy-mm-dd": 14}.get(fmt)
+        if n is None: fmts.append(fmt) if fmt not in fmts else None; n = 170 + fmts.index(fmt)
+        k = (n, bold, 2 if bold == 1 else 0, side, wrap); xfs.append(k) if k not in xfs else None; return xfs.index(k)
     # One table as a sheet of the Excel file: numbers as numbers, formulas as formulas, the first row fixed at the top.
-    def sheet(rows):
-        w = max(map(len, rows)); width = [min(60, max([8] + [len(r[i]) + 2 for r in rows if i < len(r)])) for i in range(w)]; o = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>' + "".join(f'<col min="{i + 1}" max="{i + 1}" width="{x}" customWidth="1"/>' for i, x in enumerate(width)) + "</cols><sheetData>"
+    def sheet(rows, side, k):
+        plain = lambda c: c.replace("\2", ""); w = max(map(len, rows)); width = [min(60, max([8] + [len(plain(r[i])) + 2 for r in rows if i < len(r)])) for i in range(w)]; o = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>' + "".join(f'<col min="{i + 1}" max="{i + 1}" width="{x * max(1, size / 11):.1f}" customWidth="1"/>' for i, x in enumerate(width)) + "</cols><sheetData>"
+        cash = [next((m[1] for r in rows[1:] if i < len(r) and (m := re.match(r"\s*(₹|\$|€|£|¥)\s*[\d-]", plain(r[i])))), "") for i in range(w)]
         for y, r in enumerate(rows):
             o += f'<row r="{y + 1}">'
             for i, c in enumerate(r):
-                a = f"{col(i)}{y + 1}"; m = re.fullmatch(r"(₹|\$|€|£)?\s*(-?\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)(\s*%)?", c)
-                if y and c.startswith("=") and not re.search(r"\b(?:WEBSERVICE|HYPERLINK|DDE|CALL|EXEC)\b|\|", c, re.I): o += f'<c r="{a}" s="2"><f>{E_(c[1:])}</f></c>'
-                elif y and m and not re.fullmatch(r"0\d+", m[2]): v = float(m[2].replace(",", "")); o += f'<c r="{a}" s="{4 if m[3] else 3 if m[1] == "₹" else 2}"><v>{v / 100 if m[3] else v!r}</v></c>'
-                else: o += f'<c r="{a}" t="inlineStr" s="{0 if y else 1}"><is><t xml:space="preserve">{E_(c)}</t></is></c>'
+                b = 2 if "\2" in c else 0; c = plain(c).strip(); sd = side[i] if i < len(side) else ""; a = f"{col(i)}{y + 1}"; m = re.fullmatch(r"(₹|\$|€|£|¥)?\s*(-?\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)(\s*%)?", c)
+                if y and c.startswith("=") and not re.search(r"\b(?:WEBSERVICE|HYPERLINK|DDE|CALL|EXEC)\b|\|", c, re.I): o += f'<c r="{a}" s="{xf(CASH.get(cash[i], ""), b, sd)}"><f>{E_(c[1:])}</f></c>'
+                elif y and m and not re.fullmatch(r"0\d+", m[2]): v = float(m[2].replace(",", "")); o += f'<c r="{a}" s="{xf("0.00%" if m[3] else CASH.get(m[1] or "", ""), b, sd)}"><v>{v / 100 if m[3] else v!r}</v></c>'
+                elif y and (dy := day_of(c)) is not None: o += f'<c r="{a}" s="{xf("yyyy-mm-dd", b, sd)}"><v>{dy}</v></c>'
+                else: o += f'<c r="{a}" t="inlineStr" s="{xf("", b, sd, int(len(c) > 58)) if y else xf("", 1, sd)}"><is><t xml:space="preserve">{E_(c)}</t></is></c>'
             o += "</row>"
-        return o + "</sheetData></worksheet>"
-    R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"; X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        end = f"{col(w - 1)}{len(rows)}"; hf = (f'<oddHeader>&amp;C{E_(L["header"])}</oddHeader>' if L.get("header") else "") + (f'<oddFooter>&amp;L{E_(L.get("footer") or "")}' + ("&amp;R&amp;P / &amp;N" if L.get("page_numbers") else "") + "</oddFooter>" if L.get("footer") or L.get("page_numbers") else ""); pp = {"a3": 8, "a4": 9, "a5": 11, "letter": 1, "legal": 5}.get(L.get("paper_name") or "a4", 9)
+        return o + "</sheetData>" + (f'<autoFilter ref="A1:{end}"/>' if L.get("filter") and len(rows) > 1 else "") + f'<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="{pp}" orientation="{"landscape" if L.get("landscape") else "portrait"}" fitToWidth="1" fitToHeight="0"/>' + (f"<headerFooter>{hf}</headerFooter>" if hf else "") + (f'<drawing r:id="d"/>' if k in charts else "") + "</worksheet>"
+    # Whether a cell holds a number, or a formula that gives one.
+    def num(c): c = c.replace("\2", "").strip(); return bool(re.fullmatch(r"(?:₹|\$|€|£|¥)?\s*-?[\d,]*\.?\d+\s*%?", c) or c.startswith("="))
+    charts = {}
+    if L.get("chart"):
+        for k, (_, rows) in enumerate(t):
+            last = len(rows) - (len(rows) > 3 and bool(re.search(r"total|sum|average", rows[-1][0], re.I))); good = [i for i in range(1, max(map(len, rows))) if all(i < len(r) and num(r[i]) for r in rows[1:last])]
+            if good and last > 1: good = [i for i in good if not all("%" in r[i] for r in rows[1:last])] or good; charts[k] = (good[:1] if L["chart"] == "pie" else good[:6], last, rows)
+    # The diagram for one table: the first column gives the names, and every column of numbers is a series.
+    def chart(k):
+        good, last, rows = charts[k]; kind = L["chart"]; q = "'" + names[k].replace("'", "''") + "'"; cols = [ink, "E2980C", "6A4C93", "C8553D", "4F9D69", "3B7EA1", "8A6D3B"]; C = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+        paint = lambda i: f'<c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="{cols[i % 7]}"/></a:solidFill></a:ln></c:spPr><c:marker><c:symbol val="circle"/></c:marker>' if kind == "line" else "".join(f'<c:dPt><c:idx val="{z}"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="{cols[z % 7]}"/></a:solidFill></c:spPr></c:dPt>' for z in range(last - 1)) if kind == "pie" else f'<c:spPr><a:solidFill><a:srgbClr val="{cols[i % 7]}"/></a:solidFill></c:spPr>'
+        ser = "".join(f'<c:ser><c:idx val="{i}"/><c:order val="{i}"/><c:tx><c:strRef><c:f>{E_(q)}!${col(g)}$1</c:f></c:strRef></c:tx>{paint(i)}<c:cat><c:strRef><c:f>{E_(q)}!$A$2:$A${last}</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>{E_(q)}!${col(g)}$2:${col(g)}${last}</c:f></c:numRef></c:val></c:ser>' for i, g in enumerate(good)); ax = '<c:axId val="1"/><c:axId val="2"/>'; axes = "" if kind == "pie" else f'<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="{"maxMin" if kind == "bar" else "minMax"}"/></c:scaling><c:delete val="0"/><c:axPos val="{"l" if kind == "bar" else "b"}"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="{"b" if kind == "bar" else "l"}"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="D9E0DD"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:crossAx val="1"/></c:valAx>'
+        body = f'<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>{ser}<c:marker val="1"/>{ax}</c:lineChart>' if kind == "line" else f'<c:pieChart><c:varyColors val="1"/>{ser}</c:pieChart>' if kind == "pie" else f'<c:barChart><c:barDir val="{"bar" if kind == "bar" else "col"}"/><c:grouping val="clustered"/><c:varyColors val="0"/>{ser}{ax}</c:barChart>'
+        return X + f'<c:chartSpace {C}><c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:rPr lang="en-US" sz="1300" b="1"/><a:t>{E_(names[k])}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/><c:plotArea><c:layout/>{body}{axes}</c:plotArea>' + ('<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>' if len(good) > 1 or kind == "pie" else "") + '<c:plotVisOnly val="1"/></c:chart></c:chartSpace>'
+    R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"; X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'; sheets = [sheet([[c for c in r] for r in rows], sides[k] if k < len(sides) else [], k) for k, (_, rows) in enumerate(t)]; D = "application/vnd.openxmlformats-officedocument."; rel = lambda l: X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + "".join(f'<Relationship Id="{i}" Type="{R}/{y}" Target="{g}"/>' for i, y, g in l) + "</Relationships>"
     with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + "".join(f'<Override PartName="/xl/worksheets/sheet{i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' for i in range(len(t))) + "</Types>")
-        z.writestr("_rels/.rels", X + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="{R}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        z.writestr("[Content_Types].xml", X + f'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="{D}spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="{D}spreadsheetml.styles+xml"/>' + "".join(f'<Override PartName="/xl/worksheets/sheet{i + 1}.xml" ContentType="{D}spreadsheetml.worksheet+xml"/>' for i in range(len(t))) + "".join(f'<Override PartName="/xl/drawings/drawing{k + 1}.xml" ContentType="{D}drawing+xml"/><Override PartName="/xl/charts/chart{k + 1}.xml" ContentType="{D}drawingml.chart+xml"/>' for k in charts) + "</Types>")
+        z.writestr("_rels/.rels", rel([("r1", "officeDocument", "xl/workbook.xml")]))
         z.writestr("xl/workbook.xml", X + f'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="{R}"><sheets>' + "".join(f'<sheet name="{E_(n)}" sheetId="{i + 1}" r:id="r{i + 1}"/>' for i, n in enumerate(names)) + '</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>')
-        z.writestr("xl/_rels/workbook.xml.rels", X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + "".join(f'<Relationship Id="r{i + 1}" Type="{R}/worksheet" Target="worksheets/sheet{i + 1}.xml"/>' for i in range(len(t))) + f'<Relationship Id="s" Type="{R}/styles" Target="styles.xml"/></Relationships>')
-        z.writestr("xl/styles.xml", X + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="170" formatCode="&quot;₹&quot;#,##0.##"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF12323A"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="5"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf/><xf numFmtId="170" applyNumberFormat="1"/><xf numFmtId="10" applyNumberFormat="1"/></cellXfs></styleSheet>')
-        for i, (_, r) in enumerate(t): z.writestr(f"xl/worksheets/sheet{i + 1}.xml", sheet(r))
+        z.writestr("xl/_rels/workbook.xml.rels", rel([(f"r{i + 1}", "worksheet", f"worksheets/sheet{i + 1}.xml") for i in range(len(t))] + [("s", "styles", "styles.xml")]))
+        f_ = lambda bold, c="": "<font>" + "<b/>" * bold + f'<sz val="{size:g}"/>' + (f'<color rgb="FF{c}"/>' if c else "") + f'<name val="{font}"/></font>'; tc = hex_(L.get("text_color"))
+        z.writestr("xl/styles.xml", X + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + (f'<numFmts count="{len(fmts)}">' + "".join(f'<numFmt numFmtId="{170 + i}" formatCode="{E_(c)}"/>' for i, c in enumerate(fmts)) + "</numFmts>" if fmts else "") + f'<fonts count="3">{f_(0, tc)}{f_(1, "12282C" if bright else "FFFFFF")}{f_(1, tc)}</fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF{ink}"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="{len(xfs)}">' + "".join(f'<xf numFmtId="{n}" fontId="{b}" fillId="{fl}" applyNumberFormat="1" applyFont="1" applyFill="1"' + (f' applyAlignment="1"><alignment{f" horizontal={chr(34)}{sd}{chr(34)}" if sd else ""}{" vertical=" + chr(34) + "top" + chr(34) + " wrapText=" + chr(34) + "1" + chr(34) if wr else ""}/></xf>' if sd or wr else "/>") for n, b, fl, sd, wr in xfs) + "</cellXfs></styleSheet>")
+        for i, x in enumerate(sheets):
+            z.writestr(f"xl/worksheets/sheet{i + 1}.xml", x)
+            if i in charts:
+                w = max(map(len, t[i][1])) + 1; z.writestr(f"xl/worksheets/_rels/sheet{i + 1}.xml.rels", rel([("d", "drawing", f"../drawings/drawing{i + 1}.xml")])); z.writestr(f"xl/drawings/_rels/drawing{i + 1}.xml.rels", rel([("c", "chart", f"../charts/chart{i + 1}.xml")])); z.writestr(f"xl/charts/chart{i + 1}.xml", chart(i))
+                z.writestr(f"xl/drawings/drawing{i + 1}.xml", X + f'<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><xdr:twoCellAnchor><xdr:from><xdr:col>{w}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>{w + 8}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>20</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Chart"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="{R}" r:id="c"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>')
     return len(t)
+hex_ = lambda c: str(c or "").lstrip("#").upper()  # a colour as Office writes it
+MM = 56.7  # a millimetre in the twentieths of a point that Word counts in
+# The parts of a style attribute, by name.
+def parts(a): return {k.strip().lower(): v.strip() for k, _, v in (x.partition(":") for x in str(a or "").split(";")) if v}
 class Doc(html.parser.HTMLParser):
-    """Turns the simple HTML of juno-pdf into the paragraphs and tables of a Word file."""
-    # Starts an empty Word document that remembers which style and list the text is in.
-    def __init__(self): super().__init__(convert_charrefs=True); self.o, self.run, self.st, self.b, self.i, self.m, self.lists, self.cell, self.box = [], [], "", 0, 0, 0, [], None, 0; self.media, self.links, self.a = [], [], 0
+    """Turns the simple HTML of juno-pdf into the paragraphs, lists and tables of a Word file."""
+    # Starts an empty Word document that remembers which style and list the text is in. L: how it should look. wide: the width of the text.
+    def __init__(self, L=None, wide=9600): super().__init__(convert_charrefs=True); self.o, self.run, self.st, self.b, self.i, self.m, self.lists, self.cell, self.box = [], [], "", 0, 0, 0, [], None, 0; self.media, self.links, self.a = [], [], 0; self.L, self.wide, self.fmt, self.sides, self.nums, self.mark, self.kind, self.skip, self.held, self.inner = L or {}, wide, [], [], [], [], "", 0, "", False
     # Finishes the paragraph that is being written and adds it to the document or the table cell.
     def flush(self, keep=False):
         if self.run or keep:
-            n = f'<w:pStyle w:val="{self.st}"/>' if self.st else ""; n += f'<w:ind w:left="{360 * max(1, len(self.lists))}" w:hanging="260"/>' if self.lists else '<w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="E2980C"/></w:pBdr>' if self.box else ""
-            (self.o if self.cell is None else self.cell).append(f"<w:p><w:pPr>{n}</w:pPr>{''.join(self.run)}</w:p>")
+            side = next((x for x in reversed(self.sides) if x), ""); n = f'<w:pStyle w:val="{self.st}"/>' if self.st else ""; inset = ""
+            if self.lists and not self.st:
+                k, _, num, fresh = self.lists[-1]; d = min(8, len(self.lists) - 1); n += (f'<w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="{d}"/><w:numId w:val="{num}"/></w:numPr>' if fresh else f'<w:pStyle w:val="ListParagraph"/>'); inset = "" if fresh else f'<w:ind w:left="{360 * (d + 1)}"/>'; self.lists[-1][3] = False
+            if self.box: n += '<w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="' + (hex_(self.L.get("color")) if self.L.get("color") else "E2980C") + '"/></w:pBdr>'
+            if "<w:tab/>" in "".join(self.run): n += f'<w:tabs><w:tab w:val="right" w:pos="{self.wide}"/></w:tabs>'
+            n += inset  # Word wants these in this order
+            if self.kind == "contact": side = side or "center"
+            if side: n += f'<w:jc w:val="{ {"justify": "both"}.get(side, side)}"/>'
+            (self.o if self.cell is None else self.cell).append(f"<w:p><w:pPr>{n}</w:pPr>{self.held}{''.join(self.run)}</w:p>"); self.held = ""
         self.run = []
+    # The look of the words that come now, as Word writes it.
+    def look(self):
+        f = {}; [f.update(x) for x in self.fmt]; font = re.sub(r"[^\w -]", "", f.get("font-family", "").split(",")[0]).strip(); z = re.match(r"([\d.]+)\s*(pt|px|em|%)?", f.get("font-size", "")); c = re.fullmatch(r"#[0-9a-fA-F]{6}", f.get("color", "")); bg = f.get("background-color") or f.get("background"); base = self.L.get("size") or 11
+        size = float(z[1]) * {"px": .75, "em": base, "%": base / 100}.get(z[2], 1) if z else 0; names = {"red": "C0392B", "blue": "1F4FD8", "green": "23663C", "orange": "D9730D", "purple": "6A4C93", "grey": "5B6668", "gray": "5B6668", "white": "FFFFFF", "black": "000000"}; col = hex_(c[0]) if c else names.get(f.get("color", "").lower(), "")
+        return "<w:rPr>" + ('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>' if self.m else f'<w:rFonts w:ascii="{E_(font)}" w:hAnsi="{E_(font)}" w:cs="{E_(font)}"/>' if font else "") + ("<w:b/>" if self.b or f.get("font-weight", "") in ("bold", "600", "700", "800") else "") + ("<w:i/>" if self.i or f.get("font-style") == "italic" else "") + ("<w:caps/>" if f.get("text-transform") == "uppercase" else "") + ("<w:strike/>" if "line-through" in f.get("text-decoration", "") else "") + ('<w:color w:val="0D6668"/>' if self.a and not col and not self.L.get("bare") else f'<w:color w:val="{col}"/>' if col else "") + (f'<w:sz w:val="{round(size * 2)}"/>' if size else "") + ('<w:highlight w:val="yellow"/>' if "mark" in f else "") + ('<w:u w:val="single"/>' if self.a or "underline" in f.get("text-decoration", "") else "") + (f'<w:shd w:val="clear" w:color="auto" w:fill="{hex_(bg)}"/>' if bg and re.fullmatch(r"#[0-9a-fA-F]{6}", bg) else "") + (f'<w:vertAlign w:val="{f["up"]}"/>' if "up" in f else "") + "</w:rPr>"
     # Adds words to the paragraph in the style that is on now, such as bold or a link.
-    def text(self, t): self.run.append("<w:r><w:rPr>" + ('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>' if self.m else "") + ("<w:b/>" if self.b else "") + ("<w:i/>" if self.i else "") + ('<w:color w:val="0D6668"/><w:u w:val="single"/>' if self.a else "") + f'</w:rPr><w:t xml:space="preserve">{E_(t)}</w:t></w:r>')
-    def pic(self, kind, raw):
+    def text(self, t): self.run.append(f'<w:r>{self.look()}<w:t xml:space="preserve">{E_(t)}</w:t></w:r>')
+    def pic(self, kind, raw, css=""):
         """A picture as wide as the text at most, and never higher than two thirds of a page."""
         import io; from PIL import Image
         im = Image.open(io.BytesIO(raw)); w, h = im.size
         if kind not in ("png", "jpeg", "gif"): o = io.BytesIO(); im.convert("RGBA").save(o, "PNG"); kind, raw = "png", o.getvalue()  # Word doesn't know the newer kinds
-        z = min((5000000 if self.cell is None else 1500000) / w, 6200000 / h, 9525); w, h = round(w * z), round(h * z)
+        full = self.wide * 635 if self.cell is None else 1500000; m = re.search(r"width:\s*([\d.]+)(%|mm|cm|in|px|pt)?", css); want = float(m[1]) * {"%": full / 100, "mm": 36000, "cm": 360000, "in": 914400, "pt": 12700}.get(m[2], 9525) if m else 0
+        z = min((min(full, want) if want else min(full, 5000000 if self.cell is None else full)) / w, 6200000 / h, 1e9 if want else 9525); w, h = round(w * z), round(h * z)
         if raw not in [x for _, x in self.media]: self.media.append((kind, raw))
         n = [x for _, x in self.media].index(raw) + 1; self.pics = getattr(self, "pics", 0) + 1; i = self.pics
         self.run.append(f'<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{w}" cy="{h}"/><wp:docPr id="{i}" name="Picture {i}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{i}" name="Picture {i}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="p{n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>')
+    INLINE = {"u": {"text-decoration": "underline"}, "s": {"text-decoration": "line-through"}, "sub": {"up": "subscript"}, "sup": {"up": "superscript"}, "mark": {"mark": "1"}, "small": {"font-size": "85%"}}
     # Turns the start of an HTML element into its Word style: headings, lists, tables, pictures and links.
     def handle_starttag(self, t, a):
-        if t == "img" and (m := re.match(r"data:image/(\w+);base64,(.+)", dict(a).get("src") or "", re.S)): import base64; self.pic(m[1], base64.b64decode(m[2]))
-        elif t == "a" and (u := dict(a).get("href")): self.links.append(u); self.a += 1; self.run.append(f'<w:hyperlink r:id="l{len(self.links)}">')
-        elif t in ("h1", "h2", "h3", "h4"): self.flush(); self.st = "Heading" + str(min(3, int(t[1])))
-        elif t in ("p", "div"): self.flush()
-        elif t in ("ul", "ol"): self.flush(); self.lists.append([t, int(dict(a).get("start") or 1) - 1])
-        elif t == "li": self.flush(); self.lists[-1][1] += 1; self.text("•  " if self.lists[-1][0] == "ul" else f"{self.lists[-1][1]}.  ")
+        a = dict(a); c = parts(a.get("style")); cls = a.get("class") or ""
+        if t == "img" and (m := re.match(r"data:image/(\w+);base64,(.+)", a.get("src") or "", re.S)): import base64; self.pic(m[1], base64.b64decode(m[2]), a.get("style") or "")
+        elif t == "a" and (u := a.get("href")):
+            self.a += not u.startswith("#"); self.inner = u.startswith("#")
+            if self.inner: self.run.append(f'<w:hyperlink w:anchor="{E_(u[1:])}">')
+            else: self.links.append(u); self.run.append(f'<w:hyperlink r:id="l{len(self.links)}">')
+        elif t in ("h1", "h2", "h3", "h4"):
+            self.flush(); self.st = "Heading" + str(min(3, int(t[1]))); self.kind = "after1" if t == "h1" else ""
+            if a.get("id"): k = len(self.mark) + 1; self.mark.append(a["id"]); self.held = f'<w:bookmarkStart w:id="{k}" w:name="{E_(a["id"])}"/><w:bookmarkEnd w:id="{k}"/>'
+        elif t in ("p", "div", "figure", "figcaption"):
+            self.flush(); self.sides.append(c.get("text-align", "center" if cls == "cover" else "")); self.fmt.append({k: v for k, v in c.items() if k not in ("text-align", "width")} | ({"font-size": "88%"} if t == "figcaption" or cls == "fn" else {}))
+            if cls == "pb": self.o.append('<w:p><w:r><w:br w:type="page"/></w:r></w:p>')
+            elif cls == "cover": self.o.append('<w:p><w:pPr><w:spacing w:before="4200"/></w:pPr></w:p>')
+            elif re.fullmatch(r"t[2-4]", cls): self.st = "TOC" + str(int(cls[1]) - 1); self.skip = 1
+            if t == "p" and self.L.get("resume") and self.kind == "after1": self.kind = "contact"
+            if cls in ("cover", "toc"): self.sides[-1] = self.sides[-1] or ""; self.fmt[-1]["end"] = "page"
+        elif t in ("ul", "ol"):
+            self.flush(); first = int(a.get("start") or 1)
+            if t == "ol": self.nums.append((len(self.lists), first)); num = len(self.nums) + 1
+            else: num = 1
+            self.lists.append([t, 0, num, False])
+        elif t == "li" and self.lists: self.flush(); self.lists[-1][3] = True
         elif t in ("b", "strong"): self.b += 1
         elif t in ("i", "em"): self.i += 1
+        elif t in self.INLINE: self.fmt.append(self.INLINE[t])
+        elif t == "span":
+            if cls == "lr": self.run_words() and self.run.append("<w:r><w:br/></w:r>"); self.skip = 1
+            elif self.skip == 1: self.skip = 2
+            elif self.skip == 2: self.run.append(f'<w:r>{self.look()}<w:tab/></w:r>'); self.skip = 0  # the second part goes to the right edge
+            self.fmt.append(c)
         elif t in ("code", "pre"): self.m += 1; t == "pre" and self.flush()
         elif t == "br": self.run.append("<w:r><w:br/></w:r>")
+        elif t == "hr": self.flush(); (self.o if self.cell is None else self.cell).append('<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="B9C8C4"/></w:pBdr></w:pPr></w:p>')
         elif t == "blockquote": self.flush(); self.box += 1
         elif t == "table": self.flush(); self.rows = []
         elif t == "tr": self.rows.append([])
-        elif t in ("td", "th"): self.cell = []; self.b += t == "th"; self.head = t == "th"
+        elif t in ("td", "th"): self.cell = []; self.b += t == "th"; self.head = t == "th"; self.sides.append("right" if re.search(r"\bn\b", cls) else "center" if "mid" in cls else "left" if self.L.get("align") == "justify" else "")
+    # Whether the open paragraph has words already, and not only the start of a link.
+    def run_words(self): return any("<w:t " in x for x in self.run)
     # Ends a style, list, table or paragraph.
     def handle_endtag(self, t):
-        if t == "a" and self.a: self.a -= 1; self.run.append("</w:hyperlink>")
-        elif t in ("h1", "h2", "h3", "h4", "p", "div", "li"): self.flush(); self.st = ""
-        elif t in ("ul", "ol"): self.flush(); self.lists.pop()
-        elif t in ("b", "strong"): self.b -= 1
-        elif t in ("i", "em"): self.i -= 1
+        if t == "a" and (self.a or self.inner): self.a = max(0, self.a - (not self.inner)); self.inner = False; self.run.append("</w:hyperlink>")
+        elif t in ("h1", "h2", "h3", "h4", "li"): self.flush(); self.st = ""
+        elif t in ("p", "div", "figure", "figcaption"):
+            self.flush(); self.st = ""; f = self.fmt.pop() if self.fmt else {}; self.sides and self.sides.pop(); self.kind = "" if self.kind == "contact" else self.kind
+            if f.get("end") == "page": self.o.append('<w:p><w:r><w:br w:type="page"/></w:r></w:p>')
+        elif t in ("ul", "ol"): self.flush(); self.lists and self.lists.pop()
+        elif t in ("b", "strong"): self.b = max(0, self.b - 1)
+        elif t in ("i", "em"): self.i = max(0, self.i - 1)
+        elif t in self.INLINE or t == "span": self.fmt and self.fmt.pop()
         elif t in ("code", "pre"): t == "pre" and self.flush(); self.m -= 1
         elif t == "blockquote": self.flush(); self.box -= 1
-        elif t in ("td", "th"): self.flush(not self.cell); self.b -= t == "th"; self.rows[-1].append((self.head, "".join(self.cell))); self.cell = None
+        elif t in ("td", "th"): self.flush(not self.cell); self.b -= t == "th"; self.sides.pop(); self.rows[-1].append((self.head, "".join(self.cell))); self.cell = None
         elif t == "table":
-            n = max((len(r) for r in self.rows), default=1); size = [max([4] + [min(46, len(re.sub(r"<[^>]+>", "", r[i][1]))) for r in self.rows if i < len(r)]) for i in range(n)]; w = [round(9600 * x / sum(size)) for x in size]; low = [max(900, max([0] + [150 * len(y) for r in self.rows if i < len(r) for y in re.sub(r"<[^>]+>", " ", r[i][1]).split()]) + 220) for i in range(n)]
+            L, full = self.L, self.wide; n = max((len(r) for r in self.rows), default=1); size = [max([4] + [min(46, len(re.sub(r"<[^>]+>", "", r[i][1]))) for r in self.rows if i < len(r)]) for i in range(n)]; w = [round(full * x / sum(size)) for x in size]; low = [max(900, max([0] + [150 * len(y) for r in self.rows if i < len(r) for y in re.sub(r"<[^>]+>", " ", r[i][1]).split()]) + 220) for i in range(n)]
             for _ in range(4):
-                short = [i for i in range(n) if w[i] < min(low[i], 9600 // n * 2)]
+                short = [i for i in range(n) if w[i] < min(low[i], full // n * 2)]
                 if not short: break
                 for i in short:
-                    need = min(low[i], 9600 // n * 2) - w[i]; j = max(range(n), key=lambda k: w[k] - low[k]); w[i] += need; w[j] -= need
-            self.o.append('<w:tbl><w:tblPr><w:tblW w:w="9600" w:type="dxa"/><w:tblBorders>' + "".join(f'<w:{s} w:val="single" w:sz="4" w:color="B9C8C4"/>' for s in ("top", "bottom", "insideH")) + '</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>' + "".join(f'<w:gridCol w:w="{x}"/>' for x in w) + "</w:tblGrid>" + "".join("<w:tr><w:trPr><w:cantSplit/>" + ("<w:tblHeader/>" if r and r[0][0] else "") + "</w:trPr>" + "".join(f'<w:tc><w:tcPr><w:tcW w:w="{w[i]}" w:type="dxa"/>' + ('<w:shd w:val="clear" w:color="auto" w:fill="DCE9E4"/>' if h else "") + f"</w:tcPr>{x}</w:tc>" for i, (h, x) in enumerate(r + [(False, "<w:p/>")] * (n - len(r)))) + "</w:tr>" for r in self.rows) + "</w:tbl><w:p/>")
+                    need = min(low[i], full // n * 2) - w[i]; j = max(range(n), key=lambda k: w[k] - low[k]); w[i] += need; w[j] -= need
+            tint = "" if L.get("bare") else "DCE9E4" if not L.get("color") else "".join(f"{round(int(hex_(L['color'])[k:k + 2], 16) * .18 + 255 * .82):02X}" for k in (0, 2, 4))
+            self.o.append(f'<w:tbl><w:tblPr><w:tblW w:w="{full}" w:type="dxa"/><w:tblBorders>' + "".join(f'<w:{s} w:val="single" w:sz="4" w:color="B9C8C4"/>' for s in ("top", "bottom", "insideH")) + '</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>' + "".join(f'<w:gridCol w:w="{x}"/>' for x in w) + "</w:tblGrid>" + "".join("<w:tr><w:trPr><w:cantSplit/>" + ("<w:tblHeader/>" if r and r[0][0] else "") + "</w:trPr>" + "".join(f'<w:tc><w:tcPr><w:tcW w:w="{w[i]}" w:type="dxa"/>' + (f'<w:shd w:val="clear" w:color="auto" w:fill="{tint}"/>' if h and tint else "") + f"</w:tcPr>{x}</w:tc>" for i, (h, x) in enumerate(r + [(False, "<w:p/>")] * (n - len(r)))) + "</w:tr>" for r in self.rows) + "</w:tbl><w:p/>")
     # Takes over the text between elements, with extra spaces removed except in code.
     def handle_data(self, d):
         if d.strip() or self.run and d: self.text(d if self.m else re.sub(r"\s+", " ", d))
 # Makes a Word file.
-def word(p, page):
-    """page: simple HTML, as juno-pdf makes it from Markdown."""
-    d = Doc(); d.feed(page); d.close(); d.flush(); W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"'; X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'; T = "application/vnd.openxmlformats-officedocument.wordprocessingml."
-    st = lambda i, n, z, b, a: f'<w:style w:type="paragraph" w:styleId="{i}"><w:name w:val="{n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="{b}" w:after="{a}"/><w:outlineLvl w:val="{int(i[-1]) - 1}"/></w:pPr><w:rPr><w:b/><w:color w:val="12323A"/><w:sz w:val="{z}"/></w:rPr></w:style>'
+def word(p, page, L=None, at=None):
+    """page: simple HTML, as juno-pdf makes it from Markdown. L: how it should look, from look() in juno-pdf. at: the page of each heading, for the list of contents."""
+    L = L or {}; W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"'; X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'; T = "application/vnd.openxmlformats-officedocument.wordprocessingml."; R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    pw, ph = L.get("paper") or (210, 297); m = [round(x * MM) for x in L["margins"]] if L.get("margins") else [1100, 1150, 1100, 1150]; PW, PH = (11906, 16838) if (pw, ph) == (210, 297) else (round(pw * MM), round(ph * MM)); cols = int(L.get("columns") or 1); wide = (PW - m[1] - m[3] - 450 * (cols - 1)) // cols if L.get("margins") or cols > 1 or (pw, ph) != (210, 297) else 9600
+    d = Doc(L, wide); d.feed(re.sub("\1(h\\d+)\1", lambda k: str((at or {}).get(k[1], "")), page)); d.close(); d.flush()
     if not d.o: raise RuntimeError("There is nothing to put into the document.")
+    size = L.get("size") or 11; f = size / 11; sp = 1 if L.get("space") is None else L["space"]; font = E_(L.get("font") or "Calibri"); hf = E_(L.get("heading_font") or L.get("font") or "Calibri"); ink = hex_(L.get("color")) or "12323A"; line = round((L.get("line") or 1.1) * 240); side = {"justify": "both"}.get(L.get("align"), L.get("align")) or ""
+    big = (18.5, 11.5, 10.5) if L.get("resume") else (20, 14, 12); rule = f'<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="{ink}"/></w:pBdr>' if L.get("rule") else ""
+    # One heading style.
+    def st(i, n, z, b, a): k = int(i[-1]); return f'<w:style w:type="paragraph" w:styleId="{i}"><w:name w:val="{n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/>{rule if k == 2 else ""}<w:spacing w:before="{round(b * sp)}" w:after="{round(a * sp)}"/><w:jc w:val="{L.get("title_align") or "left" if k == 1 else "left"}"/><w:outlineLvl w:val="{k - 1}"/></w:pPr><w:rPr><w:rFonts w:ascii="{hf}" w:hAnsi="{hf}" w:cs="{hf}"/><w:b/>{"<w:caps/>" if k == 2 and L.get("caps") else ""}<w:color w:val="{ink}"/><w:sz w:val="{round(z * f * 2)}"/></w:rPr></w:style>'
+    toc = "".join(f'<w:style w:type="paragraph" w:styleId="TOC{k}"><w:name w:val="toc {k}"/><w:basedOn w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="{wide}"/></w:tabs><w:spacing w:after="60"/><w:ind w:left="{(k - 1) * 300}"/></w:pPr></w:style>' for k in (1, 2, 3))
+    styles = f'<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}" w:cs="{font}"/>' + (f'<w:color w:val="{hex_(L["text_color"])}"/>' if L.get("text_color") else "") + f'<w:sz w:val="{round(size * 2)}"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="{round(100 * sp)}" w:line="{line}" w:lineRule="auto"/>' + (f'<w:jc w:val="{side}"/>' if side else "") + f'</w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>{st("Heading1", "heading 1", big[0], 0, 160)}{st("Heading2", "heading 2", big[1], 280, 100)}{st("Heading3", "heading 3", big[2], 200, 60)}<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="{round(60 * sp)}"/></w:pPr></w:style>{toc}</w:styles>'
+    mark = "" if L.get("bare") or not L.get("color") else f'<w:rPr><w:color w:val="{ink}"/></w:rPr>'; marks = "•◦▪•◦▪•◦▪"
+    lvl = lambda k, kind, text, start=1: f'<w:lvl w:ilvl="{k}"><w:start w:val="{start}"/><w:numFmt w:val="{kind}"/><w:lvlText w:val="{text}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="{360 * (k + 1)}" w:hanging="280"/></w:pPr>{mark}</w:lvl>'
+    numbering = f'<w:numbering {W}><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>' + "".join(lvl(k, "bullet", marks[k]) for k in range(9)) + '</w:abstractNum><w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>' + "".join(lvl(k, ("decimal", "lowerLetter", "lowerRoman")[k % 3], f"%{k + 1}.") for k in range(9)) + '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>' + "".join(f'<w:num w:numId="{i + 2}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="{min(8, dp)}"><w:startOverride w:val="{first}"/></w:lvlOverride></w:num>' for i, (dp, first) in enumerate(d.nums)) + "</w:numbering>"
+    title = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", (re.search(r"<h1[^>]*>(.*?)</h1>", page, re.S) or [0, ""])[1]))).strip()
+    # A header or footer: its text, with page numbers as fields that Word fills in.
+    def margin(tag, left, right=""):
+        fld = lambda n: f'<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {n} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
+        words = lambda t: "".join(fld("PAGE") if x == "{page}" else fld("NUMPAGES") if x == "{pages}" else f'<w:r><w:t xml:space="preserve">{E_(x)}</w:t></w:r>' for x in re.split(r"(\{pages?\})", t.replace("{title}", title).replace("{date}", datetime.date.today().strftime("%-d %B %Y"))) if x)
+        water = f'<w:r><w:pict><v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e"><v:formulas><v:f eqn="sum #0 0 10800"/><v:f eqn="prod #0 2 1"/><v:f eqn="sum 21600 0 @1"/><v:f eqn="sum 0 0 @2"/><v:f eqn="sum 21600 0 @3"/><v:f eqn="if @0 @3 0"/><v:f eqn="if @0 21600 @1"/><v:f eqn="if @0 0 @2"/><v:f eqn="if @0 @4 21600"/></v:formulas><v:path textpathok="t" o:connecttype="rect"/><v:textpath on="t" fitshape="t"/></v:shapetype><v:shape id="wm1" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;width:{min(460, 70 * len(L["watermark"]))}pt;height:110pt;rotation:315;z-index:-251658752;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" fillcolor="#c8c8c8" stroked="f"><v:fill opacity=".4"/><v:textpath style="font-family:&quot;{font}&quot;;font-size:1pt" string="{E_(L["watermark"])}"/></v:shape></w:pict></w:r>' if tag == "hdr" and L.get("watermark") else ""
+        return X + f'<w:{tag} {W}><w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="{PW - m[1] - m[3]}"/></w:tabs><w:spacing w:after="0"/><w:jc w:val="{"center" if tag == "hdr" else "left"}"/></w:pPr>{water}{words(left)}{"<w:r><w:tab/></w:r>" + words(right) if right else ""}</w:p></w:{tag}>'
+    num = L.get("page_numbers"); foot = L.get("footer") or ""; right = "{page} / {pages}" if num and "{page}" not in foot + (L.get("header") or "") else ""; ends = {}
+    if L.get("header") or L.get("watermark"): ends["header"] = margin("hdr", L.get("header") or "")
+    if foot or right: ends["footer"] = margin("ftr", foot, right)
+    back = f'<w:background w:color="{hex_(L["background"])}"/>' if L.get("background") else ""
     with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", X + f'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>{"".join(f'<Default Extension="{k}" ContentType="image/{k}"/>' for k in sorted({k for k, _ in d.media}))}<Override PartName="/word/document.xml" ContentType="{T}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="{T}styles+xml"/></Types>')
+        z.writestr("[Content_Types].xml", X + f'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>{"".join(f'<Default Extension="{k}" ContentType="image/{k}"/>' for k in sorted({k for k, _ in d.media}))}<Override PartName="/word/document.xml" ContentType="{T}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="{T}styles+xml"/><Override PartName="/word/numbering.xml" ContentType="{T}numbering+xml"/><Override PartName="/word/settings.xml" ContentType="{T}settings+xml"/>{"".join(f'<Override PartName="/word/{k}1.xml" ContentType="{T}{k}+xml"/>' for k in ends)}</Types>')
         z.writestr("_rels/.rels", X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
-        z.writestr("word/_rels/document.xml.rels", X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' + "".join(f'<Relationship Id="p{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image{i + 1}.{k}"/>' for i, (k, _) in enumerate(d.media)) + "".join(f'<Relationship Id="l{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="{html.escape(u)}" TargetMode="External"/>' for i, u in enumerate(d.links)) + "</Relationships>")
+        z.writestr("word/_rels/document.xml.rels", X + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="{R}/styles" Target="styles.xml"/><Relationship Id="r2" Type="{R}/numbering" Target="numbering.xml"/><Relationship Id="r3" Type="{R}/settings" Target="settings.xml"/>' + "".join(f'<Relationship Id="{k}" Type="{R}/{k}" Target="{k}1.xml"/>' for k in ends) + "".join(f'<Relationship Id="p{i + 1}" Type="{R}/image" Target="media/image{i + 1}.{k}"/>' for i, (k, _) in enumerate(d.media)) + "".join(f'<Relationship Id="l{i + 1}" Type="{R}/hyperlink" Target="{html.escape(u)}" TargetMode="External"/>' for i, u in enumerate(d.links)) + "</Relationships>")
         for i, (k, b) in enumerate(d.media): z.writestr(f"word/media/image{i + 1}.{k}", b)
-        z.writestr("word/styles.xml", X + f'<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="100" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>{st("Heading1", "heading 1", 40, 0, 160)}{st("Heading2", "heading 2", 28, 280, 100)}{st("Heading3", "heading 3", 24, 200, 60)}</w:styles>')
-        z.writestr("word/document.xml", X + f'<w:document {W}><w:body>{"".join(d.o)}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1100" w:right="1150" w:bottom="1100" w:left="1150" w:header="600" w:footer="600" w:gutter="0"/></w:sectPr></w:body></w:document>')
+        for k, x in ends.items(): z.writestr(f"word/{k}1.xml", x)
+        z.writestr("word/styles.xml", X + styles); z.writestr("word/numbering.xml", X + numbering); z.writestr("word/settings.xml", X + f'<w:settings {W}>{"<w:displayBackgroundShape/>" if back else ""}<w:defaultTabStop w:val="720"/></w:settings>')
+        z.writestr("word/document.xml", X + f'<w:document {W}>{back}<w:body>{"".join(d.o)}<w:sectPr>{"".join(f'<w:{k}Reference w:type="default" r:id="{k}"/>' for k in ends)}<w:pgSz w:w="{PW}" w:h="{PH}"{' w:orient="landscape"' if PW > PH else ""}/><w:pgMar w:top="{m[0]}" w:right="{m[1]}" w:bottom="{m[2]}" w:left="{m[3]}" w:header="{min(600, m[0] // 2)}" w:footer="{min(600, m[2] // 2)}" w:gutter="0"/><w:cols w:num="{cols}" w:space="450"/></w:sectPr></w:body></w:document>')
 
-def slides(p, page):
-    """A presentation from simple HTML: the first heading is the title slide, every other heading of level 1 or 2 starts a slide."""
-    X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'; A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"'; R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"; W, H = 12192000, 6858000
+def slides(p, page, L=None):
+    """A presentation from simple HTML: the first heading is the title slide, every other heading of level 1 or 2 starts a slide. L: how it should look, from look() in juno-pdf. A paragraph that starts with Notes: is for the speaker."""
+    L = L or {}; given = L.get("given") or []; dark = lambda c: sum(int(c[k:k + 2], 16) * w for k, w in ((0, .3), (2, .59), (4, .11))) < 120; paper = hex_(L.get("background")) or "FFFFFF"; night = dark(paper); ink = hex_(L.get("color")) or "12323A"; gold = ink if L.get("color") else "E2980C"; head = "FFFFFF" if night and dark(ink) else ink; body_ = hex_(L.get("text_color")) or ("E8EFEC" if night else "22373B"); face = E_(L.get("font") or "Calibri"); face2 = E_(L.get("heading_font") or L.get("font") or "Calibri"); grow = (L.get("size") or 18) / 18 if "size" in given else 1; side = {"center": "ctr", "right": "r", "justify": "just"}.get(L.get("align"), "l"); soft_ = "46606A" if night else "CBD7D3"; odd_ = "%02X%02X%02X" % tuple(min(255, int(paper[k:k + 2], 16) + 18) if night else max(0, int(paper[k:k + 2], 16) - 14) for k in (0, 2, 4))
+    X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'; A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"'; R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"; W, H = (9144000, 6858000) if L.get("ratio") == "4:3" else (12192000, 6858000)
     # Reads the HTML of a document and sorts it into slides: every main heading starts a new one.
     class S(html.parser.HTMLParser):
         # Starts with no slides and no text collected.
         def __init__(s): super().__init__(convert_charrefs=True); s.l, s.kind, s.t, s.b, s.lv, s.row = [], "", [], 0, 0, None
         # The slide that is being filled. Makes a first one if there is none yet.
         def cur(s):
-            if not s.l: s.l.append({"title": "", "body": [], "tables": [], "pics": []})
+            if not s.l: s.l.append({"title": "", "body": [], "tables": [], "pics": [], "notes": ""})
             return s.l[-1]
         # Finishes a piece of text: a main heading starts a new slide, anything else goes on the open one.
         def end(s):
             t = [(b, x) for b, x in s.t if x]; s.t = []
             if not "".join(x for _, x in t).strip(): return
-            if s.kind == "head": s.l.append({"title": "".join(x for _, x in t).strip(), "body": [], "tables": [], "pics": []})
+            whole = "".join(x for _, x in t).strip()
+            if s.kind == "head": s.l.append({"title": whole, "body": [], "tables": [], "pics": [], "notes": ""})
+            elif re.match(r"(?:speaker )?notes?:\s", whole, re.I): s.cur()["notes"] += ("\n" if s.cur()["notes"] else "") + whole.split(":", 1)[1].strip()
             else: s.cur()["body"].append((s.kind or "p", max(0, s.lv - 1), t))
         # Notes what kind of text comes next: a heading, a paragraph, a list item, a table cell or a picture.
         def handle_starttag(s, t, a):
@@ -362,47 +471,57 @@ def slides(p, page):
     if not l: raise RuntimeError("There is nothing to put on the slides.")
     done = []
     for x in l:  # too much for one slide goes on to the next
-        room = 9 if not x["tables"] and not x["pics"] else 5; b = x["body"]; done.append({**x, "body": b[:room]})
-        for i in range(room, len(b), 9): done.append({"title": x["title"] + " (continued)", "body": b[i:i + 9], "tables": [], "pics": []})
-    run = lambda t, size, color, bold=False: f'<a:r><a:rPr lang="en-US" sz="{size}" b="{int(bold)}" dirty="0"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:latin typeface="Calibri"/></a:rPr><a:t>{E_(t)}</a:t></a:r>'
+        room = 9 if not x["tables"] and not x["pics"] else 5; b = x["body"]; tb = [[t[0]] + t[k:k + 11] for t in ([r_ for r_ in t if r_] for t in x["tables"]) if t for k in range(1, max(2, len(t)), 11)]; pc = x["pics"]; again = {"title": x["title"] + " (continued)", "body": [], "tables": [], "pics": [], "notes": ""}; done.append({**x, "body": b[:room], "tables": tb[:1], "pics": pc[:1] if not tb else []})
+        for i in range(room, len(b), 9): done.append({**again, "body": b[i:i + 9]})
+        done += [{**again, "tables": [t]} for t in tb[1:]] + [{**again, "pics": [c]} for c in (pc if tb else pc[1:])]  # nothing is left out
+    run = lambda t, size, color, bold=False, f=face: f'<a:r><a:rPr lang="en-US" sz="{round(size * grow)}" b="{int(bold)}" dirty="0"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:latin typeface="{f}"/></a:rPr><a:t>{E_(t)}</a:t></a:r>'
     # A text box on a slide, at this place and of this size.
     def box(i, name, x, y, w, h, paras, anchor="t", ph=""): return f'<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="{name}"/><p:cNvSpPr txBox="1"/><p:nvPr>{ph}</p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="{anchor}"><a:normAutofit/></a:bodyPr><a:lstStyle/>{paras}</p:txBody></p:sp>'
     # A coloured shape on a slide.
     def rect(i, x, y, w, h, c, shape="rect"): return f'<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="Shape {i}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="{shape}"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="{c}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>'
-    out, media = [], []; M = 720000
+    out, media, said = [], [], []; M = 720000
     for n, x in enumerate(done):
         rel = []; plain = lambda t: "".join(z for _, z in t).strip()
-        if n == 0 and not x["tables"] and not x["pics"] and len(x["body"]) <= 2:
+        cover_ = ink if dark(ink) else "12323A"
+        if n == 0 and not x["tables"] and not x["pics"] and len(x["body"]) <= 2 and L.get("cover", True) is not None:
             sub = "".join(f'<a:p><a:spcBef><a:spcPts val="900"/></a:spcBef>{run(plain(t), 2200, "C9D9D5")}</a:p>'.replace("<a:p><a:spcBef>", "<a:p><a:pPr><a:spcBef>").replace("</a:spcBef>", "</a:spcBef></a:pPr>") for _, _, t in x["body"])
-            sh_ = rect(2, 8700000, -900000, 5200000, 5200000, "FFB01F", "star4") + box(3, "Title", M, 2500000, 7600000, 2300000, f'<a:p>{run(x["title"], 5400 if len(x["title"]) < 34 else 4000, "F6F1E4", True)}</a:p>', "b") + (box(4, "Subtitle", M, 4950000, 9200000, 1200000, sub) if sub else ""); bg = "12323A"
+            sh_ = ("" if L.get("bare") else rect(2, W - 3492000, -900000, 5200000, 5200000, "FFB01F", "star4")) + box(3, "Title", M, 2500000, min(7600000, W - 2 * M), 2300000, f'<a:p>{run(x["title"], 5400 if len(x["title"]) < 34 else 4000, "F6F1E4", True, face2)}</a:p>', "b") + (box(4, "Subtitle", M, 4950000, W - 2 * M, 1200000, sub) if sub else ""); bg = cover_
         else:
-            bg = "FFFFFF"; sh_ = rect(2, M, 1230000, 620000, 45000, "E2980C") + box(3, "Title", M, 420000, W - 2 * M, 740000, f'<a:p>{run(x["title"], 3200 if len(x["title"]) < 52 else 2400, "12323A", True)}</a:p>', "b"); left = bool(x["body"]) and bool(x["pics"] or x["tables"]); top = 1500000; hi = H - top - 560000; size = 2000 if len(x["body"]) < 7 and sum(len(plain(t)) for *_, t in x["body"]) < 520 and not left else 1600; k = 4
+            bg = paper; sh_ = rect(2, (W - 620000) // 2 if L.get("title_align") == "center" else M, 1230000, 620000, 45000, gold) + box(3, "Title", M, 420000, W - 2 * M, 740000, f'<a:p><a:pPr algn="{ {"center": "ctr", "right": "r"}.get(L.get("title_align"), "l")}"/>{run(x["title"].upper() if L.get("caps") else x["title"], 3200 if len(x["title"]) < 52 else 2400, head, True, face2)}</a:p>', "b"); left = bool(x["body"]) and bool(x["pics"] or x["tables"]); top = 1500000; hi = H - top - 560000; size = 2000 if len(x["body"]) < 7 and sum(len(plain(t)) for *_, t in x["body"]) < 520 and not left else 1600; k = 4
             if x["body"]:
                 ps = ""
                 for kind, lv, t in x["body"]:
-                    pp = f'<a:pPr marL="{(lv + 1) * 285750}" indent="-285750"><a:spcBef><a:spcPts val="700"/></a:spcBef><a:buClr><a:srgbClr val="E2980C"/></a:buClr><a:buFont typeface="Arial"/><a:buChar char="&#8226;"/></a:pPr>' if kind == "li" else '<a:pPr><a:spcBef><a:spcPts val="900"/></a:spcBef><a:buNone/></a:pPr>'
-                    ps += f"<a:p>{pp}{''.join(run(z, size, '12323A' if kind == 'sub' else '22373B', bool(b) or kind == 'sub') for b, z in t)}</a:p>"
+                    pp = f'<a:pPr marL="{(lv + 1) * 285750}" indent="-285750" algn="{side}"><a:spcBef><a:spcPts val="700"/></a:spcBef><a:buClr><a:srgbClr val="{gold}"/></a:buClr><a:buFont typeface="Arial"/><a:buChar char="&#8226;"/></a:pPr>' if kind == "li" else f'<a:pPr algn="{side}"><a:spcBef><a:spcPts val="900"/></a:spcBef><a:buNone/></a:pPr>'
+                    ps += f"<a:p>{pp}{''.join(run(z, size, head if kind == 'sub' else body_, bool(b) or kind == 'sub') for b, z in t)}</a:p>"
                 sh_ += box(k, "Text", M, top, (W - 2 * M) if not left else 4300000, hi, ps); k += 1
             ox, ow = (M + 4600000, W - 2 * M - 4600000) if left else (M, W - 2 * M)
             for t in x["tables"][:1]:
-                t = [r for r in t if r][:12]; c = max(map(len, t)); ln = [max(4, min(40, max(len(r[i]) for r in t if i < len(r)))) for i in range(c)]; ws = [round(ow * z / sum(ln)) for z in ln]; rh = min(560000, hi // len(t)); fs = 1600 if c < 5 and len(t) < 8 else 1300 if c < 7 and len(t) < 11 else 1100
-                cell = lambda v, hd, od: f'<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p>{run(v, fs, "FFFFFF" if hd else "22373B", hd)}</a:p></a:txBody><a:tcPr anchor="ctr" marL="110000" marR="110000">{"".join(f'<a:{e} w="0"><a:noFill/></a:{e}>' for e in ("lnL", "lnR", "lnT"))}<a:lnB w="6350"><a:solidFill><a:srgbClr val="CBD7D3"/></a:solidFill></a:lnB><a:solidFill><a:srgbClr val="{"12323A" if hd else "EEF3F1" if od else "FFFFFF"}"/></a:solidFill></a:tcPr></a:tc>'
+                c = max(map(len, t)); ln = [max(4, min(40, max(len(r[i]) for r in t if i < len(r)))) for i in range(c)]; ws = [round(ow * z / sum(ln)) for z in ln]; rh = min(560000, hi // len(t)); fs = 1600 if c < 5 and len(t) < 8 else 1300 if c < 7 and len(t) < 11 else 1100
+                cell = lambda v, hd, od: f'<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p>{run(v, fs, "FFFFFF" if hd and dark(ink) else "12282C" if hd else body_, hd)}</a:p></a:txBody><a:tcPr anchor="ctr" marL="110000" marR="110000">{"".join(f'<a:{e} w="0"><a:noFill/></a:{e}>' for e in ("lnL", "lnR", "lnT"))}<a:lnB w="6350"><a:solidFill><a:srgbClr val="{soft_}"/></a:solidFill></a:lnB><a:solidFill><a:srgbClr val="{ink if hd else odd_ if od else paper}"/></a:solidFill></a:tcPr></a:tc>'
                 sh_ += f'<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{k}" name="Table"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{ox}" y="{top}"/><a:ext cx="{ow}" cy="{rh * len(t)}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1"/><a:tblGrid>' + "".join(f'<a:gridCol w="{z}"/>' for z in ws) + "</a:tblGrid>" + "".join(f'<a:tr h="{rh}">' + "".join(cell(v, y == 0, y % 2) for v in r + [""] * (c - len(r))) + "</a:tr>" for y, r in enumerate(t)) + "</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"; k += 1
             for e, b in x["pics"][:1] if not x["tables"] else []:
                 import base64, io; from PIL import Image; raw = base64.b64decode(b); iw, ih = Image.open(io.BytesIO(raw)).size; z = min(ow / iw, hi / ih); w, h = round(iw * z), round(ih * z); media.append((f"image{len(media) + 1}.{e}", raw)); rel.append(media[-1][0])
                 sh_ += f'<p:pic><p:nvPicPr><p:cNvPr id="{k}" name="Picture"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="i1"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{ox + (ow - w) // 2}" y="{top}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'; k += 1
-            sh_ += box(k, "Number", W - M - 900000, H - 420000, 900000, 250000, f'<a:p><a:pPr algn="r"/>{run(str(n + 1), 1100, "7F9391")}</a:p>')
-        out.append((X + f'<p:sld {A}><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="{bg}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{sh_}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>', rel))
+            if L.get("footer"): sh_ += box(k, "Footer", M, H - 420000, W - 3 * M, 250000, f'<a:p>{run(L["footer"].replace("{date}", datetime.date.today().strftime("%-d %B %Y")).replace("{title}", done[0]["title"]).replace("{page}", str(n + 1)).replace("{pages}", str(len(done))), 1100, "7F9391")}</a:p>'); k += 1
+            if L.get("page_numbers") is not False: sh_ += box(k, "Number", W - M - 900000, H - 420000, 900000, 250000, f'<a:p><a:pPr algn="r"/>{run(str(n + 1), 1100, "7F9391")}</a:p>')
+        said.append(x.get("notes") or ""); out.append((X + f'<p:sld {A}><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="{bg}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{sh_}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>', rel))
     P_ = "application/vnd.openxmlformats-officedocument.presentationml."; rels = lambda l: X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + "".join(f'<Relationship Id="{i}" Type="{R}/{t}" Target="{g}"/>' for i, t, g in l) + "</Relationships>"; tree = '<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld>'
-    fill = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'; theme = X + '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Juno"><a:themeElements><a:clrScheme name="Juno">' + "".join(f'<a:{n}><a:srgbClr val="{c}"/></a:{n}>' for n, c in (("dk1", "12282C"), ("lt1", "FFFFFF"), ("dk2", "12323A"), ("lt2", "F6F1E4"), ("accent1", "0D6668"), ("accent2", "E2980C"), ("accent3", "6A4C93"), ("accent4", "C8553D"), ("accent5", "4F9D69"), ("accent6", "3B7EA1"), ("hlink", "0D6668"), ("folHlink", "6A4C93"))) + '</a:clrScheme><a:fontScheme name="Juno">' + "".join(f'<a:{n}><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:{n}>' for n in ("majorFont", "minorFont")) + f'</a:fontScheme><a:fmtScheme name="Juno"><a:fillStyleLst>{fill * 3}</a:fillStyleLst><a:lnStyleLst>' + f'<a:ln w="9525">{fill}</a:ln>' * 3 + "</a:lnStyleLst><a:effectStyleLst>" + "<a:effectStyle><a:effectLst/></a:effectStyle>" * 3 + f"</a:effectStyleLst><a:bgFillStyleLst>{fill * 3}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>"
+    fill = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'; theme = X + '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Juno"><a:themeElements><a:clrScheme name="Juno">' + "".join(f'<a:{n}><a:srgbClr val="{c}"/></a:{n}>' for n, c in (("dk1", "12282C"), ("lt1", "FFFFFF"), ("dk2", "12323A"), ("lt2", "F6F1E4"), ("accent1", "0D6668"), ("accent2", "E2980C"), ("accent3", "6A4C93"), ("accent4", "C8553D"), ("accent5", "4F9D69"), ("accent6", "3B7EA1"), ("hlink", "0D6668"), ("folHlink", "6A4C93"))) + '</a:clrScheme><a:fontScheme name="Juno">' + "".join(f'<a:{n}><a:latin typeface="{face2 if n == "majorFont" else face}"/><a:ea typeface=""/><a:cs typeface=""/></a:{n}>' for n in ("majorFont", "minorFont")) + f'</a:fontScheme><a:fmtScheme name="Juno"><a:fillStyleLst>{fill * 3}</a:fillStyleLst><a:lnStyleLst>' + f'<a:ln w="9525">{fill}</a:ln>' * 3 + "</a:lnStyleLst><a:effectStyleLst>" + "<a:effectStyle><a:effectLst/></a:effectStyle>" * 3 + f"</a:effectStyleLst><a:bgFillStyleLst>{fill * 3}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>"
     with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/>' + f'<Override PartName="/ppt/presentation.xml" ContentType="{P_}presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="{P_}slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="{P_}slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' + "".join(f'<Override PartName="/ppt/slides/slide{i + 1}.xml" ContentType="{P_}slide+xml"/>' for i in range(len(out))) + "</Types>")
+        z.writestr("[Content_Types].xml", X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/>' + f'<Override PartName="/ppt/presentation.xml" ContentType="{P_}presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="{P_}slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="{P_}slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' + "".join(f'<Override PartName="/ppt/slides/slide{i + 1}.xml" ContentType="{P_}slide+xml"/>' for i in range(len(out))) + (f'<Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="{P_}notesMaster+xml"/><Override PartName="/ppt/theme/theme2.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' + "".join(f'<Override PartName="/ppt/notesSlides/notesSlide{i + 1}.xml" ContentType="{P_}notesSlide+xml"/>' for i, t in enumerate(said) if t) if any(said) else "") + "</Types>")
         z.writestr("_rels/.rels", rels([("r1", "officeDocument", "ppt/presentation.xml")])); z.writestr("ppt/theme/theme1.xml", theme)
-        z.writestr("ppt/presentation.xml", X + f'<p:presentation {A}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="m"/></p:sldMasterIdLst><p:sldIdLst>' + "".join(f'<p:sldId id="{256 + i}" r:id="s{i + 1}"/>' for i in range(len(out))) + f'</p:sldIdLst><p:sldSz cx="{W}" cy="{H}"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>')
-        z.writestr("ppt/_rels/presentation.xml.rels", rels([("m", "slideMaster", "slideMasters/slideMaster1.xml"), ("t", "theme", "theme/theme1.xml")] + [(f"s{i + 1}", "slide", f"slides/slide{i + 1}.xml") for i in range(len(out))]))
+        z.writestr("ppt/presentation.xml", X + f'<p:presentation {A}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="m"/></p:sldMasterIdLst>{"<p:notesMasterIdLst><p:notesMasterId r:id=" + chr(34) + "n" + chr(34) + "/></p:notesMasterIdLst>" if any(said) else ""}<p:sldIdLst>' + "".join(f'<p:sldId id="{256 + i}" r:id="s{i + 1}"/>' for i in range(len(out))) + f'</p:sldIdLst><p:sldSz cx="{W}" cy="{H}"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>')
+        z.writestr("ppt/_rels/presentation.xml.rels", rels([("m", "slideMaster", "slideMasters/slideMaster1.xml"), ("t", "theme", "theme/theme1.xml")] + [("n", "notesMaster", "notesMasters/notesMaster1.xml")] * any(said) + [(f"s{i + 1}", "slide", f"slides/slide{i + 1}.xml") for i in range(len(out))]))
         z.writestr("ppt/slideMasters/slideMaster1.xml", X + f'<p:sldMaster {A}>{tree}<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="l"/></p:sldLayoutIdLst></p:sldMaster>'); z.writestr("ppt/slideMasters/_rels/slideMaster1.xml.rels", rels([("l", "slideLayout", "../slideLayouts/slideLayout1.xml"), ("t", "theme", "../theme/theme1.xml")]))
         z.writestr("ppt/slideLayouts/slideLayout1.xml", X + f'<p:sldLayout {A} type="blank">{tree}<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>'); z.writestr("ppt/slideLayouts/_rels/slideLayout1.xml.rels", rels([("m", "slideMaster", "../slideMasters/slideMaster1.xml")]))
-        for i, (x, rel) in enumerate(out): z.writestr(f"ppt/slides/slide{i + 1}.xml", x); z.writestr(f"ppt/slides/_rels/slide{i + 1}.xml.rels", rels([("l", "slideLayout", "../slideLayouts/slideLayout1.xml")] + [("i1", "image", "../media/" + g) for g in rel]))
+        for i, (x, rel) in enumerate(out): z.writestr(f"ppt/slides/slide{i + 1}.xml", x); z.writestr(f"ppt/slides/_rels/slide{i + 1}.xml.rels", rels([("l", "slideLayout", "../slideLayouts/slideLayout1.xml")] + [("i1", "image", "../media/" + g) for g in rel] + [("n1", "notesSlide", f"../notesSlides/notesSlide{i + 1}.xml")] * bool(said[i])))
+        if any(said):  # what the speaker says, under each slide
+            z.writestr("ppt/theme/theme2.xml", theme); z.writestr("ppt/notesMasters/_rels/notesMaster1.xml.rels", rels([("t", "theme", "../theme/theme2.xml")]))
+            z.writestr("ppt/notesMasters/notesMaster1.xml", X + f'<p:notesMaster {A}>{tree}<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:notesMaster>')
+            for i, t in enumerate(said):
+                if not t: continue
+                z.writestr(f"ppt/notesSlides/_rels/notesSlide{i + 1}.xml.rels", rels([("m", "notesMaster", "../notesMasters/notesMaster1.xml"), ("s", "slide", f"../slides/slide{i + 1}.xml")]))
+                z.writestr(f"ppt/notesSlides/notesSlide{i + 1}.xml", X + f'<p:notes {A}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="685800" y="1143000"/><a:ext cx="5486400" cy="3086100"/></a:xfrm></p:spPr></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="685800" y="4400550"/><a:ext cx="5486400" cy="3600450"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>' + "".join(f"<a:p><a:r><a:rPr lang=\"en-US\"/><a:t>{E_(q_)}</a:t></a:r></a:p>" for q_ in t.split("\n")) + '</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>')
         for n, raw in media: z.writestr("ppt/media/" + n, raw)
     return len(out)
 
