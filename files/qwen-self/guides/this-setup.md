@@ -44,8 +44,8 @@ Hold one of your own messages to copy it, or to edit and send it again. The app 
 
 ## The + menu and pictures
 ~ plus add attach photo file screenshot picture video mode chips button upload
-Laptop: Add files (up to 20), Screenshot in 5 seconds (bring up the window you want; it comes with your next message), Add a photo, Make or change a picture, Make a video.
-Phone: Files on your laptop (look around, open, send and save), Shell, Add files, Add a photo, Screenshot of your laptop, Make a video, Make or change a picture.
+Laptop: Add files (up to 20: the newest files, a search by name, or your folders; they are used where they are, nothing is copied; Other window opens the usual file window), Screenshot in 5 seconds (bring up the window you want; it comes with your next message), Add a photo, Make or change a picture, Make a video.
+Phone: Files on your laptop (find one by name or under Newest, tap its + to mark it, then Add to the chat; also open, save and send), Shell, Add files, Add a photo, Screenshot of your laptop, Make a video, Make or change a picture.
 Picture and video are modes: what you write then goes straight to the image model, chips choose square, wide, tall or full length, and Leave this mode goes back.
 
 ## Model and options: every setting of a chat
@@ -68,7 +68,7 @@ Only on the phone: Notifications with Always listen, Open App info for the batte
 ~ laptop page live readings temperature battery learned page tabs memory lessons guide tools planned files browser mail tab
 Laptop: live readings once a second, such as processor, graphics card, memory, temperatures, battery and disk.
 Learned: Memory (facts about the user), Lessons (what was found out about the laptop), Guide (apps with their shortcuts), Tools (what is on in the open chat), Planned (reminders and tasks). Everything there except guide and tools can be deleted.
-Files (phone): the laptop's folders. Open, save to the phone, share, add to a chat, or work in a folder with Code.
+Files (phone): the laptop's folders, with a search by name and the newest files. Open, save to the phone, share, mark with + and add to the chat, or work in a folder with Code.
 Mail (phone tab, or the Qwen Mail window on the laptop): the inbox with Unread and search; Summarise and Reply in a mail; Ask about your mail. Accounts are added on the laptop in Qwen Mail, Accounts.
 
 ## How a request travels from the phone
@@ -140,7 +140,7 @@ When a message clearly asks for a picture or video, the app asks before any mode
 
 ## The phone app
 ~ android app update version apk install pair pairing phone features
-Name: Juno (it was called Qwen until version 2.4), now version 4.9. Parts: Chat, Code, Mail, Laptop, Files; also pictures, videos, voice, and sharing files in both directions. The laptop decides which models and tools there are, so most changes need no app update. Source: ~/QwenSetup/files/phone-app. Updates must be signed with the key in ~/.local/share/qwen-mail-link/android-signing, or they won't install over the old app. Pair a phone in Juno on the laptop (Chat, Code, Laptop) and in Qwen Mail, menu, Phone (Mail).
+Name: Juno (it was called Qwen until version 2.4), now version 4.10. Parts: Chat, Code, Mail, Laptop, Files; also pictures, videos, voice, and sharing files in both directions. The laptop decides which models and tools there are, so most changes need no app update. Source: ~/QwenSetup/files/phone-app. Updates must be signed with the key in ~/.local/share/qwen-mail-link/android-signing, or they won't install over the old app. Pair a phone in Juno on the laptop (Chat, Code, Laptop) and in Qwen Mail, menu, Phone (Mail).
 
 ## Share files between phone and laptop
 ~ send document pdf upload download transfer share save attach file phone laptop both ways

@@ -52,7 +52,8 @@ fun bit(o: JSONObject) = Bit(o.getString("k"), o.optString("text"), o.optString(
 data class Ask(val id: String, val title: String, val what: String, val detail: String, val all: Boolean, val yes: String = "Allow", val no: String = "Don't allow", val more: String = "", val mode: String = "", val bill: String = "")
 data class Llm(val id: String, val name: String, val photos: Boolean, val online: String = "", val room: Int = 0)
 data class Past(val id: String, val title: String, val ts: Long, val folder: String, val path: String, val busy: Boolean, val secret: Boolean = false, val locked: Boolean = false)
-data class Listing(val path: String, val show: String, val up: String, val items: List<Pair<String, Boolean>>, val more: Boolean)
+/** A folder of the laptop, or files that were found there. places: where each found file is, by its name in the list. */
+data class Listing(val path: String, val show: String, val up: String, val items: List<Pair<String, Boolean>>, val more: Boolean, val places: List<String> = emptyList())
 
 /** One tab: its open conversation, choices and unsent message. Both tabs stay live, whichever is in front. */
 class Pane(val m: Model, val code: Boolean) {
@@ -180,7 +181,7 @@ class Pane(val m: Model, val code: Boolean) {
             val q = mutableListOf<Pair<String, Any?>>("mode" to mode, "id" to my, "text" to t, "photo" to p?.let { Base64.encodeToString(it, Base64.NO_WRAP) }, "model" to model, "nonce" to nonce); if (shape.isNotEmpty()) q += "picture" to shape
             if (my == null) q += if (code) listOf("folder" to folder, "ask" to askFirst, "agent" to if (plan) "plan" else "build") else listOf("tools" to JSONArray(tools.toList()), "deep" to deep, "temp" to warm(temp), "ask" to askFirst, "shut" to JSONArray(shut.toList()), "leave" to leave)
             m.voice.hush(); if (p != null) q += "original" to upload()
-            if (d.isNotEmpty()) q += "files" to JSONArray(d.map { x -> m.upload(x.uri!!, x.up, x.name) { progress = it }.put("name", x.name) })
+            if (d.isNotEmpty()) q += "files" to JSONArray(d.map { x -> if (x.uri == null) JSONObject().put("path", x.path) else m.upload(x.uri, x.up, x.name) { progress = it }.put("name", x.name) })
             val r = one("say", *q.toTypedArray()); text = ""; photo = null; docs.removeAll(d); Hub.mine += r.optString("id", my ?: "")
             if (my == null && id == null) { id = r.getString("id"); follow() }
         }
@@ -352,6 +353,15 @@ class Model(val app: Application) : AndroidViewModel(app) {
     // Opens a folder of the laptop.
     fun look(path: String) { looking?.cancel(); filesNote = ""; looking = viewModelScope.launch { try { val r = one("files", "path" to path, "hidden" to hidden)
         files = Listing(r.getString("path"), r.getString("show"), r.getString("up"), r.getJSONArray("items").objects().map { it.getString("name") to it.getBoolean("dir") }, r.getBoolean("more")) } catch (e: Throwable) { filesNote = fail(e) } } }
+    /** Files of the laptop that go with the next message. They are used where they are: nothing is copied to the phone. */
+    val picked = mutableStateListOf<Doc>(); var find by mutableStateOf("")
+    // Marks a file of the laptop for the message, or takes the mark away.
+    fun pick(path: String) { val x = picked.find { it.path == path }; if (x != null) picked.remove(x) else if (picked.size < 20) picked.add(Doc(path.substringAfterLast('/'), 0, path)) else filesNote = "Up to 20 files at once." }
+    // Puts the marked files on the message of the open chat or task, and goes there.
+    fun addPicked() { if (tab > 1) show(0); now.docs.addAll(picked.filter { p -> now.docs.none { it.path == p.path } }.take(20 - now.docs.size)); picked.clear(); find = ""; file = null; filesOpen = false; files = null }
+    // Looks for files by their name, or shows the newest ones.
+    fun seek(words: String) { find = words; looking?.cancel(); filesNote = ""; looking = viewModelScope.launch { try { delay(200); val r = one("files", *(if (words.isBlank()) arrayOf("recent" to true) else arrayOf("find" to words))); val l = r.getJSONArray("items").objects()
+        files = Listing("", r.getString("show"), r.getString("up"), l.map { it.getString("path") to false }, false, l.map { it.getString("where") }) } catch (e: CancellationException) { throw e } catch (e: Throwable) { filesNote = fail(e) } } }
     // Shows a text file of the laptop. Other files open in an app of the phone.
     fun show(path: String) { looking?.cancel(); filesNote = ""; looking = viewModelScope.launch { try { file = one("file", "path" to path) } catch (e: Throwable) { val w = fail(e); if ("text file" in w && sharing) get(path, "open") { filesNote = it } else filesNote = w } } }  // not text: it opens in an app of the phone
     private var left = 0L
