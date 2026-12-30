@@ -131,11 +131,19 @@ def problems(days=7):
         n = [l for l in sh("journalctl", "--user", "-u", s, "--since", f"-{days} days", "-p", "err", "-o", "cat", "--no-pager")[1].splitlines() if l and not l.startswith("-- ")]
         if n: c[f"{s} reported: {n[-1][:160]}"] += len(n)
     return "\n".join(f"- {n}x {w}" + (f" (last {datetime.datetime.fromtimestamp(last[w]):%-d %b %H:%M})" if w in last else "") for w, n in c.most_common(15)) or f"No failures noted in the last {days} days."
-LIVE = re.compile(r"\b(?:which|what|how many|list|installed|have|available)\b.*\bmodels?\b|\bmodels?\b.*\b(?:have|installed|there|loaded)\b|\b(?:now|current(?:ly)?|right now|status|state|running|loaded|version|versions|updated?|disk|space|free|memory|ram|vram|temperature|paired|phones?|busy|waiting|you (?:are|run|made)|are you|who|yourself)\b", re.I)
+LIVE = re.compile(r"\b(?:which|what|how many|list|installed|have|available)\b.*\bmodels?\b|\bmodels?\b.*\b(?:have|installed|there|loaded)\b|\b(?:now|current(?:ly)?|right now|status|state|running|loaded|version|versions|updated?|disk|space|free|memory|ram|vram|temperature|paired|busy|waiting|you (?:are|run|made)|are you|who|yourself)\b", re.I)
 WRONG = re.compile(r"\b(?:fail\w*|error\w*|problem\w*|wrong|broke\w*|issue\w*|improve\w*|better|weak\w*|crash\w*)\b", re.I)
+# A question about who Juno is or what it can do, and not about the model behind it.
+WHO = re.compile(r"\b(?:introduce yourself|(?:brief|tell|show) .{1,30}\babout (?:yourself|you)\b|who are you|what are you\b(?! (?:doing|looking|talking|waiting|working|saying))|describe yourself|what(?:'s| is) your name|what (?:all |else )?(?:can|do) you do\b|(?:your|all (?:the|of your)?) ?(?:\w+ )?(?:features|capabilities|abilities|skills)\b)", re.I)
+GUIDE = BASE + "/guides/this-setup.md"
+def chapter(title):
+    """One chapter of the written guide, as it is."""
+    s = open(GUIDE, encoding="utf8").read(); m = re.search(r"^## " + re.escape(title) + r"\n~.*\n([\s\S]*?)(?=\n## |\Z)", s, re.M); return f"## {title}\n{m[1].strip()}" if m else ""
 def ask(q, most=3800):
     """The answer material for one question: the best parts of the database, with live facts where they matter."""
-    q = re.sub(r"\s+", " ", str(q)).strip()[:300]; found = engine().look_up("setup", q, most); out = [] if found.startswith("Nothing in the guide") else [found]
+    q = re.sub(r"\s+", " ", str(q)).strip()[:300]
+    if WHO.search(q): return "\n\n".join(chapter(t) for t in ("Who you are: Juno", "Everything Juno can do"))
+    found = engine().look_up("setup", q, most); out = [] if found.startswith("Nothing in the guide") else [found]
     if LIVE.search(q) or not out: out.append("LIVE FACTS, read just now. If they differ from the text above, these are right:\n" + facts())
     if WRONG.search(q): out.append("FAILURES IN THE LAST 7 DAYS:\n" + problems())
     return "\n\n".join(out)
