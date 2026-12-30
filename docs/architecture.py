@@ -438,7 +438,7 @@ OUT=R+'/Juno-architecture.pdf'; pages={}
 # Puts the guide together and prints it as a PDF. Finds the page of each chapter for the contents.
 def build():
     toc='<section class="toc"><h1>Contents</h1>'+''.join((f'<p class="pt">Part two: every function in the code</p>' if i==FIRST else '')+f'<a href="#c{i}"><b>{i}</b><span>{m(t)}</span><i>{pages.get(i,"")}</i></a>' for i,t in enumerate(TOC,1))+'</section>'
-    cover=f'<div class="cover">{star}<h1>Juno architecture guide</h1><p>How a private AI assistant on one laptop thinks, sees, clicks, asks and remembers, and why it is built that way.</p><p class="d">29 December 2026, phone app 4.6</p></div>'
+    cover=f'<div class="cover">{star}<h1>Juno architecture guide</h1><p>How a private AI assistant on one laptop thinks, sees, clicks, asks and remembers, and why it is built that way.</p><p class="d">30 December 2026, phone app 4.8</p></div>'
     open('g.html','w').write(f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Juno architecture guide</title><style>{CSS}</style></head><body>{cover}{toc}{"".join(E)}</body></html>')
     subprocess.run(['google-chrome','--headless=new','--disable-gpu','--no-first-run','--user-data-dir='+os.getcwd()+'/prof','--no-pdf-header-footer','--print-to-pdf='+OUT,'file://'+os.getcwd()+'/g.html'],capture_output=True,timeout=170)
     t=subprocess.run(['pdftotext','-layout',OUT,'-'],capture_output=True,text=True).stdout.split('\f')
