@@ -45,6 +45,9 @@ Check everything with `./install.sh check`.
 | Make answers freer or stricter | Under the message box, click the model's name (laptop) or tap the options button (phone), **Style of the answers**: **Creative**, **Balanced** or **Precise**, or set the temperature yourself. |
 | See how full a chat is, and change the limits | Click or tap the small ring with the percentage, or open **Settings**, **Length of chats**: **Context limit** and **Compaction limit**. They count for all chats, on the laptop and the phone. |
 | Send a message to somebody, or to a list of people | Just ask, and name them exactly. Juno asks once, for the first message. The others you named get theirs without a question. Whoever it can't find exactly is left out, and named at the end. |
+| Keep a chat private | The lock: **Privacy** at the top (laptop), or at the bottom right of a new chat (phone). It saves no memories, and is deleted or encrypted when you leave it. |
+| Switch off what Juno can reach | In the same place: online, files and commands, desktop, mail, memories, lessons, or **Everything**. For that chat only. |
+| Give a chat another name | Juno names it by itself after the first answer. **Rename** is in the menu next to the chat. |
 | Work in a terminal together with Juno | The **Shell** button at the top (laptop), or **+**, then **Shell** (phone). Both of you type in the same one. |
 | Read further up while an answer is being written | Scroll up. To follow the newest text again, scroll back down or tap the arrow. |
 | Get a screenshot | Ask for it, or use the plus button. It is saved in Pictures/Screenshots. |

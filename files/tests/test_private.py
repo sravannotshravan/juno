@@ -58,6 +58,7 @@ import time, glob; disk = lambda: sorted(os.path.basename(x) for x in glob.glob(
 before = disk(); t = new(shut=["private"], leave="delete"); i = t.d["id"]; t.d["ms"].append({"role": "user", "content": "the secret word is platypus"}); t.save(); C.Talk.notes(t, {"do": "write", "text": "platypus notes"})
 assert disk() == before and b"platypus" not in everything() and os.path.islink(f"{C.CHATS}/{i}") and os.path.exists(f"{T}/ram/{i}/work.md"); C.op_leave({"id": i}, None, out); assert i not in C.TALKS and not os.path.lexists(f"{C.CHATS}/{i}") and not os.path.exists(f"{T}/ram/{i}")
 # ---- locked when the user leaves: a passphrase first, then sealed on the disk, and only the right words open it
+# Runs something that has to be refused, and gives back the reason.
 def no(f, *a):
     try: f(*a)
     except RuntimeError as e: return str(e)
@@ -90,6 +91,8 @@ C.op_set({"id": i2, "shut": ["private"]}, None, out); assert b"wombat" not in ev
 # ---- a locked chat can be deleted without opening it, and a restart leaves nothing open in memory
 C.op_unlock({"id": i, "pass": "another phrase"}, None, out); C.TALKS.pop(i); C.tidy_private(True); assert not os.path.exists(T + "/ram") and "locked" in no(C.talk, i); C.op_unlock({"id": i, "pass": "another phrase"}, None, out); assert C.talk(i).notes_now() == "platypus notes"; C.op_leave({"id": i}, None, out)
 C.op_delete({"id": i}, None, out); assert not glob.glob(f"{C.CHATS}/{i}*")
+# ---- what the notifications get: that it works, and nothing about what
+t = new(shut=["private"], leave="delete"); t.d["title"] = "Private chat"; t.d["ms"] += [{"role": "user", "content": "x"}, {"role": "tool", "content": "x", "_title": "Searched for platypus", "tool_call_id": "1"}]; t.run = {**run(), "doing": "Searching for platypus", "since": 1}; g = C.going_on(); assert len(g["runs"]) == 1 and "platypus" not in json.dumps(g); t.run = None; C.op_leave({"id": t.d["id"]}, None, out)
 # ---- five wrong tries, then a pause
 for _ in range(5): no(C.vault().open_with, "nope")
 assert "Too many" in no(C.vault().open_with, "another phrase")

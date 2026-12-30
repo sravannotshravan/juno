@@ -507,6 +507,9 @@ const limitBox = () => h('div', { style: 'max-width:420px' }, meter({ get model(
 // The switches of one chat: what it saves, and what Juno may reach. A new chat starts with everything allowed. Each: its key, icon, name, what is said when it is on and when it is off, and its animation.
 const LOCKS = [['memory', 'mark', 'Save memories', 'Lasting facts about you, for all chats.', 'Nothing new is remembered.', 'nomem'], ['lessons', 'book', 'Save lessons', 'What it finds out about this setup.', 'No lesson is written down.', 'nolesson'], ['online', 'world', 'Go online', 'Search, web pages, links and the weather. Search words leave the laptop.', 'Blocked, also for commands and for the browser.', 'offline'],
   ['files', 'folder', 'Files and commands', 'Finds, reads and changes files, and runs commands.', 'Blocked, the shell too.', 'find'], ['screen', 'laptop', 'Desktop', 'Sees this laptop\'s screen, clicks, types, and uses the clipboard and the volume.', 'Blocked.', 'computer'], ['mail', 'mail', 'Mail', 'Reads your mail and writes drafts. Only you can send them.', 'Blocked.', 'mail']]
+// Which tools belong to a switch.
+// shutNow: what is off in this chat. A private one saves no memories and no lessons.
+// isOn: whether Juno may do this in the chat.
 const GROUP = { memory: 'memory', online: 'web', files: 'files', screen: 'screen', mail: 'mail' }, shutNow = p => p.shut.includes('private') ? [...new Set([...p.shut, 'memory', 'lessons'])] : p.shut, isOn = (p, k) => !shutNow(p).includes(k) && (!GROUP[k] || p.tools.includes(GROUP[k]))
 let vaulted = false  // whether there is a passphrase for private chats
 // Asks for the passphrase of private chats, or for a new one. Gives back whether it worked.

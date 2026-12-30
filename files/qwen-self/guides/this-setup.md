@@ -77,7 +77,7 @@ When a message clearly asks for a picture or video, the app asks before any mode
 
 ## The phone app
 ~ android app update version apk install pair pairing phone features
-Name: Juno (it was called Qwen until version 2.4), now version 2.5. Parts: Chat, Code, Mail, Laptop, Files; also pictures, videos, voice, and sharing files in both directions. The laptop decides which models and tools there are, so most changes need no app update. Source: ~/QwenSetup/files/phone-app. Updates must be signed with the key in ~/.local/share/qwen-mail-link/android-signing, or they won't install over the old app. Pair a phone in Juno on the laptop (Chat, Code, Laptop) and in Qwen Mail, menu, Phone (Mail).
+Name: Juno (it was called Qwen until version 2.4), now version 4.8. Parts: Chat, Code, Mail, Laptop, Files; also pictures, videos, voice, and sharing files in both directions. The laptop decides which models and tools there are, so most changes need no app update. Source: ~/QwenSetup/files/phone-app. Updates must be signed with the key in ~/.local/share/qwen-mail-link/android-signing, or they won't install over the old app. Pair a phone in Juno on the laptop (Chat, Code, Laptop) and in Qwen Mail, menu, Phone (Mail).
 
 ## Share files between phone and laptop
 ~ send document pdf upload download transfer share save attach file phone laptop both ways
@@ -203,6 +203,19 @@ Every chat can have one shell: a real terminal on the laptop where both of you t
 Juno's tools for it are shell_run, shell_keys and shell_look (files/bin/qwen-chat-link); the terminal itself is files/bin/juno-shell. If you have typed in it, Juno asks before it uses the shell for the first time in that chat, because it then sees what you typed there. Its commands go through the same questions as run_command, and administrator commands (sudo) are always asked twice. What you type yourself needs no question. Juno doesn't type while you have begun a line. Stop also presses Ctrl+C for a command that Juno began.
 Passwords: Juno can neither see nor type them. When something asks for one, the app says so and you type it into the shell. sudo works only here, not in run_command, and asks for the password each time. In Code, the shell opens in the task's folder and is only for you.
 
+The Shell button shows when something runs in it: a frame, a beating dot, and who started what, such as "Juno: python3".
+
+## Private chats, and the switches for what Juno can reach
+~ private chat incognito secret temporary delete when leaving lock passphrase password fingerprint encrypted privacy switch toggle off offline block online files desktop mail memories lessons
+The lock button opens them: "Privacy" at the top on the laptop, the small lock at the bottom right of a new chat and at the top of an open one on the phone. They count only for that chat, and a new chat starts with everything allowed.
+Private chat: no memories, no lessons, never in the search of other chats, its title stays "Private chat", and notifications on the phone say nothing about it. "Delete when I leave" on: it is never written to the disk and is gone for good when the user opens another chat, closes Juno, or was away for half an hour. Off: it is kept, encrypted, and locks when the user leaves it or after half an hour away. It opens with the passphrase, or on the phone with the fingerprint or the phone's screen lock after the passphrase was typed there once. The first private chat that is kept asks for a new passphrase. A forgotten passphrase can't be recovered: those chats can then only be deleted. After five wrong tries there is a pause.
+Save memories, Save lessons, Go online, Files and commands, Desktop, Mail: each can be switched off, and Everything moves all of them. Off means blocked: Juno doesn't get the tools, the code refuses them, and offline also cuts commands off from the network. An online model can't be used offline. A task planned in such a chat keeps the same blocks.
+Code: SHUT, shut_in, offline, leave, unlock, tidy_private in files/bin/qwen-chat-link; the keys and the sealing are in files/bin/juno-vault. Tests: files/tests/test_private.py. Not in Code mode.
+
+## Titles of chats
+~ title name of the chat rename automatic heading list
+After the first answer Juno gives a new chat a short title that fits, in the language the user wrote in. It takes under a second and never loads a model for it. A name given by the user stays, and a private chat is always called "Private chat". If the chat holds mail or private files, the title comes only from what the user wrote. Code tasks keep the titles from OpenCode. Code: name_it in files/bin/qwen-chat-link, test: files/tests/test_title.py.
+
 ## The chat stays at the newest text
 ~ scroll stuck follow autoscroll newest text jump down arrow lock
 The chat stays at the newest text while it grows. It lets go only when you scroll up yourself, by more than a nudge, and locks again when you come back near the end, tap the arrow or send something. Code: stick in Screens.kt, and stick, follow and buildTalk in app.js.
@@ -257,7 +270,7 @@ To measure: python3 sim/aimpages.py FOLDER draws made-up pages with known places
 
 ## Memory between chats
 ~ remember memories AGENTS.md forget personal facts
-Facts about the user are in ~/.config/opencode/AGENTS.md under "Saved memories", shared by Chat and OpenCode. Lessons about the setup are separate: ~/.local/share/qwen-self/lessons.md, saved with the note tool. Never mix them.
+Facts about the user are in ~/.config/opencode/AGENTS.md under "Saved memories", shared by Chat and OpenCode. Lessons about the setup are separate: ~/.local/share/qwen-self/lessons.md, saved with the note tool. Never mix them. Both can be switched off for one chat, under Privacy.
 
 ## Where the files are
 ~ folders paths location where stored source code scripts config
@@ -311,7 +324,7 @@ Ask "what did we find about the cow plushie?" and Juno searches your earlier cha
 For jobs with more than two files, pages or items Juno keeps a working file (work_notes): the plan, the facts it found and what is done. It is work.md in the chat's own folder and goes when you delete the chat. If Juno forgets to write things down, it is reminded after every third part.
 
 ## The animations while Juno works, and "Show output"
-Under the text, in both apps, the star shows what kind of step is running: browsing the web, using your computer, reading, writing, searching files, drawing a chart, remembering (earlier chats and memories), coding, working in the shell, mail, pictures and more, 24 scenes in all, with the step itself in words. While a model loads, blocks slide into a chip. While you talk, the star rides on a sound wave that follows your voice, above the message box. On the Models page a box fills with the real progress of a download. Writing starts with the first word of an answer, note or document, and Show output has the text as it grows. While it thinks, the star just turns. A scene stays for at least two seconds, because many steps are over in less than one. "Show output" opens what the step brings out: what a command prints while it runs, the text being written, or the result of the last step. It stays open until you hide it. Finished steps are in the line "5 steps so far". With animations switched off in the system, the pictures stand still.
+Under the text, in both apps, the star shows what kind of step is running: browsing the web, using your computer, reading, writing, searching files, drawing a chart, remembering (earlier chats and memories), coding, working in the shell, mail, pictures and more, 28 scenes in all, four of them for the switches under Privacy, with the step itself in words. While a model loads, blocks slide into a chip. While you talk, the star rides on a sound wave that follows your voice, above the message box. On the Models page a box fills with the real progress of a download. Writing starts with the first word of an answer, note or document, and Show output has the text as it grows. While it thinks, the star just turns. A scene stays for at least two seconds, because many steps are over in less than one. "Show output" opens what the step brings out: what a command prints while it runs, the text being written, or the result of the last step. It stays open until you hide it. Finished steps are in the line "5 steps so far". With animations switched off in the system, the pictures stand still.
 
 ## Searching online: SearXNG
 ~ search engine web google duckduckgo exa docker container private searxng online internet

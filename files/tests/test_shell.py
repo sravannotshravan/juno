@@ -56,7 +56,7 @@ assert use("shell_keys", text="x")[0].startswith("!Nothing is running") and use(
 got = []; threading.Thread(target=lambda: (wait(lambda: s_.secret() and any("type it there" in str(m.get("content")) for m in t.d["ms"])), got.append(s_.secret()), s_.user("hunter2\r"))).start(); x, q = use("shell_run", command="read -s -p 'Password: ' P; echo; echo ${#P} letters"); assert got == [True] and "7 letters" in x and "hunter2" not in x and any("type it there" in str(m.get("content")) for m in t.d["ms"]), (got, x)
 s_.user("read -s -p 'Password: ' P\r"); wait(s_.secret); assert use("shell_keys", text="guess", keys="enter")[0].startswith("!The program asks for a password") and use("shell_run", command="ls")[0].startswith("!"); s_.user(key="ctrl+c"); wait(s_.free)
 # the user comes first: a line they have begun is left alone, also when they begin it during the question
-s_.user("rm -rf "); time.sleep(.1); assert "just typing" in use("shell_run", command="ls")[0]; s_.user(key="ctrl+u"); assert not use("shell_run", command="ls")[0].startswith("!")
+s_.user("rm -rf "); time.sleep(.1); assert "just typing" in use("shell_run", command="ls")[0]; s_.user(key="ctrl+u"); assert not use("shell_run", command="pwd")[0].startswith("!")
 x, q = use("shell_run", ok=(lambda: s_.user("echo mine"),), command="export C=1"); assert "just typing" in x; s_.user("\r"); wait(lambda: "\nmine" in s_.term.text()); wait(s_.free)
 x, q = use("shell_run", ok=(lambda: (s_.user("sleep 3\r"), wait(lambda: s_.running() == "sleep")),), command="export C=1"); assert "still running" in x; x, q = use("shell_keys", ok=(False,), keys="ctrl+c"); assert q == ["Type into the shell"]; s_.user(key="ctrl+c"); wait(s_.free)  # ending what the user began is asked
 # Stop ends the command that Juno began, and leaves the shell open
@@ -70,7 +70,7 @@ x, q = use("shell_run", command="for i in 1 2 3; do echo tick $i; sleep .3; done
 u = C.Talk({**t.d, "id": "2" * 16, "ms": []}); u.d.pop("_shell", None); C.TALKS["2" * 16] = u; o = C.shell_of("2" * 16); o.user("echo private\r"); time.sleep(.3); asked.clear(); answers[:] = [False]
 try: u.tool("shell_look", {}, r); raise SystemExit("not asked")
 except C.Refused: assert asked[0][0] == "Use the shell together with you"
-answers[:] = []; assert "private" in u.tool("shell_look", {}, r)[0]; asked.clear(); u.tool("shell_run", {"command": "ls"}, r); assert not asked; u.d["ms"].append({"role": "tool", "_mail": True, "content": "x", "tool_call_id": "1"}); u.tool("shell_run", {"command": "ls"}, r); assert asked
+answers[:] = []; assert "private" in u.tool("shell_look", {}, r)[0]; asked.clear(); u.tool("shell_run", {"command": "pwd"}, r); assert not asked; u.d["ms"].append({"role": "tool", "_mail": True, "content": "x", "tool_call_id": "1"}); u.tool("shell_run", {"command": "ls"}, r); assert asked
 # the apps: both see the same, only changes are sent, and an AI at the screen can't type here
 class Out:
     # Collects what is sent.
