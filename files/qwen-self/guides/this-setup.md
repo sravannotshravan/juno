@@ -23,7 +23,7 @@ Mail: says what needs you, finds mail, writes replies. It sends only after two O
 Pictures and videos: makes and changes pictures, makes short videos, from words or a photo.
 Remembers: facts about you for all chats, finds earlier chats by meaning, keeps notes on big jobs, reminders and tasks that repeat, like the news every weekday at 8.
 Privacy: private chats that are deleted or encrypted when you leave; switches that block online, files, desktop, mail, memories and lessons for a chat; money, deleting, sending and private details are asked twice.
-The app: talk instead of type, answers read aloud, questions as notifications with buttons, a live notification with the current step, a fingerprint lock on the phone, an animation for each kind of work, Show output, titles by itself, a meter for how full a chat is, styles from Creative to Precise, live readings of the laptop.
+The app: talk instead of type, answers read aloud, questions as notifications with buttons, a live notification with the current step, a fingerprint lock for private chats, and for the whole phone app if wanted, an animation for each kind of work, Show output, titles by itself, a meter for how full a chat is, styles from Creative to Precise, live readings of the laptop.
 Models: pick, load, unload, download and delete models; a test bench that compares how well they use the screen; your own API keys for online ones.
 Itself: explains how it works, looks up what went wrong, and can improve its own setup in Code after your OK.
 
@@ -40,7 +40,7 @@ Colours: Juno has no switch for light and dark. It follows the laptop's setting,
 At the bottom, from the left: the menu (three lines); + to add things; the sliders with the model's name for Options; on the right the small lock for Privacy in a new chat, or New in an open one. Above them the message box, with the microphone and Send next to each other.
 At the top of an open chat: a lock with signs of what is switched off, the shell sign when the chat has a shell (it shows what runs), and the ring of the context meter. Back leaves the chat.
 Menu: the chats by day with three dots for Rename and Delete, Search chats, New chat, then Laptop, Files, Learned, Mail and Settings, and the switch Chat or Code. A badge says where your OK is needed.
-Hold one of your own messages to copy it, or to edit and send it again. The app locks after a minute in the background and opens with the fingerprint or the phone's screen lock. Text, photos and files can be shared to Juno from other apps.
+Hold one of your own messages to copy it, or to edit and send it again. The app opens without a fingerprint, unless the user switches on Settings, Privacy, Fingerprint when Juno opens: it then asks at the start and after a minute away. Locked private chats always ask, and so does the app after a minute away while a private chat is open. Text, photos and files can be shared to Juno from other apps.
 
 ## The + menu and pictures
 ~ plus add attach photo file screenshot picture video mode chips button upload
@@ -62,7 +62,7 @@ Under an answer: Copy, Read aloud, Answer again (only if it used no tools), and 
 ~ settings page models test bench phone access pairing screen control api keys notifications always listen length of chats disconnect
 Length of chats: the context limit and the compaction limit, for all chats. Models: what is loaded, Load, Unload, Load when the laptop starts, Get another model, delete. Test bench: the model to test or all, how many tasks, On screen or Silent, Start the test, and the Scoreboard. Your own API keys: Add a key.
 Only on the laptop, Phone: Phone access (on or off), Pair a phone (shows a QR code: scan it in the Juno app on the phone, or copy the code and paste it there; it works once, for 5 minutes), the paired phones with Remove, and Screen control (pick the screens, turn on Allow Remote Interaction, click Share).
-Only on the phone: Notifications with Always listen, Open App info for the battery setting, and Disconnect this phone.
+Only on the phone: Notifications with Always listen, Open App info for the battery setting, Privacy with Fingerprint when Juno opens (off at first; switching it on or off asks for the fingerprint), and Disconnect this phone.
 
 ## The pages Laptop, Learned, Files and Mail
 ~ laptop page live readings temperature battery learned page tabs memory lessons guide tools planned files browser mail tab
@@ -140,7 +140,7 @@ When a message clearly asks for a picture or video, the app asks before any mode
 
 ## The phone app
 ~ android app update version apk install pair pairing phone features
-Name: Juno (it was called Qwen until version 2.4), now version 4.10. Parts: Chat, Code, Mail, Laptop, Files; also pictures, videos, voice, and sharing files in both directions. The laptop decides which models and tools there are, so most changes need no app update. Source: ~/QwenSetup/files/phone-app. Updates must be signed with the key in ~/.local/share/qwen-mail-link/android-signing, or they won't install over the old app. Pair a phone in Juno on the laptop (Chat, Code, Laptop) and in Qwen Mail, menu, Phone (Mail).
+Name: Juno (it was called Qwen until version 2.4), now version 4.11. Parts: Chat, Code, Mail, Laptop, Files; also pictures, videos, voice, and sharing files in both directions. The laptop decides which models and tools there are, so most changes need no app update. Source: ~/QwenSetup/files/phone-app. Updates must be signed with the key in ~/.local/share/qwen-mail-link/android-signing, or they won't install over the old app. Pair a phone in Juno on the laptop (Chat, Code, Laptop) and in Qwen Mail, menu, Phone (Mail).
 
 ## Share files between phone and laptop
 ~ send document pdf upload download transfer share save attach file phone laptop both ways

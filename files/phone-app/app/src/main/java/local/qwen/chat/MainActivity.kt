@@ -262,7 +262,12 @@ class Model(val app: Application) : AndroidViewModel(app) {
     fun needVault(then: () -> Unit) { if (vaulted) { then(); return }; val may = finger != null
         phrase = Phrase("A passphrase for private chats", "Private chats that you keep are encrypted on your laptop. They open only with this passphrase" + (if (may) ", or with your fingerprint on this phone" else "") + ". It can't be recovered: without it, they stay closed for ever.", true) { w -> val r = one("vault", "pass" to w, "enroll" to may); r.optString("secret").let { if (it.isNotEmpty()) link.store["vault"] = it }; vaulted = true; then() } }
     val link = Hub.link(app); val set = app.getSharedPreferences("choices", 0)
-    var paired by mutableStateOf(link.laptop != null); var locked by mutableStateOf(true); var busy by mutableStateOf(false); var note by mutableStateOf("")
+    /** Whether the whole app asks for the fingerprint when it opens. Off unless the user wants it: private chats have a lock of their own. */
+    var guarded by mutableStateOf(set.getBoolean("guarded", false)); private set
+    // Switches that on or off, after the fingerprint or the phone's screen lock, and remembers it.
+    fun guard(on: Boolean) { val ask = finger; if (ask == null) { Toast.makeText(app, "Set up a screen lock on this phone first", Toast.LENGTH_LONG).show(); return }
+        ask(if (on) "Switch the app lock on" else "Switch the app lock off") { ok -> if (ok) { guarded = on; set.edit().putBoolean("guarded", on).apply() } } }
+    var paired by mutableStateOf(link.laptop != null); var locked by mutableStateOf(guarded); var busy by mutableStateOf(false); var note by mutableStateOf("")
     val chat = Pane(this, false); val code = Pane(this, true); val watch = Watch(this); val brains = Brains(this); val bench = Bench(this); val voice = Voice(this); var tab by mutableIntStateOf(set.getInt("tab", 0)); val now get() = if (tab == 1) code else chat
     /** The context limit and the compaction limit. They count for all chats. 0: as it comes. */
     var limit by mutableIntStateOf(0); private set; var buffer by mutableFloatStateOf(0f); private set
@@ -369,7 +374,7 @@ class Model(val app: Application) : AndroidViewModel(app) {
     fun away() { visible = false; voice.quiet(); left = SystemClock.elapsedRealtime(); Hub.away(); rest() }
     // The app is open again: locks after a minute, and connects anew after a longer pause.
     fun back() { visible = true; Hub.back(app); val gone = if (left > 0) SystemClock.elapsedRealtime() - left else 0; left = 0  // counted once: turning the phone starts the screen again without having left
-        if (gone > 60_000) locked = true
+        if (gone > 60_000 && (guarded || chat.secret)) locked = true  // an open private chat is covered in any case
         if (gone > 20_000 && !chat.working && !code.working && !chat.sending && !code.sending && moving.isEmpty()) { link.drop(); Hub.again(app); chat.again(); code.again() } else if (gone > 20_000 && !Hub.busy) Hub.again(app) }
 }
 
@@ -400,14 +405,14 @@ class MainActivity : ComponentActivity() {
     override fun onStop() { super.onStop(); if (!isChangingConfigurations) { m.away(); mail.away() } }
     // The window is in sight.
     override fun onStart() { super.onStart(); m.back(); mail.back() }
-    // The window can be used. Asks for the fingerprint if the app is locked.
-    override fun onResume() { super.onResume(); if ((m.paired || mail.paired) && m.locked) unlock() }
+    // The window can be used. Asks for the fingerprint if it is locked, and otherwise gets the models and chats at the start.
+    override fun onResume() { super.onResume(); if ((m.paired || mail.paired) && m.locked) unlock() else if (m.paired && !m.locked && m.models.isEmpty()) { m.hello(); m.now.history() } }
     // Asks for the fingerprint or the phone's code, if the phone has one.
     private fun unlock() {
         if (asking) return
         val done = { m.locked = false; if (m.paired) { if (m.models.isEmpty()) m.hello(); m.now.history() } }
         if (!getSystemService(KeyguardManager::class.java).isDeviceSecure) { done(); return }
-        finger("Unlock Juno") { if (it) done() }
+        finger(if (m.guarded) "Unlock Juno" else "A private chat is open") { if (it) done() }
     }
     // Asks for the fingerprint or the phone's code, and tells whether it was right.
     private fun finger(title: String, then: (Boolean) -> Unit) {
