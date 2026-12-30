@@ -106,7 +106,7 @@ val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHe
     if (privacy) ModalBottomSheet({ privacy = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { Locks(m) }
     if (add) ModalBottomSheet({ add = false }, sheetState = rememberModalBottomSheetState(true)) { Column(Modifier.padding(bottom = 16.dp)) {
         val row = @Composable { icon: Int, t: String, d: String, on: Boolean, go: () -> Unit -> ListItem({ Text(t, color = if (on) Color.Unspecified else soft) }, Modifier.clickable(on) { add = false; go() }, supportingContent = { Text(d) }, leadingContent = { Icon(icon, null) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent)) }
-        row(R.drawable.ic_folder, "Files on your laptop", "Add them to this chat, open, save or send them.", m.shape.isEmpty()) { all.filesOpen = true; all.look(if (m.code) m.folder else all.home) }
+        row(R.drawable.ic_folder, "Files on your laptop", "Add them to this chat, open, save or send them.", m.shape.isEmpty()) { all.filesOpen = true; if (m.code) all.look(m.folder) else all.seek("") }
         if (!m.code || m.id != null) row(R.drawable.ic_shell, "Shell", "A real terminal on your laptop. You and Juno can both type in it.", true) { m.openShell() }
         if (all.sharing) row(R.drawable.ic_file, "Add files", "Documents or anything else from this phone, up to 20.", m.shape.isEmpty()) { docs.launch(arrayOf("*/*")) }
         if (all.models.find { it.id == m.model }?.photos == true) row(R.drawable.ic_photo, "Add a photo", if (m.shape.isEmpty()) "From this phone, for the model to look at." else "From this phone, to change it or bring it to life.", true) { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
