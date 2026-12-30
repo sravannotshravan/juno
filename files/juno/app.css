@@ -120,6 +120,6 @@ dialog{border:0;border-radius:10px;background:var(--up);color:var(--ink);padding
 @media(max-width:760px){.shell{margin:0 10px 10px}.shb{padding:6px 10px}}
 /* what is switched off in a chat, and the shell while something runs in it */
 .lk{position:relative;display:inline-flex;flex:none;color:var(--soft)}.lk .i{width:18px;height:18px}.lk .i+.i{position:absolute;inset:0;opacity:0;color:var(--gold);transition:opacity .2s}.lk.cut .i+.i{opacity:1}.lk.cut .i:first-child{opacity:.55}.lk.lit{color:var(--gold)}
-.locks .opt{display:flex;align-items:center;gap:12px}.locks .opt>div{flex:1}.locks>div:first-child{padding:2px 8px 6px;min-width:0}.lockb{display:inline-flex;align-items:center;gap:6px}.lockb[hidden]{display:none}
+.locks .opt{display:flex;align-items:center;gap:12px}.locks .opt>div{flex:1}.locks>div:first-child{position:sticky;top:-8px;z-index:1;background:var(--pop,var(--up));padding:2px 8px 6px;min-width:0}.lockb{display:inline-flex;align-items:center;gap:6px}.lockb[hidden]{display:none}
 .shb.run{box-shadow:inset 0 0 0 1.5px var(--gold)}.shb.run i{animation:beat 1.4s ease-in-out infinite}.shb span{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}@keyframes beat{50%{transform:scale(1.6);opacity:.45}}@media(prefers-reduced-motion:reduce){.shb.run i{animation:none}}
 .past .row .lk{margin-right:6px;vertical-align:-3px}.past .row .lk .i{width:15px;height:15px}
