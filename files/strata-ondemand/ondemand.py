@@ -16,6 +16,15 @@ PORT, UPSTREAM = int(os.environ.get("ONDEMAND_PORT", "8090")), ("127.0.0.1", 808
 COMFY = int(os.environ.get("ONDEMAND_COMFY_PORT", "8188"))
 PATIENCE = 1800  # seconds a prompt waits for its turn
 IDLE = float(os.environ.get("ONDEMAND_IDLE_MINUTES", "15")) * 60
+def boot_cfg():
+    try:
+        with open(BOOT) as f: d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+def idle_seconds():
+    v = boot_cfg().get("idle")
+    return min(1440, v) * 60 if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 1 else IDLE
+def idle_first(): return bool(boot_cfg().get("idle_first", False))
 STRATA = os.path.expanduser("~/.local/bin/strata")
 LLAMA, UNIT = os.path.expanduser("~/.local/share/llama/current/llama-server"), "llama-ondemand.service"
 HERE = os.path.dirname(os.path.abspath(__file__)); MODELS, OWN, BOOT = (os.path.join(HERE, f) for f in ("models.json", "own.json", "boot.json"))  # own.json: models the user added in Juno. boot.json: the one to load when the laptop starts
@@ -371,13 +380,15 @@ def preload():
 
 # Runs all the time in the background and unloads a model that nobody has used for a while.
 def idle_watch():
-    global owned
+    global owned, kept
     while True:
-        time.sleep(min(30, IDLE / 2))
+        wait = idle_seconds(); first = idle_first()
+        time.sleep(min(30, wait / 2))
         with cv:
-            if owned and not kept and not active and not images and not line and time.monotonic() - last_use > IDLE:
+            wait = idle_seconds(); first = idle_first()
+            if owned and (not kept or first) and not active and not images and not line and time.monotonic() - last_use > wait:
                 log("idle")
-                try: unload()
+                try: unload(); kept = False
                 except Refused as e: log(e)
 
 CALM = 600  # seconds the laptop stays awake after the last prompt: a coding task may run commands between two prompts
@@ -430,7 +441,9 @@ class H(BaseHTTPRequestHandler):
         if self.path.rstrip("/") in ("/v1/models", "/models"):
             up = get_ids(UPSTREAM[1])
             return self.send(200, {"object": "list", "data": [{"id": m, "object": "model", "owned_by": "strata", "status": {"value": "loaded" if m in up else "unloaded"}} for m in presets()]})
-        if self.path == "/state": return self.send(200, {"answers": active, "pictures": images, "waiting": len(line), "loaded": get_ids(UPSTREAM[1]), "loading": loading, "unloading": leaving, "stays": kept, "goes": max(0, round(IDLE - (time.monotonic() - last_use))) if owned and not kept and not active and not images and not line else None})
+        if self.path == "/state":
+            wait, first = idle_seconds(), idle_first()
+            return self.send(200, {"answers": active, "pictures": images, "waiting": len(line), "loaded": get_ids(UPSTREAM[1]), "loading": loading, "unloading": leaving, "stays": kept and not first, "goes": max(0, round(wait - (time.monotonic() - last_use))) if owned and (not kept or first) and not active and not images and not line else None})
         self.send(404, {"error": {"message": "Not found."}})
 
     def picture(self):

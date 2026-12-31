@@ -120,6 +120,10 @@ s = says(loading=one, waiting=2); ok("the one that loads doesn't count as waitin
 says(loaded=[one], answers=1); no("loading while one works", "working now", m.switch, "builtin"); says(); no("one that isn't here", "not here", m.switch, "nothing"); m.switch(one); ok("loading goes through the lock", LOADS[-1] == ("/load", {"model": one}))
 FAIL[0] = "It did not fit."; m.switch(one); ok("why it failed", m.state()["trouble"] == "It did not fit."); FAIL[0] = ""; ok("forgotten when another is there", says(loaded=["builtin"])["trouble"] is None)
 m.boot(one); ok("the one for the start", says()["boot"] == one); no("a start with one that isn't here", "not here", m.boot, "nothing")
+ok("default idle settings", says()["idle"] == 15 and says()["idle_first"] is False)
+m.idle(30, True); s = says(); ok("idle settings saved", s["idle"] == 30 and s["idle_first"] is True and s["boot"] == one)
+m.boot(None); s = says(); ok("changing boot preserves idle settings", s["boot"] is None and s["idle"] == 30 and s["idle_first"] is True)
+m.boot(one); no("idle below 1", "between 1 and 1440", m.idle, 0); no("idle above 1440", "between 1 and 1440", m.idle, 1441); no("idle bool refused", "between 1 and 1440", m.idle, True)
 
 # ---------- deleting ----------
 says(loaded=[one]); no("deleting a loaded one", "Unload it first", m.remove, one); says(loading=one); no("deleting one that is loading", "Unload it first", m.remove, one); says()

@@ -2525,8 +2525,8 @@ def op_models(q, dev, out):
     l = local_models(); eyes = [m["id"] for m in l if m["photos"]]; o = LLM.own()
     out.put({"t": "ok", **LLM.state(), "models": [{"id": m["id"], "name": m["name"], "photos": m["photos"], "added": m.get("added", False), "gone": len(l) > 1, "strata": False, "size": LLM.weight(m["id"]) or o.get(m["id"], {}).get("size", 0), "eyes": eyes == [m["id"]]} for m in l]})
 def op_model_do(q, dev, out):
-    """Load, unload, which one to load at the start, delete one, or stop a download, go on with it, or put it away."""
-    {"load": lambda: LLM.switch(q.get("model")), "unload": LLM.unload, "boot": lambda: LLM.boot(q.get("model")), "remove": lambda: LLM.remove(q.get("model")), "stop": LLM.stop, "resume": LLM.resume, "drop": LLM.drop}[q.get("do")](); changed(); out.put({"t": "ok"})
+    """Load, unload, which one to load at the start, idle timeout, delete one, or stop a download, go on with it, or put it away."""
+    {"load": lambda: LLM.switch(q.get("model")), "unload": LLM.unload, "boot": lambda: LLM.boot(q.get("model")), "idle": lambda: LLM.idle(q.get("idle"), q.get("idle_first")), "remove": lambda: LLM.remove(q.get("model")), "stop": LLM.stop, "resume": LLM.resume, "drop": LLM.drop}[q.get("do")](); changed(); out.put({"t": "ok"})
 # Request: the lists of models that can be downloaded.
 def op_hub(q, dev, out):
     if q.get("kind") == "strata": out.put({"t": "ok", "strata": LLM.strata()}); return

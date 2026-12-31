@@ -42,8 +42,8 @@ class Brains(private val m: Model) {
             val s = r.optJSONObject("job")?.word("state") ?: ""; if (was != null && was != s && s == "done") m.hello(); was = s
             val k = r.getJSONArray("models").objects().joinToString { it.getString("id") } + (s == "done"); if (k != seen) { seen = k; pick(kind) }
         } catch (e: Throwable) { val w = m.fail(e); if ("needs an update" in w) { old = true; d = null; note = "" } else if (note.isEmpty() || net) { note = w; net = true } } }
-    // Loads, unloads or deletes a model, or picks the one for the start.
-    fun go(what: String, model: String? = null) { if (busy) return; busy = true; note = ""; m.viewModelScope.launch { try { try { m.one("model_do", *listOfNotNull("do" to what, model?.let { "model" to it }).toTypedArray()) } catch (e: Throwable) { fail(e) }; load() } finally { busy = false } } }
+    // Loads, unloads or deletes a model, picks the one for the start, or changes idle unload settings.
+    fun go(what: String, model: String? = null, idle: Int? = null, idleFirst: Boolean? = null) { if (busy) return; busy = true; note = ""; m.viewModelScope.launch { try { try { m.one("model_do", *listOfNotNull("do" to what, model?.let { "model" to it }, idle?.let { "idle" to it }, idleFirst?.let { "idle_first" to it }).toTypedArray()) } catch (e: Throwable) { fail(e) }; load() } finally { busy = false } } }
     // Starts a download.
     fun fetch(g: Get) { get = null; note = ""; m.viewModelScope.launch { try { m.one("hub_get", *g.q); load(); started++ } catch (e: Throwable) { fail(e) } } }
     // Shows the versions of a model that can be downloaded.
@@ -83,7 +83,7 @@ private val small @Composable get() = MaterialTheme.typography.bodySmall
         Text(g.title, fontWeight = FontWeight.Bold); Text("${gb(g.size)} from Hugging Face. ${gb(d?.optLong("free") ?: 0)} are free on this laptop, and 25 GB have to stay free."); if (g.extra.isNotEmpty()) Text(g.extra, color = soft) } }) } }
 
 /** What is loaded, and the models that are on the laptop. */
-@Composable private fun Here(b: Brains, d: JSONObject) { val now = d.word("now"); val free = now == "idle" || now == "none"; val up = d.word("loaded"); val new = d.word("loading"); val l = d.getJSONArray("models").objects(); var gone by remember { mutableStateOf<JSONObject?>(null) }; var open by remember { mutableStateOf(false) }
+@Composable private fun Here(b: Brains, d: JSONObject) { val now = d.word("now"); val free = now == "idle" || now == "none"; val up = d.word("loaded"); val new = d.word("loading"); val l = d.getJSONArray("models").objects(); var gone by remember { mutableStateOf<JSONObject?>(null) }; var open by remember { mutableStateOf(false) }; var idleOpen by remember { mutableStateOf(false) }; var idlePick by remember { mutableStateOf(false) }
     val name = { i: String -> l.find { it.getString("id") == i }?.word("name") ?: i }; val bad = d.word("trouble")
     Surface(Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), MaterialTheme.colorScheme.surfaceContainerHigh) { Row(Modifier.padding(18.dp, 16.dp), Arrangement.spacedBy(16.dp)) {
         Star(28.dp, Modifier.alpha(if (now == "none") .35f else 1f), turning = now in setOf("loading", "unloading", "working", "picture"))
@@ -96,10 +96,24 @@ private val small @Composable get() = MaterialTheme.typography.bodySmall
         Line(m.word("name"), listOfNotNull(if (m.optBoolean("photos")) "Sees photos" else "Text only", if (size > 0) gb(size) else null, if (m.optBoolean("added")) "added by you" else null).joinToString(", ")) {
             if (on || i == new) Text(if (on) "Loaded" else "Loading", Modifier.padding(horizontal = 8.dp), color = soft) else FilledTonalButton({ b.go("load", i) }, Modifier.semantics { contentDescription = "Load ${m.word("name")}" }, enabled = free) { Text("Load") }
             if (m.optBoolean("gone")) IconButton({ gone = m }, enabled = !on && i != new) { androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_delete), "Delete ${m.word("name")}", tint = if (!on && i != new) soft else soft.copy(alpha = .4f)) } } }
-    Column(Modifier.padding(top = 8.dp)) { Text("Load when the laptop starts", style = MaterialTheme.typography.titleSmall); Text("It is ready when you sign in, and stays until you first use it. It takes memory from the start, about 14 GB for Qwen4-35B.", style = small, color = soft)
+    Column(Modifier.padding(top = 8.dp)) { Text("Load when the laptop starts", style = MaterialTheme.typography.titleSmall); Text("It is ready when you sign in. It takes memory from the start, about 14 GB for Qwen4-35B.", style = small, color = soft)
         val boot = d.word("boot").takeIf { x -> l.any { it.getString("id") == x } } ?: ""; Box(Modifier.padding(top = 6.dp)) {
             OutlinedButton({ open = true }, Modifier.fillMaxWidth().semantics { contentDescription = "Load when the laptop starts: " + if (boot.isEmpty()) "None" else name(boot) }, shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(14.dp, 10.dp)) { Text(if (boot.isEmpty()) "None" else name(boot), Modifier.weight(1f)); androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_right), null, Modifier.rotate(90f)) }
             DropdownMenu(open, { open = false }) { (listOf("" to "None") + l.map { it.getString("id") to it.word("name") }).forEach { (i, n) -> DropdownMenuItem({ Text(n) }, { open = false; if (i != boot) b.go("boot", i) }, Modifier.semantics { selected = i == boot }, trailingIcon = { if (i == boot) Icon(R.drawable.ic_check, null) }) } } } }
+    val idle = d.optInt("idle", 15).coerceIn(1, 1440); val idleFirst = d.optBoolean("idle_first", false)
+    Column(Modifier.padding(top = 8.dp)) { Text("Unload when idle", style = MaterialTheme.typography.titleSmall); Text("Minutes without use before a loaded model is unloaded. Default is 15 minutes.", style = small, color = soft)
+        val choices = (listOf(5, 10, 15, 30, 60, 120) + idle).distinct().sorted()
+        Box(Modifier.padding(top = 6.dp)) {
+            OutlinedButton({ idleOpen = true }, Modifier.fillMaxWidth().semantics { contentDescription = "Unload when idle: $idle min" }, shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(14.dp, 10.dp)) { Text("$idle min", Modifier.weight(1f)); androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_right), null, Modifier.rotate(90f)) }
+            DropdownMenu(idleOpen, { idleOpen = false }) {
+                choices.forEach { n -> DropdownMenuItem({ Text("$n min") }, { idleOpen = false; if (n != idle) b.go("idle", idle = n) }, Modifier.semantics { selected = n == idle }, trailingIcon = { if (n == idle) Icon(R.drawable.ic_check, null) }) }
+                DropdownMenuItem({ Text("Custom…") }, { idleOpen = false; idlePick = true }) } } }
+    Row(Modifier.fillMaxWidth().clickable { b.go("idle", idleFirst = !idleFirst) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(idleFirst, { b.go("idle", idleFirst = it) })
+        Column(Modifier.weight(1f)) { Text("Use this time for the first use too", style = MaterialTheme.typography.titleSmall); Text("When checked, a model loaded when the laptop starts also unloads after this time if unused. When unchecked, it waits indefinitely for its first prompt.", style = small, color = soft) } }
+    if (idlePick) { var txt by remember(idle) { mutableStateOf(idle.toString()) }; val v = txt.trim().toIntOrNull(); val ok = v != null && v in 1..1440
+        AlertDialog({ idlePick = false }, { TextButton({ idlePick = false; b.go("idle", idle = v) }, enabled = ok) { Text("Save") } }, dismissButton = { TextButton({ idlePick = false }) { Text("Cancel") } }, title = { Text("Unload when idle") }, text = {
+            OutlinedTextField(txt, { s -> txt = s.filter { it.isDigit() } }, label = { Text("Minutes (1 to 1440)") }, singleLine = true, isError = txt.isNotEmpty() && !ok, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.KeyboardType.Number)) }) }
     gone?.let { m -> val n = m.word("name"); val go = { b.go("remove", m.getString("id")) }
         Sure("Delete this model?", "$n and its files, ${gb(m.optLong("size"))}, are deleted from this laptop. This can't be undone, but you can download it again." + if (m.optBoolean("eyes")) "\n\nIt is the only model here that sees pictures. Without it, Juno can't use the screen or look at photos." else "", "Delete", { gone = null }, go) } }
 

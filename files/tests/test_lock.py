@@ -23,6 +23,9 @@ if loaded[0] != "pictures" or m.images: bad.append("not unloaded, or still marke
 import json, tempfile
 d = tempfile.mkdtemp(); os.environ["XDG_RUNTIME_DIR"] = d; m.BOOT = d + "/boot.json"; json.dump({"model": "b"}, open(m.BOOT, "w")); m.preload()
 if loaded[0] != "b" or not m.kept or m.active: bad.append("not preloaded")
+if m.idle_seconds() != m.IDLE or m.idle_first(): bad.append("wrong idle defaults")
+json.dump({"model": "b", "idle": 5, "idle_first": True}, open(m.BOOT, "w"))
+if m.idle_seconds() != 300 or not m.idle_first(): bad.append("idle config ignored")
 load("a"); m.preload()
 if loaded[0] != "a": bad.append("preloaded twice")
 sys.exit("; ".join(sorted(set(bad))) if bad else 0)

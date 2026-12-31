@@ -41,11 +41,14 @@ def ask(path, body=None, timeout=20):
     except OSError: raise RuntimeError("The service that runs the models is not answering.")
 
 # ---------- what is here ----------
+def idle_cfg():
+    d = load(BOOT, {}); v = d.get("idle")
+    return {"idle": int(round(min(1440, v))) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 1 else 15, "idle_first": bool(d.get("idle_first", False))}
 def state():
     """What the lock is doing: the loaded model, whether it works or waits, and when it goes."""
     s = ask("/state", timeout=6); up = (s.get("loaded") or [None])[0]; new = s.get("loading")
     return {"loaded": up, "loading": new, "now": "loading" if new else "unloading" if s.get("unloading") else "picture" if s.get("pictures") else "working" if s.get("answers") else "idle" if up else "none", "waiting": max(0, s.get("waiting", 0) - bool(new)), "goes": s.get("goes"), "stays": bool(s.get("stays")),  # the one that loads is still in the line itself
-            "boot": load(BOOT, {}).get("model"), "job": job(), "trouble": None if up or new else BAD.get("load"), "free": shutil.disk_usage(HOME).free}
+            "boot": load(BOOT, {}).get("model"), **idle_cfg(), "job": job(), "trouble": None if up or new else BAD.get("load"), "free": shutil.disk_usage(HOME).free}
 def switch(model):
     """Loads a model in the background: it takes up to a minute, and the page shows how it is going."""
     s = ask("/state", timeout=6)
@@ -62,7 +65,15 @@ def unload(): BAD.clear(); ask("/unload", {}, 200)
 # Picks the model that is loaded when the laptop starts, or none.
 def boot(model):
     if model and model not in [m["id"] for m in ask("/v1/models")["data"]]: raise RuntimeError("That model is not here.")
-    save(BOOT, {"model": model or None})
+    save(BOOT, {**load(BOOT, {}), "model": model or None})
+# Changes the idle unload time (in minutes) and whether it also applies before the first use.
+def idle(minutes=None, first=None):
+    d = load(BOOT, {})
+    if minutes is not None:
+        if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or not (1 <= minutes <= 1440): raise RuntimeError("Idle time must be between 1 and 1440 minutes.")
+        d["idle"] = int(round(minutes))
+    if first is not None: d["idle_first"] = bool(first)
+    save(BOOT, d)
 def builtin():
     """The models that came with the setup. Nothing that is added may take one of their names."""
     return load(DIR + "/models.json", {})
