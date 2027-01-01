@@ -205,6 +205,7 @@ def config(t):
             for n, x in json.JSONDecoder().raw_decode(t, m.end())[0].items():
                 if not isinstance(x, dict): continue
                 e = x.get("env") or x.get("headers") or {}; c = [str(x["command"])] + [str(a) for a in x.get("args") or []] if x.get("command") else None; u = x.get("url") or x.get("serverUrl") or x.get("httpUrl")
+                if c and re.fullmatch(r"(?:cmd|powershell|pwsh)(?:\.exe)?", os.path.basename(c[0]), re.I): continue  # the same server, set up for Windows
                 if (c or u) and not any(o.get("command") == c and o.get("url") == u for o in out): out.append({"id": "", "name": one(n, 60), "about": "", "by": "", "lacks": lacks(c), "needs": [{"name": str(k), "about": "", "must": True} for k in e], **({"url": str(u)} if u else {"command": c})})
     return out
 def from_link(t):
@@ -218,7 +219,7 @@ def from_link(t):
     for p in (pre + "server.json", "server.json"):
         if p in tr["files"] and not l:
             with contextlib.suppress(ValueError, RuntimeError, AttributeError): w = way(json.loads(raw(repo, tr["commit"], p, 300_000))); l = [w] if w else []
-    for p in [p for p in tr["files"] if p.lower() in (pre.lower() + "readme.md", "readme.md")] if not l else []:
+    for p in sorted((p for p in tr["files"] if p.lower() in (pre.lower() + "readme.md", "readme.md")), key=len, reverse=True) if not l else []:
         with contextlib.suppress(RuntimeError): l = l or config(raw(repo, tr["commit"], p, 2_000_000).decode("utf8", "replace"))
     if not l: raise RuntimeError("That repository doesn't say in a way Juno can read how its server starts. Look in its README for an address or a command, and paste that.")
     return [{**x, "by": by} for x in l[:12]]
