@@ -163,7 +163,7 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
         val tile = @Composable { mod: Modifier, icon: Int, name: String, on: Boolean, p: Pane?, go: () -> Unit ->
             Surface({ close(); go() }, mod.height(60.dp), shape = RoundedCornerShape(8.dp), color = if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent) { Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
                 Box(Modifier.height(24.dp), Alignment.Center) { if (p?.waiting == true) Badge { Text("OK?") } else if (p?.working == true) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(icon, null) }
-                Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1) } } }
+                Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) } } }
         Column(Modifier.padding(16.dp, 10.dp, 16.dp, 12.dp), Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 tile(Modifier.weight(1f), R.drawable.ic_laptop, "Laptop", all.tab == 3, null) { all.show(3) }

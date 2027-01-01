@@ -21,9 +21,11 @@ private val THEMES = listOf(listOf("juno", "Juno", "#edf2f0 #dce9e4 #e2980c #164
 private val PARTS = listOf("bg" to "Background", "me" to "Your bubbles", "gold" to "The star", "fill" to "Buttons")
 // A colour from its #rrggbb, and back.
 private fun of(h: String) = Color(0xFF000000 or h.drop(1).toLong(16))
+// A colour as its number.
 private fun name(c: Color) = "#%06x".format(c.toArgb() and 0xFFFFFF)
 // Colours mixed, and how well one can be read on another.
 private fun mix(a: Color, b: Color, k: Float) = Color(a.red + (b.red - a.red) * k, a.green + (b.green - a.green) * k, a.blue + (b.blue - a.blue) * k)
+// How well one colour can be read on another.
 private fun ratio(a: Color, b: Color): Float { val x = a.luminance(); val y = b.luminance(); return (maxOf(x, y) + .05f) / (minOf(x, y) + .05f) }
 // Moves a colour towards another one until it can be told apart from the background well enough.
 private fun until(c: Color, to: Color, bg: Color, r: Float): Color { for (i in 0..20) { val x = mix(c, to, i / 20f); if (ratio(x, bg) >= r) return x }; return to }
@@ -61,7 +63,7 @@ object Mine { var theme by mutableStateOf("juno"); var colors by mutableStateOf(
         Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).then(if (on) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)) else Modifier).clickable { bad = ""; m.mine("theme" to t[0], "colors" to JSONObject()) { bad = it } }.semantics(mergeDescendants = true) { selected = on; role = Role.RadioButton }.padding(5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(7.dp)).background(p.bg).border(1.dp, Color.Gray.copy(alpha = .28f), RoundedCornerShape(7.dp)).padding(7.dp)) { val bar = RoundedCornerShape(4.dp); Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(.5f).height(11.dp).background(p.me, bar)); Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(.65f).height(11.dp).background(p.up, bar)); Star(16.dp, Modifier.align(Alignment.BottomStart), p.gold); Box(Modifier.align(Alignment.BottomEnd).fillMaxWidth(.3f).height(11.dp).background(p.fill, bar)) }
             Text(t[1], Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1) } } } }
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 4.dp)) { listOf("auto" to "Like the phone", "light" to "Light", "dark" to "Dark").forEachIndexed { i, (k, n) -> SegmentedButton(Mine.look == k, { put("look", k) }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(n, maxLines = 1) } } }
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 4.dp)) { listOf("auto" to "Auto", "light" to "Light", "dark" to "Dark").forEachIndexed { i, (k, n) -> SegmentedButton(Mine.look == k, { put("look", k) }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(n, maxLines = 1) } } }
     val now = Mine.four(dark); val of4 = mapOf("bg" to now.bg, "me" to now.me, "gold" to now.gold, "fill" to now.fill)
     PARTS.chunked(2).forEach { r -> Row(Modifier.fillMaxWidth()) { r.forEach { (k, n) -> Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Change the colour") { paint = k }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(30.dp).background(of4.getValue(k), RoundedCornerShape(7.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(7.dp))); Spacer(Modifier.width(10.dp)); Text(n) } } } }
     if (Mine.colors.isNotEmpty()) OutlinedButton({ put("colors", JSONObject()) }) { Text("Back to the theme") }

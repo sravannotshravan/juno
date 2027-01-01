@@ -13,6 +13,7 @@ def no(f, *a, **q):
 def ask(op, **q): o = queue.Queue(); C.OPS[op](q, "d", o); return o.get()
 # ---- skills, with a pretended GitHub and scanner
 FILES = {"skills/tea/SKILL.md": "---\nname: Tea Maker\ndescription: >\n  Use it to\n  make tea.\n---\n# Tea\nBoil water.", "skills/tea/more.md": "Oolong: 90 degrees", "skills/bad/SKILL.md": "---\nname: bad\ndescription: x\n---\nEVIL"}; LINK = []
+# A pretended GitHub: the lists, the commit and the files.
 def web(u, most=0, accept=""):
     if "/git/trees/" in u: return json.dumps({"tree": [{"path": k, "type": "blob", "mode": "120000" if k in LINK else "100644", "size": len(v)} for k, v in FILES.items()]}).encode()
     if "/commits/" in u: return b'{"sha": "abc"}'

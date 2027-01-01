@@ -20,6 +20,7 @@ m = say(H + "/Downloads/red.png"); assert m["content"][1]["image_url"]["url"].st
 import base64, io; assert Image.open(io.BytesIO(base64.b64decode(m["content"][1]["image_url"]["url"].split(",")[1]))).size == (2048, 683)
 M["photos"] = False; m = say(H + "/Downloads/red.png"); assert isinstance(m["content"], str) and m["_files"][0]["name"] == "red.png"; M["photos"] = True
 # ---- finding: by name, the newest first, without hidden and private ones
+# Asks for files, as the apps do.
 def files(**q): o = queue.Queue(); C.op_files(q, "phone", o); return [x["name"] for x in o.get()["items"]]
 os.utime(H + "/Downloads/plan for June.txt", (1, 1)); assert files(find="june") == ["June list.md", "plan for June.txt"] and files(find="plan june") == ["plan for June.txt"] and files(find="rsa") == [] and ".env" not in files(recent=True) and set(files(recent=True)) >= {"red.png", "June list.md"} and "link.txt" in files(path=H + "/Downloads")
 print("ok")

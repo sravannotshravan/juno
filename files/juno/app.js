@@ -627,6 +627,7 @@ const THEMES = { juno: ['Juno', '#edf2f0 #dce9e4 #e2980c #164048', '#0e2024 #244
 const PARTS = { bg: 'Background', me: 'Your bubbles', gold: 'The star', fill: 'Buttons' }; let mine = { theme: 'juno', colors: {}, look: 'auto', size: 1, talk: '', commands: [] }
 // Colours as three numbers, mixed, and how well one can be read on another.
 const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), hexOf = l => '#' + l.map(x => Math.round(Math.max(0, Math.min(255, x))).toString(16).padStart(2, '0')).join(''), mix = (a, b, k) => { const x = rgb(a), y = rgb(b); return hexOf(x.map((v, i) => v + (y[i] - v) * k)) }
+// How bright a colour looks, and how well one can be read on another.
 const lum = c => rgb(c).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0), ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05) }
 // Moves a colour towards another one until it can be told apart from the background well enough.
 const until = (c, to, bg, r) => { for (let k = 0; k <= 1; k += .05) { const x = mix(c, to, k); if (ratio(x, bg) >= r) return x } return to }

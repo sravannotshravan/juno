@@ -101,6 +101,13 @@ U('Talk instead of type','Tap the microphone, and speak.','Your words are writte
 U('Small things in between','What is 18% of 4,368? Turn the volume down. Ring my phone.','Sums, weather, sound, brightness, the clipboard, and finding your phone.','Before it rings the phone or locks the laptop.')
 U('Keep an eye on it from the phone','(Nothing to say: the notification is there while Juno works.)','Shows the current step and how far it is, and brings each question with its buttons, also when the app is closed. **Stop** works without unlocking.','You answer right in the notification.','phone')
 
+C('Skills, more tools, and making it yours')
+P('**Skills and MCP** is in the sidebar on the laptop and in the menu on the phone. Colours, text size and your own commands are under **Settings**, **Make it yours**.')
+U('Teach Juno a job','(**Skills and MCP**, **Find skills**, then **pdf**.) Merge these three PDFs and add page numbers.','Scans the skill before you install it and shows you what it found. After that, Juno reads it whenever a job fits.','Before it installs the skill, and before a program in it runs.','','A clean scan doesn’t prove that a skill is harmless.')
+U('Connect another tool','(**Find servers**, search for weather, and add one without a key.) What will the weather be in Ooty on Sunday?','Uses the server’s tool and says where the answer is from.','For tools that do more than read. Twice for money and deleting.','','What you ask a server on the internet goes to whoever runs it.')
+U('Change the chat by saying it','Don’t look anything up in this chat.','Takes this chat offline. “You can go online again” brings it back, with your fingerprint or passphrase.','Only on the way back.')
+U('Use a command','/compact','Sums up the earlier part of the chat, to make room. Type only `/` to see all commands.','Nothing.')
+U('Make your own command','(**Make it yours**, **Add a command**: morning, “Tell me the weather, my reminders for today and three tech headlines.”) /morning','Does all of it, each time you type `/morning`.','Nothing.')
 C('Private chats, and what Juno may reach')
 P('The lock opens the switches: **Privacy** at the top on the laptop, or the small lock at the bottom right of a new chat on the phone. They count only for that chat.')
 U('Ask something that nobody should find later','(Switch on **Private chat** and **Delete when I leave**.) I need advice about something personal.','Saves no memories and no lessons. When you open another chat, close Juno, or are away for half an hour, the chat is gone for good.','On the phone, before a swipe back deletes it.','private')

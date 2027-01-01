@@ -24,6 +24,7 @@ assert say("web", "off") is None and t.d["shut"] == ["online"] and say("web", "o
 assert say("private", "on", False, nope)["title"] == "Switch to private" and "private" not in t.d["shut"] and say("private", "on", False) is None and "before" in say.res[0]
 # back to more: no OK without proof, whatever the setting for asking is
 C.vault().create("long enough"); t.d["ask"] = False
+# Tries everything that must not be enough, then the right passphrase.
 def strict(i): assert "Update it" in no(yes, i) and "by itself" in no(ask, "decide", ask=i, decision="all", proof=True) and no(ask, "decide", dev=C.DESK, ask=i, decision="once") and no(ask, "decide", dev=C.DESK, ask=i, decision="once", proof=True) and no(ask, "decide", dev=C.DESK, ask=i, decision="once", **{"pass": "wrong one"}) and t.d["shut"] == ["online"]; ask("decide", dev=C.DESK, ask=i, decision="once", **{"pass": "long enough"})
 assert say("web", "on", True, strict)["words"]["proof"] and t.d["shut"] == []
 t.d["ask"] = True; say("ask", "off", True, nope); assert t.d["ask"]; say("ask", "off", True, finger); assert not t.d["ask"]; assert say("ask", "on") is None and t.d["ask"]
