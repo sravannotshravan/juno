@@ -1,0 +1,35 @@
+#!/usr/bin/python3 -I
+"""Speech to text with TinyASR by Telegram, on the processor. It runs only for the moment of a dictation, so nothing stays in memory.
+
+  juno-ear LANGUAGE < sound.wav      the sound: 16 kHz, one channel, 16 bits. Prints the text.
+  juno-ear --languages               the languages that are here.
+"""
+import array, ctypes as C, glob, io, json, os, sys, wave
+HOME = os.path.expanduser("~"); DIR = os.environ.get("JUNO_EAR") or HOME + "/.local/share/tinyasr"; P = C.c_void_p
+def library():
+    """The library, with what goes into its functions and what comes back."""
+    l = C.CDLL(DIR + "/libtinyasr.so")
+    for n, back, *into in (("tinyasr_load_file", P, C.c_char_p, C.c_char_p, C.c_char_p, C.c_size_t), ("tinyasr_set_threads", None, P, C.c_uint32), ("tinyasr_file_new", P, P, C.c_char_p, C.c_uint32, C.c_char_p, C.c_size_t),
+                           ("tinyasr_file_push", None, P, P, C.c_size_t), ("tinyasr_file_finish", None, P), ("tinyasr_file_next", C.c_char_p, P)): f = getattr(l, n); f.restype, f.argtypes = back, into
+    return l
+# The languages that are installed: each with the file that knows it. The names of the files list them.
+def languages(): return {x: f for f in sorted(glob.glob(DIR + "/*.tzf")) for x in os.path.basename(f)[:-4].split("-")}
+def hear(sound, lang):
+    """The words in a recording."""
+    f = languages().get(lang)
+    if not f: raise RuntimeError("TinyASR has no model for this language here.")
+    with wave.open(io.BytesIO(sound)) as w:
+        if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (16000, 1, 2): raise RuntimeError("The sound has to be 16 kHz, one channel, 16 bits.")
+        s = array.array("h", w.readframes(w.getnframes()))
+    l = library(); e = C.create_string_buffer(400); m = l.tinyasr_load_file(f.encode(), (DIR + "/silero_vad.onnx").encode(), e, 400)
+    if not m: raise RuntimeError("TinyASR did not start: " + e.value.decode(errors="replace"))
+    l.tinyasr_set_threads(m, 4); t = l.tinyasr_file_new(m, lang.encode(), 0, e, 400)
+    if not t: raise RuntimeError("TinyASR did not start: " + e.value.decode(errors="replace"))
+    x = (C.c_float * len(s))(*(v / 32768 for v in s)); out = []; l.tinyasr_file_push(t, x, len(s)); l.tinyasr_file_finish(t)
+    while r := l.tinyasr_file_next(t): out += [p["text"].strip() for p in json.loads(r)]
+    return " ".join(x for x in out if x)  # the process ends now, and takes its memory with it
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if not a: sys.exit(__doc__)
+    try: print(" ".join(languages()) if a[0] == "--languages" else hear(sys.stdin.buffer.read(), a[0]))
+    except (RuntimeError, OSError, wave.Error, EOFError) as e: sys.exit(str(e))

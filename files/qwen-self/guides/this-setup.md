@@ -61,6 +61,7 @@ Under an answer: Copy, Read aloud, Answer again (only if it used no tools), and 
 ## Settings: every part
 ~ settings page models test bench phone access pairing screen control api keys notifications always listen length of chats disconnect
 Length of chats: the context limit and the compaction limit, for all chats. Models: what is loaded, Load, Unload, Load when the laptop starts, Get another model, delete. Test bench: the model to test or all, how many tasks, On screen or Silent, Start the test, and the Scoreboard. Your own API keys: Add a key.
+Only on the laptop, Dictation: Whisper or TinyASR, and the language you speak.
 Only on the laptop, Phone: Phone access (on or off), Pair a phone (shows a QR code: scan it in the Juno app on the phone, or copy the code and paste it there; it works once, for 5 minutes), the paired phones with Remove, and Screen control (pick the screens, turn on Allow Remote Interaction, click Share).
 Only on the phone: Notifications with Always listen, Open App info for the battery setting, Privacy with Fingerprint when Juno opens (off at first; switching it on or off asks for the fingerprint), and Disconnect this phone.
 
@@ -149,7 +150,8 @@ Laptop to phone: in Files, tap the save button next to a file; or ask the model 
 Pictures that did not load have a Reload button, and load by themselves when the laptop is reached again.
 
 ## Voice
-~ microphone speech talk read aloud listen
+~ microphone speech talk read aloud listen dictation whisper tinyasr telegram language switch
+In the laptop window, dictation uses Whisper or TinyASR: Settings, Dictation, with the language you speak. TinyASR, by Telegram, takes about 100 MB and only for the moment; Whisper about 500 MB for 10 minutes. On test recordings on 2 January 2027, Whisper small had 4.9% wrong words in English and TinyASR 6.8%; in Hindi TinyASR had 10% and Whisper 51%, and Telugu works only with TinyASR. A sentence takes TinyASR 0.2 to 0.3 seconds, Whisper about 0.9. Installed with ./setup.sh 12. Code: files/bin/juno-ear, ears and desk_hear in files/bin/qwen-chat-link, test files/tests/test_ear.py.
 The phone turns speech into text itself and reads answers aloud with its own voice; nothing goes online. It needs Google's "Speech Recognition & Synthesis" with the offline language pack. Settings: the options next to the model's name.
 
 ## Tools and permissions

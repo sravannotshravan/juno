@@ -14,7 +14,8 @@ STEPS=("01|setup/01-system.sh|NVIDIA driver and Ubuntu packages (sudo)|nvidia-sm
 "08|setup/08-zed.sh|Zed, a code editor (optional)|grep -q 127.0.0.1:8090 ~/.config/zed/settings.json"
 "09|setup/09-phone-app.sh|Build the phone app, Juno|ls Juno-*.apk"
 "10|setup/10-extras.sh|Clock for dual boot, ASUS controls (optional, sudo)|false"
-"11|setup/11-search.sh|Its own search engine, SearXNG in Docker, 0.2 GB (optional, sudo)|curl -fs -m 3 http://127.0.0.1:8888/healthz")
+"11|setup/11-search.sh|Its own search engine, SearXNG in Docker, 0.2 GB (optional, sudo)|curl -fs -m 3 http://127.0.0.1:8888/healthz"
+"12|setup/12-dictation.sh|TinyASR, small and quick dictation, 0.1 GB (optional, needs Rust)|test -f ~/.local/share/tinyasr/libtinyasr.so")
 row() { IFS='|' read -r n f t c <<< "$1"; if eval "$c" >/dev/null 2>&1; then s=done; else s=""; fi; }
 case "${1:-}" in
   "") for x in "${STEPS[@]}"; do row "$x"; printf '  %s  %-5s %s\n' "$n" "$s" "$t"; done; echo; echo "Run one: ./setup.sh 04    All that are missing: ./setup.sh all    Check: ./install.sh check" ;;
