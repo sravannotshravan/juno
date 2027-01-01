@@ -102,7 +102,7 @@ val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHe
     m.film?.let { f -> Dialog({ m.film = null }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
         androidx.compose.ui.viewinterop.AndroidView({ c -> android.widget.VideoView(c).apply { setOnPreparedListener { it.isLooping = true }; setVideoPath(f.path); start() } }, Modifier.fillMaxWidth())
         IconButton({ m.film = null }, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 16.dp).size(56.dp), colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = .6f), contentColor = Color.White)) { Icon(R.drawable.ic_close, "Close") } } } }
-    if (options) ModalBottomSheet({ options = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { Options(m, { privacy = true }) { options = false } }
+    if (options || m.optionsOpen) ModalBottomSheet({ options = false; m.optionsOpen = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { Options(m, { privacy = true }) { options = false; m.optionsOpen = false } }
     if (privacy) ModalBottomSheet({ privacy = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { Locks(m) }
     if (add) ModalBottomSheet({ add = false }, sheetState = rememberModalBottomSheetState(true)) { Column(Modifier.padding(bottom = 16.dp)) {
         val row = @Composable { icon: Int, t: String, d: String, on: Boolean, go: () -> Unit -> ListItem({ Text(t, color = if (on) Color.Unspecified else soft) }, Modifier.clickable(on) { add = false; go() }, supportingContent = { Text(d) }, leadingContent = { Icon(icon, null) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent)) }
@@ -169,6 +169,7 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
                 tile(Modifier.weight(1f), R.drawable.ic_laptop, "Laptop", all.tab == 3, null) { all.show(3) }
                 tile(Modifier.weight(1f), R.drawable.ic_folder, "Files", false, null) { all.filesOpen = true; all.look(if (all.tab == 1) all.code.folder else all.home) }
                 tile(Modifier.weight(1f), R.drawable.ic_idea, "Learned", false, null) { all.learnedOpen = true; all.learn() }
+                tile(Modifier.weight(1f), R.drawable.ic_plug, "Skills", false, null) { all.extrasOpen = true }
                 tile(Modifier.weight(1f), R.drawable.ic_mail, "Mail", all.tab == 2, null) { all.show(2) }
                 tile(Modifier.weight(1f), R.drawable.ic_set, "Settings", false, null) { all.hello(); if (all.paired) { all.keysOpen = true; all.key(null) } else about() } }
             ModeSwitch(all)
@@ -182,7 +183,7 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
 /** Your laptop, and your own keys for online models. */
 @Composable fun Settings(m: Model) { val route by m.link.route.collectAsState(); var sure by remember { mutableStateOf(false) }; var add by remember { mutableStateOf(false) }; var gone by remember { mutableStateOf<JSONObject?>(null) }; val out = { m.keysOpen = false }; BackHandler { out() }; val d = m.keys
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) { Column(Modifier.weight(1f).verticalScroll(rememberScrollState(), reverseScrolling = false).padding(22.dp, 20.dp), Arrangement.spacedBy(10.dp)) {
-        Text("Settings", style = big(52, -.045f)); val hold = m.models.filter { it.online.isEmpty() }.maxOfOrNull { it.room } ?: 0; if (hold > 0) { Text("Length of chats", Modifier.padding(top = 8.dp).semantics { heading() }, style = big(26, -.02f)); Text("For all chats, old and new.", color = soft); Limits(m, hold) }; Text("Models", Modifier.padding(top = 8.dp).semantics { heading() }, style = big(26, -.02f)); Brains(m.brains)
+        Text("Settings", style = big(52, -.045f)); Text("Make it yours", Modifier.padding(top = 8.dp).semantics { heading() }, style = big(26, -.02f)); Yours(m); val hold = m.models.filter { it.online.isEmpty() }.maxOfOrNull { it.room } ?: 0; if (hold > 0) { Text("Length of chats", Modifier.padding(top = 8.dp).semantics { heading() }, style = big(26, -.02f)); Text("For all chats, old and new.", color = soft); Limits(m, hold) }; Text("Models", Modifier.padding(top = 8.dp).semantics { heading() }, style = big(26, -.02f)); Brains(m.brains)
         Text("Test bench", Modifier.padding(top = 18.dp).semantics { heading() }, style = big(26, -.02f)); BenchPage(m.bench, m)
         Notices()
         Text("Privacy", Modifier.padding(top = 18.dp).semantics { heading() }, style = big(26, -.02f)); Toggle("Fingerprint when Juno opens", if (m.guarded) "The whole app asks for it at the start, and after a minute away." else "Off. Whoever can unlock this phone can use Juno and your laptop with it. Private chats still ask.", m.guarded) { m.guard(it) }
@@ -224,7 +225,7 @@ fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty())
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun Welcome(m: Pane, mod: Modifier) { val turn = remember { Animatable(0f) }; LaunchedEffect(Unit) { turn.animateTo(1f, tween(900, easing = CubicBezierEasing(.16f, .84f, .24f, 1f))) }; val hour = remember { java.time.LocalTime.now().hour }; val ink = MaterialTheme.colorScheme.onSurface
     BoxWithConstraints(mod.clipToBounds()) { val wide = minOf(maxWidth * .95f, maxHeight * .52f); val typing = WindowInsets.isImeVisible
-        if (!typing) Canvas(Modifier.align(Alignment.TopEnd).offset(wide * .30f, -wide * .10f).size(wide)) { drawCircle(Brush.radialGradient(listOf(Gold.copy(alpha = .28f * turn.value), Color.Transparent), center, size.width * .74f), size.width * .74f) }  // round and still: only the star turns
+        val star0 = if (Mine.plain) Gold else gold; if (!typing) Canvas(Modifier.align(Alignment.TopEnd).offset(wide * .30f, -wide * .10f).size(wide)) { drawCircle(Brush.radialGradient(listOf(star0.copy(alpha = .28f * turn.value), Color.Transparent), center, size.width * .74f), size.width * .74f) }  // round and still: only the star turns
         if (!typing) Box(Modifier.align(Alignment.TopEnd).offset(wide * .30f, -wide * .10f).graphicsLayer { rotationZ = -70 * (1 - turn.value); alpha = turn.value; scaleX = .5f + turn.value / 2; scaleY = scaleX; compositingStrategy = CompositingStrategy.ModulateAlpha }) { val f = LocalFlight.current; Star(wide, Modifier.graphicsLayer { alpha = if (f.on) 0f else 1f }.onGloballyPositioned { if (!f.on && (turn.value >= 1f || f.from == null)) f.from = it.boundsInRoot() }); Star(wide * .18f, Modifier.offset(wide * .02f, wide * .2f), ink.copy(alpha = .92f)) }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState(), reverseScrolling = true).statusBarsPadding().padding(22.dp, 8.dp)) {
             if (!typing) Text(if (m.code) "Build something." else when { hour < 5 -> "Still up?"; hour < 12 -> "Good morning."; hour < 18 -> "Good afternoon."; else -> "Good evening." }, Modifier.widthIn(max = 300.dp).semantics { heading() }, style = big(62, -.045f).copy(lineHeight = 56.sp)); Spacer(Modifier.height(14.dp))
@@ -402,7 +403,7 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
 @Composable fun Slab(content: @Composable () -> Unit) = Surface(Modifier.fillMaxWidth(), RoundedCornerShape(8.dp), MaterialTheme.colorScheme.surfaceContainerHigh) { Column { Box(Modifier.fillMaxWidth().height(4.dp).background(gold)); content() } }
 @Composable fun Mono(t: String) = SelectionContainer { Text(diff(t), Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), style = mono, softWrap = false) }
 // Changes to a file, with colours for what was added and taken out.
-@Composable fun diff(t: String): AnnotatedString { val dark = isSystemInDarkTheme(); val add = if (dark) Color(0xFF7EE787) else Color(0xFF116329); val cut = if (dark) Color(0xFFFFA198) else Color(0xFFA40E26)
+@Composable fun diff(t: String): AnnotatedString { val dark = MaterialTheme.colorScheme.background.luminance() < .4f; val add = if (dark) Color(0xFF7EE787) else Color(0xFF116329); val cut = if (dark) Color(0xFFFFA198) else Color(0xFFA40E26)
     if ("\n@@ " !in "\n$t") return AnnotatedString(t.trimEnd())
     return buildAnnotatedString { t.lines().filter { !it.startsWith("=====") && !it.startsWith("Index: ") && !it.startsWith("--- ") && !it.startsWith("+++ ") && !it.startsWith("\\ No newline") }.forEach { l -> withStyle(SpanStyle(color = if (l.startsWith("+")) add else if (l.startsWith("-")) cut else Color.Unspecified)) { append(l + "\n") } } } }
 
@@ -412,7 +413,7 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
     if (a.bill.isNotEmpty()) Bill(remember(a.bill) { JSONObject(a.bill) })
     Text(a.title + "?", style = big(26, -.02f)); SelectionContainer { Text(a.what, style = if (a.what.startsWith("$ ")) mono else MaterialTheme.typography.titleMedium) }
     if (a.detail.isNotEmpty()) { if ("\n@@ " !in "\n" + a.detail && !m.code) Text(a.detail, color = soft, style = MaterialTheme.typography.bodyMedium) else Box(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) { Mono(a.detail) } }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button({ m.decide(a, "once") }, enabled = !m.deciding) { Text(a.yes) }; if (a.more.isNotEmpty()) FilledTonalButton({ m.decide(a, "full") }, enabled = !m.deciding) { Text(a.more) } else OutlinedButton({ m.decide(a, "reject") }, enabled = !m.deciding) { Text(a.no) } }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button({ if (a.proof) m.prove(a) else m.decide(a, "once") }, enabled = !m.deciding) { Text(a.yes) }; if (a.more.isNotEmpty()) FilledTonalButton({ m.decide(a, "full") }, enabled = !m.deciding) { Text(a.more) } else OutlinedButton({ m.decide(a, "reject") }, enabled = !m.deciding) { Text(a.no) } }
     if (a.more.isNotEmpty()) TextButton({ m.decide(a, "reject") }, enabled = !m.deciding) { Text(a.no) }
     var sure by remember { mutableStateOf(false) }
     if (a.all) TextButton({ if (sure) m.decide(a, "all") else sure = true }, enabled = !m.deciding, contentPadding = PaddingValues(0.dp)) { Text(if (sure) "Yes, stop asking for this whole ${if (m.code) "task" else "chat"}" else "Allow everything in this ${if (m.code) "task" else "chat"}") }
@@ -449,7 +450,7 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
 
 // The message box, with the microphone and the one round button for sending or stopping.
 @Composable fun Composer(m: Pane) { val focus = LocalFocusManager.current; val tell = rememberLauncherForActivityResult(RequestPermission()) { }
-    val go = { focus.clearFocus(); if (Build.VERSION.SDK_INT >= 33) tell.launch(Manifest.permission.POST_NOTIFICATIONS); m.send() }; val draw = m.shape.isNotEmpty(); val v = m.m.voice; val ask = rememberLauncherForActivityResult(RequestPermission()) { if (it) v.listen(m) else v.note = "Allow the microphone to talk instead of typing." }
+    val go = { focus.clearFocus(); if (Build.VERSION.SDK_INT >= 33) tell.launch(Manifest.permission.POST_NOTIFICATIONS); m.text = meant(m); m.send() }; val draw = m.shape.isNotEmpty(); val v = m.m.voice; val ask = rememberLauncherForActivityResult(RequestPermission()) { if (it) v.listen(m) else v.note = "Allow the microphone to talk instead of typing." }
     Column(Modifier.padding(12.dp, 4.dp, 12.dp, 4.dp)) {
         if (v.note.isNotEmpty()) Text(v.note, Modifier.padding(8.dp, 4.dp).clickable { v.note = "" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         androidx.compose.animation.AnimatedVisibility(v.hearing) { Little("hear", "Say it. It stops by itself when you do.", v.loud.coerceAtLeast(.02f)) }
@@ -460,6 +461,7 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 (if (m.shape.startsWith("video")) listOf("video" to "Quick, 2 min", "video-full" to "Full, 16 min") else listOf("square" to "Square", "wide" to "Wide", "tall" to "Tall").filter { m.photo == null } + ("edit" to if (m.photo != null) "Change this photo" else "Change last")).forEach { (k, n) -> FilterChip(m.shape == k, { m.shape = k }, { Text(n) }) } }
             IconButton({ m.shape = "" }) { Icon(R.drawable.ic_close, "Leave this mode") } }
+        Slash(m) { m.optionsOpen = true }
         val busy by animateColorAsState(if (m.working) gold else Color.Transparent, tween(400), label = "busy"); val can = m.text.isNotBlank() || m.photo != null || m.docs.isNotEmpty(); val h = LocalHapticFeedback.current
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).drawWithContent { drawContent(); drawRect(busy, androidx.compose.ui.geometry.Offset(0f, size.height - 3.dp.toPx()), androidx.compose.ui.geometry.Size(size.width, 3.dp.toPx())) }.padding(end = 6.dp), verticalAlignment = Alignment.Bottom) {
             TextField(m.text, { m.text = it }, Modifier.weight(1f), placeholder = { Text(if (v.hearing) "Listening" else if (m.shape == "edit") "What should change?" else if (m.shape.startsWith("video")) "Describe the video" else if (draw) "Describe the picture" else if (m.working) "Steer it while it works" else if (m.code) "Describe the task" else "Ask anything") }, maxLines = 6, textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),

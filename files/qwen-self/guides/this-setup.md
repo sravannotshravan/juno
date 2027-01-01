@@ -29,11 +29,11 @@ Itself: explains how it works, looks up what went wrong, and can improve its own
 
 ## The laptop window: what is where
 ~ juno window laptop app screen layout sidebar button where find top header left buttons interface ui
-Open Juno from the app list. Left, the sidebar: the switch Chat or Code at the top; New chat (Ctrl+Shift+O); Search chats (Ctrl+K); the list of chats by day, with a lock at private ones, a turning star where Juno works, and three dots for Rename and Delete. At its bottom: Learned, Laptop, Mail (opens Qwen Mail), Settings. The button with the two panels at the top left hides or shows the sidebar.
+Open Juno from the app list. Left, the sidebar: the switch Chat or Code at the top; New chat (Ctrl+Shift+O); Search chats (Ctrl+K); Skills and MCP; the list of chats by day, with a lock at private ones, a turning star where Juno works, and three dots for Rename and Delete. At its bottom: Learned, Laptop, Mail (opens Qwen Mail), Settings. The button with the two panels at the top left hides or shows the sidebar.
 Top right: Privacy (a lock) opens the switches, and shows Private, Offline or crossed-out icons when something is off. Shell opens the shared terminal; it lights up and says what runs, such as "Juno: python3".
 Middle: the conversation. An arrow appears when you scroll up; it goes back to the newest text. While Juno uses the screen, a bar at the top says what it does, with a red Stop.
-Bottom, the message box: + adds things; the button with the model's name opens Model and options; the ring with a percentage is the context meter; the microphone types what you say; the arrow sends. While Juno answers, a square button stops it, and what you write then steers it. Files can be dropped on the box. In Code there is also the folder button.
-Colours: Juno has no switch for light and dark. It follows the laptop's setting, and on the phone the phone's.
+Bottom, the message box: + adds things; the button with the model's name opens Model and options; the ring with a percentage is the context meter; the microphone types what you say; the arrow sends. While Juno answers, a square button stops it, and what you write then steers it. Files can be dropped on the box. In Code there is also the folder button. Type / to see all commands.
+Colours: Settings, Make it yours. Without a choice there, Juno is light or dark like the laptop or the phone.
 
 ## The phone app: what is where
 ~ juno phone app android layout button where find bottom menu buttons interface ui tabs
@@ -60,10 +60,36 @@ Under an answer: Copy, Read aloud, Answer again (only if it used no tools), and 
 
 ## Settings: every part
 ~ settings page models test bench phone access pairing screen control api keys notifications always listen length of chats disconnect
-Length of chats: the context limit and the compaction limit, for all chats. Models: what is loaded, Load, Unload, Load when the laptop starts, Get another model, delete. Test bench: the model to test or all, how many tasks, On screen or Silent, Start the test, and the Scoreboard. Your own API keys: Add a key.
+Make it yours: themes, own colours, light or dark, text size, how Juno talks, own commands. Length of chats: the context limit and the compaction limit, for all chats. Models: what is loaded, Load, Unload, Load when the laptop starts, Get another model, delete. Test bench: the model to test or all, how many tasks, On screen or Silent, Start the test, and the Scoreboard. Your own API keys: Add a key.
 Only on the laptop, Dictation: Whisper or TinyASR, and the language you speak.
 Only on the laptop, Phone: Phone access (on or off), Pair a phone (shows a QR code: scan it in the Juno app on the phone, or copy the code and paste it there; it works once, for 5 minutes), the paired phones with Remove, and Screen control (pick the screens, turn on Allow Remote Interaction, click Share).
 Only on the phone: Notifications with Always listen, Open App info for the battery setting, Privacy with Fingerprint when Juno opens (off at first; switching it on or off asks for the fingerprint), and Disconnect this phone.
+
+## Make it yours: colours, themes, text size, how Juno talks, own commands
+~ customise customize theme colour color background bubble star button dark light mode font text size bigger personality tone custom instructions own command shortcut
+Settings, Make it yours. Eight themes: Juno, Ocean, Plum, Forest, Rose, Sand, Graphite, Midnight. Each has a light and a dark side: follow the device, or pick Light or Dark. Under them, four colours can be changed to anything: the background, the user's bubbles, the star and the buttons. Writing turns dark or light by itself so that it can be read, and buttons and the star move away from a background they would vanish in. "Back to the theme" takes own colours away. The size of the text in chats has a slider.
+How Juno talks: the user's own words, such as "be brief" or "call me by my first name", up to 1500 letters. They go into the instructions of every chat and change the manner, never the rules or the questions.
+Your own commands: a name and a text. Typing /name sends the text; words after the name are added at the end. One with the name of a built-in command replaces it.
+It is the same on the laptop and the phone. Code: custom and op_custom in files/bin/qwen-chat-link, kept in ~/.config/qwen-chat/custom.json; THEMES, palette and dress in files/juno/app.js, and Theme.kt on the phone: change both.
+
+## Commands: type / in the message box
+~ slash command / commands list shortcut keyboard new private offline compact retry model shell picture video skills mcp settings
+Type / in the message box for the list; go on typing to narrow it down. Enter or a tap runs the first one, the arrow keys move, Tab completes, Esc closes it.
+Chats: /new, /private, /offline, /files, /screen, /mail, /memory, /lessons (each switches it for this chat, and back), /model, /think, /ask, /compact (sums up the earlier part now), /context, /retry, /stop, /rename, /delete. Adding: /add, /photo, /screenshot, /picture, /video, /talk, /shell. Places: /skills, /mcp, /learned, /laptop, /inbox, /models, /bench, /colours, /settings, /code and /chat. Only what is possible right now is shown. Skills that are on are commands too, such as /pdf, and so are the user's own.
+
+## Skills and MCP servers: add-ons for Chat
+~ skill skills marketplace install plugin extension mcp server tool connect registry github repo link skillspector scan nvidia add-on
+Skills and MCP in the sidebar on the laptop, and in the menu on the phone.
+Skills are instructions for certain jobs; Juno reads one with skill_read when it fits. Find skills lists those of Anthropic, OpenAI, Hugging Face, Vercel and Superpowers on GitHub; the first time takes about half a minute. Add from a link takes a GitHub repository or folder; with several skills in it the user picks. Before installing, NVIDIA's SkillSpector scans it on the laptop, without any model, and Juno shows the findings, the text and the files. "Do not install" can't be overruled; a clean scan is no proof. Programs in a skill run only with the user's OK, like every command. If the files change later, the skill is not used until it is added again. Skills of Code are listed too, off at first.
+MCP servers give Juno more tools. Find servers searches the official list of the MCP project. Add your own takes an address, a command, a GitHub repository (its server.json or README says how it starts) or the "mcpServers" text of a guide. Keys go to the login keyring. Commands with npx need Node.js, with uvx uv; Juno says what is missing.
+Safety: a server's program runs in a box: it sees the system and a folder of its own, not the user's files except a folder they gave it, and reaches only web addresses, not the other services on this laptop. What a server on the internet is asked goes to whoever runs it. Tools that say they only read are used without a question, except when private details would go along or mail or private files were read in the chat. All others ask each time, and money or deleting twice. Tools that are new or have changed wait until the user opened "Tools". Offline chats have no servers, and chats without files none that have a folder.
+Code: files/bin/juno-extras (the scan, GitHub, the box, the protocol), plugged and extras in files/bin/qwen-chat-link, plugs in files/juno/app.js, Extras.kt on the phone. Kept in ~/.local/share/juno-extras and ~/.config/qwen-chat/mcp.json. Test: files/tests/test_extras.py.
+
+## Change the settings of a chat by saying it
+~ say tell switch off web search offline private secret between us natural language change setting voice unlock fingerprint less strict
+The user can say it in their own words: "don't look anything up" switches the web off, "this stays between us" offers a private chat, "answer without thinking" or "use Ajax" change that. It counts for that chat only. Asked plainly, going stricter happens at once; only hinted at, a card asks first, once per chat. A chat that would be deleted always asks.
+Back to less strict, such as going online again, making a private chat ordinary or no longer asking first, needs the fingerprint on the phone or the passphrase of private chats on the laptop. The switches themselves, tapped by hand, work as before.
+Code: change_chat, adjust and op_decide (proof) in files/bin/qwen-chat-link. Test: files/tests/test_settings.py.
 
 ## The pages Laptop, Learned, Files and Mail
 ~ laptop page live readings temperature battery learned page tabs memory lessons guide tools planned files browser mail tab

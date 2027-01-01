@@ -47,6 +47,12 @@ Check everything with `./install.sh check`.
 | Send a message to somebody, or to a list of people | Just ask, and name them exactly. Juno asks once, for the first message. The others you named get theirs without a question. Whoever it can't find exactly is left out, and named at the end. |
 | Keep a chat private | The lock: **Privacy** at the top (laptop), or at the bottom right of a new chat (phone). It saves no memories, and is deleted or encrypted when you leave it. |
 | Switch off what Juno can reach | In the same place: online, files and commands, desktop, mail, memories, lessons, or **Everything**. For that chat only. |
+| Change a chat's settings by saying it | “Don't look anything up”, “this stays between us”, “answer without thinking first”. Stricter happens at once or after a tap. Less strict needs your fingerprint (phone) or the passphrase of your private chats (laptop). |
+| Use a command | Type `/` in the message box. Your own commands are under **Settings**, **Make it yours**. |
+| Add a skill | **Skills and MCP** (laptop) or **Skills** in the menu (phone), then **Find skills** or **Add from a link**. You see what the scan found before you install it. |
+| Connect an MCP server | On the same page: **Find servers** or **Add your own**, with an address, a command, a GitHub link or the “mcpServers” text from a guide. |
+| Change colours, text size or how Juno talks | **Settings**, **Make it yours**. It counts for both apps. |
+| Dictate in another language | **Settings**, **Dictation** (laptop): **TinyASR** or **Whisper**, and the language you speak. |
 | Give a chat another name | Juno names it by itself after the first answer. **Rename** is in the menu next to the chat. |
 | Work in a terminal together with Juno | The **Shell** button at the top (laptop), or **+**, then **Shell** (phone). Both of you type in the same one. |
 | Read further up while an answer is being written | Scroll up. To follow the newest text again, scroll back down or tap the arrow. |
@@ -118,6 +124,8 @@ qwen-self undo                      # back to the version before
 - Only paired phones get in, each with its own key. Remove one in **Juno** and in **Qwen Mail**.
 - What leaves the laptop: search words (to public search engines), web pages it opens, mail you send, and everything in **OpenSky (Claude)** if you use that entry with a key of your own.
 - Never put these in a repository: `~/.config/qwen-chat`, `~/.config/qwen-mail`, `~/.local/share/qwen-chat`, `~/.local/share/qwen-mail-link`, `~/.config/opencode/AGENTS.md`.
+
+**Skills and MCP servers come from strangers.** A clean scan doesn't prove that a skill is harmless, and nobody has checked the servers in the public list. Add only what you need, and give a server's program no folder unless it needs one. What you ask a server on the internet goes to whoever runs it.
 
 ## 6. When something goes wrong
 

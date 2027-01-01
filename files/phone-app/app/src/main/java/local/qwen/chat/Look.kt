@@ -30,7 +30,8 @@ private fun scheme(dark: Boolean) = if (dark) darkColorScheme(primary = Color(0x
 else lightColorScheme(primary = Color(0xFF164048), onPrimary = Color.White, primaryContainer = Color(0xFFD3E2DE), onPrimaryContainer = Color(0xFF12282C), secondary = Color(0xFF0D6668), onSecondary = Color.White, secondaryContainer = Color(0xFFD3E2DE), onSecondaryContainer = Color(0xFF12282C), tertiary = Color(0xFF0D6668),
     background = Color(0xFFEDF2F0), onBackground = Color(0xFF12282C), surface = Color(0xFFEDF2F0), onSurface = Color(0xFF12282C), onSurfaceVariant = Color(0xFF4F6364), surfaceVariant = Color(0xFFDFE7E4), outline = Color(0xFF7F9391), outlineVariant = Color(0xFFCBD7D3), error = Color(0xFFA8321F), onError = Color.White,
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF6F9F8), surfaceContainer = Color(0xFFE0E8E5), surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFD5E0DC), surfaceTint = Color.Transparent)
-val Gold = Color(0xFFFFB01F); val gold @Composable get() = if (isSystemInDarkTheme()) Gold else Color(0xFFE2980C)
+val Gold = Color(0xFFFFB01F); /** Whether the app is dark now: by the phone, or because the user wants it so. */ val night @Composable get() = Mine.night(isSystemInDarkTheme())
+val gold @Composable get() = if (!Mine.plain) Mine.four(isSystemInDarkTheme()).gold else if (night) Gold else Color(0xFFE2980C)
 // The Ubuntu font in a weight and width.
 @OptIn(ExperimentalTextApi::class) private fun ubuntu(w: Int, wide: Float = 100f) = Font(R.font.ubuntu_sans, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w), FontVariation.width(wide)))
 val Sans = FontFamily(ubuntu(400), ubuntu(500), ubuntu(600), ubuntu(700)); val Narrow = FontFamily(ubuntu(750, 80f))
@@ -38,8 +39,10 @@ val Sans = FontFamily(ubuntu(400), ubuntu(500), ubuntu(600), ubuntu(700)); val N
 fun big(size: Int, tight: Float = -.03f) = TextStyle(fontFamily = Narrow, fontWeight = FontWeight(750), fontSize = size.sp, lineHeight = (size * 1.06f).sp, letterSpacing = tight.em)
 // Gives everything inside it Juno's colours, fonts and shapes.
 @Composable fun Juno(content: @Composable () -> Unit) { val t = Typography(); val f = { s: TextStyle -> s.copy(fontFamily = Sans) }
-    MaterialTheme(scheme(isSystemInDarkTheme()), shapes = Shapes(RoundedCornerShape(4.dp), RoundedCornerShape(6.dp), RoundedCornerShape(8.dp), RoundedCornerShape(12.dp), RoundedCornerShape(16.dp)),
-        typography = Typography(big(56), big(46), big(38), big(34), big(30), big(26, -.02f), big(24, -.02f), f(t.titleMedium).copy(fontWeight = FontWeight.SemiBold), f(t.titleSmall).copy(fontWeight = FontWeight.SemiBold), f(t.bodyLarge).copy(lineHeight = 25.sp, letterSpacing = 0.sp), f(t.bodyMedium).copy(letterSpacing = 0.sp), f(t.bodySmall).copy(letterSpacing = 0.sp), f(t.labelLarge).copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp), f(t.labelMedium), f(t.labelSmall)), content = content) }
+    val dark = isSystemInDarkTheme(); val colors = remember(dark, Mine.theme, Mine.colors, Mine.look) { if (Mine.plain) scheme(Mine.night(dark)) else Mine.four(dark).scheme() }; val lit = colors.background.luminance() > .4f; val view = androidx.compose.ui.platform.LocalView.current; val near = androidx.compose.ui.platform.LocalDensity.current
+    SideEffect { (view.context as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view).run { isAppearanceLightStatusBars = lit; isAppearanceLightNavigationBars = lit } } }  // the clock and the battery stay readable on any background
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides Density(near.density, near.fontScale * Mine.size)) { MaterialTheme(colors, shapes = Shapes(RoundedCornerShape(4.dp), RoundedCornerShape(6.dp), RoundedCornerShape(8.dp), RoundedCornerShape(12.dp), RoundedCornerShape(16.dp)),
+        typography = Typography(big(56), big(46), big(38), big(34), big(30), big(26, -.02f), big(24, -.02f), f(t.titleMedium).copy(fontWeight = FontWeight.SemiBold), f(t.titleSmall).copy(fontWeight = FontWeight.SemiBold), f(t.bodyLarge).copy(lineHeight = 25.sp, letterSpacing = 0.sp), f(t.bodyMedium).copy(letterSpacing = 0.sp), f(t.bodySmall).copy(letterSpacing = 0.sp), f(t.labelLarge).copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp), f(t.labelMedium), f(t.labelSmall)), content = content) } }
 
 // ---------- the star ----------
 /** Where something is, with its full size, also when a part of it is off the screen. */

@@ -45,6 +45,10 @@ Many tools for local models show a spinner or a wall of logs. In Juno, one star 
 - **Takes screenshots, and drags and drops** files, cards, list items and sliders.
 - **Manages its models.** Load, unload, download and delete them in the app, on the laptop or the phone.
 - **Answers in your style.** Creative, Balanced or Precise for each chat, or your own temperature.
+- **Takes skills and MCP servers.** Find them in the app or paste a link. NVIDIA's SkillSpector scans each skill before you install it, and a server's program runs in a box without your files. Tools that do more than read ask first.
+- **Has commands.** Type `/` for everything Juno can do, such as `/private`, `/offline` or `/compact`, and add your own.
+- **Changes its settings when you say so.** “Don't look anything up” takes the chat offline. Going back to less strict needs your fingerprint or passphrase.
+- **Looks the way you like.** Eight themes, or any colour for the background, your bubbles, the star and the buttons. You also choose the text size and how Juno talks.
 - **Has a test bench.** One model or all of them get random tasks on practice websites and apps, such as booking a hotel or sorting files, on screen or silently, with a scoreboard at the end.
 
 ## How well each model uses the screen
@@ -131,6 +135,8 @@ Clone it to `~/QwenSetup`: some parts expect it there. Every step can be run aga
 | 09 | Builds the phone app | 1 GB | |
 | 10 | Clock for dual boot, ASUS controls | | yes |
 | 11 | Its own search engine: SearXNG in Docker | 0.2 GB | yes |
+| 12 | TinyASR: small, quick dictation that knows Indian languages | 0.1 GB | |
+| 13 | SkillSpector: scans skills before you install them | 0.3 GB | |
 
 Steps 01 to 04 give you a working assistant. The others are optional.
 
@@ -148,6 +154,10 @@ Steps 01 to 04 give you a working assistant. The others are optional.
 - **It is powerful.** It can run commands, read your files and mail, and use your screen. It asks first by default. Read the part on safety in the guide before you turn that off.
 - **No models are in here.** The scripts fetch them from their makers. Each has its own licence, listed in the PDF.
 - **Nothing private belongs in here**: no keys, mail, chats or memories.
+
+## Roadmap
+
+- **Docker.** The parts that don't need the desktop, such as the lock, the chat service and search, in containers, so that they are easier to install and move. The screen, the pointer and the graphics driver stay on the laptop itself. This is a plan; nothing of it exists yet, apart from search.
 
 ## Licence
 
