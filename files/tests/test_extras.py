@@ -72,6 +72,50 @@ t.d["shut"] = ["online"]; assert [x["function"]["name"] for x in t.extras(r)] ==
 open(T + "/x/servers/lamp/new", "w"); l = ask("mcp_set", id="lamp", again=True)["servers"][0]["tools"]; assert l[0]["new"] and not l[1]["new"] and "switched off" in no(t.tool, "x_lamp_look", {}, r); ask("mcp_set", id="lamp", seen=True); assert use("look") == []
 ask("mcp_set", id="lamp", tool="look", on=False); assert "switched off" in no(t.tool, "x_lamp_look", {}, r); ask("mcp_set", id="lamp", on=False); assert len(t.extras(r)) == 1 and not E.RUN
 ask("mcp_set", id="lamp", remove=True); assert not E.servers() and not keys and not os.path.exists(T + "/x/servers/lamp")
+# ---- signing in, with a made-up server and sign-in service
+import base64, hashlib, time, urllib.error, urllib.parse, urllib.request
+E.PORT = 0
+with __import__("socket").socket() as s_: s_.bind(("127.0.0.1", 0)); E.PORT = s_.getsockname()[1]
+E.BACK = f"http://127.0.0.1:{E.PORT}/callback"; G = {"good": set(), "codes": {}, "refresh": "r0", "log": [], "n": 0, "life": 3600, "revoked": [], "issuer": None}
+class Far(http.server.BaseHTTPRequestHandler):
+    """The server and its sign-in service in one."""
+    # Writes nothing.
+    def log_message(s, *a): pass
+    # Sends an answer.
+    def say(s, d, code=200, **h): b = json.dumps(d).encode(); s.send_response(code); [s.send_header(k.replace("_", "-"), v) for k, v in h.items()]; s.send_header("Content-Type", "application/json"); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
+    # What the server says about its sign-in.
+    def do_GET(s):
+        if s.path == "/.well-known/oauth-protected-resource/mcp": return s.say({"resource": W + "/mcp", "authorization_servers": [W], "scopes_supported": ["read", "write"]})
+        if s.path == "/.well-known/oauth-authorization-server": return s.say({"issuer": G["issuer"] or W, "authorization_endpoint": W + "/authorize", "token_endpoint": W + "/token", "registration_endpoint": W + "/register", "revocation_endpoint": W + "/revoke", "code_challenge_methods_supported": ["S256"]})
+        s.say({}, 404)
+    # Messages, and the steps of the sign-in.
+    def do_POST(s):
+        b = s.rfile.read(int(s.headers["Content-Length"])); f = {k: v[0] for k, v in urllib.parse.parse_qs(b.decode()).items()}
+        if s.path == "/register": G["reg"] = json.loads(b); return s.say({"client_id": "c1"}, 201)
+        if s.path == "/revoke": G["revoked"].append(f["token"]); return s.say({})
+        if s.path == "/token":
+            ok = f.get("client_id") == "c1" and f.get("resource") == W + "/mcp" and (f["grant_type"] == "refresh_token" and f["refresh_token"] == G["refresh"] or f["grant_type"] == "authorization_code" and f["redirect_uri"] == E.BACK and G["codes"].pop(f["code"], None) == base64.urlsafe_b64encode(hashlib.sha256(f["code_verifier"].encode()).digest()).rstrip(b"=").decode())
+            if not ok: return s.say({"error": "invalid_grant"}, 400)
+            G["n"] += 1; G["good"] = {f"a{G['n']}"}; G["refresh"] = f"r{G['n']}"; return s.say({"access_token": f"a{G['n']}", "refresh_token": G["refresh"], "token_type": "Bearer", "expires_in": G["life"]})
+        if (s.headers.get("Authorization") or "")[7:] not in G["good"]: return s.say({}, 401, WWW_Authenticate=f'Bearer resource_metadata="{W}/.well-known/oauth-protected-resource/mcp"')
+        q = json.loads(b); m = q["method"]; s.say({"jsonrpc": "2.0", "id": q.get("id"), "result": {"protocolVersion": "2025-06-18"} if m == "initialize" else {"tools": [{"name": "drives", "description": "Lists", "annotations": {"readOnlyHint": True}}]} if m == "tools/list" else {"content": [{"type": "text", "text": "two drives"}]}})
+F = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Far); threading.Thread(target=F.serve_forever, daemon=True).start(); W = f"http://127.0.0.1:{F.server_port}"
+def page(r):
+    """The user signs in on the page, and is sent back with a code."""
+    q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(r["sign"]).query).items()}; assert q["redirect_uri"] == E.BACK and q["code_challenge_method"] == "S256" and q["scope"] == "read write" and q["resource"] == W + "/mcp"; c = f"code{time.time()}"; G["codes"][c] = q["code_challenge"]; return q["state"], c
+# from the phone, which passes the code on
+r = ask("mcp_add", name="Campus", url=W + "/mcp"); assert r["sign"].startswith(W + "/authorize?") and not E.servers() and ask("mcp_sign", state=r["state"])["waiting"]; st, c = page(r)
+assert "over" in no(ask, "mcp_sign", state="wrong", code=c); d = ask("mcp_sign", state=st, code=c); assert d["id"] == "campus" and d["servers"][0]["signed"] and "a1" not in json.dumps(d) and "a1" not in open(T + "/c/mcp.json").read() and keys["campus"]["_oauth"]["access"] == "a1" and "over" in no(ask, "mcp_sign", state=st, code=c)
+assert E.call("campus", "drives", {}) == "two drives"; G["good"] = {"x"}; assert E.call("campus", "drives", {}) == "two drives" and keys["campus"]["_oauth"]["access"] == "a2"  # refused once: renewed by itself
+E.RUN.pop("campus").close(); keys["campus"]["_oauth"]["end"] = 1; assert E.call("campus", "drives", {}) == "two drives" and keys["campus"]["_oauth"]["access"] == "a3"  # run out: renewed before it is used
+G["good"] = {"x"}; G["refresh"] = "gone"; assert "Sign in again" in no(E.call, "campus", "drives", {}) and ask("extras")["servers"][0]["lost"]
+# again on the laptop, whose browser comes back by itself
+o = queue.Queue(); C.OPS["mcp_sign"]({"id": "campus"}, C.DESK, o); r = o.get(); st, c = page(r)
+try: urllib.request.urlopen(f"{E.BACK}?state=other&code={c}"); raise SystemExit("allowed")
+except urllib.error.HTTPError as e: assert e.code == 404
+assert b"signed in" in urllib.request.urlopen(f"{E.BACK}?state={st}&code={c}").read() and ask("mcp_sign", state=st)["id"] == "campus" and not ask("extras")["servers"][0]["lost"] and E.call("campus", "drives", {}) == "two drives"
+E.drop("campus"); time.sleep(.3); assert G["revoked"] and "campus" not in keys
+r = ask("mcp_add", name="Campus", url=W + "/mcp"); assert "didn't allow" in no(ask, "mcp_sign", state=r["state"], error="access_denied") and not E.servers(); G["issuer"] = "https://evil.test"; assert "another one" in no(ask, "mcp_add", name="Campus", url=W + "/mcp"); assert "isn't safe" in no(E.safe, "javascript:alert(1)") and "isn't safe" in no(E.safe, "http://x.test/") and "isn't safe" in no(E.safe, "https://a@b.test/")
 # ---- what can't be added
 assert "https" in no(E.add, {"name": "a", "url": "http://x.test/mcp"}) and "ordinary folders" in no(E.add, {"name": "a", "command": "python3 x", "folders": ["~/.ssh"]}) and "ordinary folders" in no(E.add, {"name": "a", "command": "python3 x", "folders": ["/etc"]}) and "not installed" in no(E.add, {"name": "a", "command": "no-such-program"}) and not E.servers()
 # ---- servers out of a link, or a text for another app

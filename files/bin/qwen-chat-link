@@ -3012,7 +3012,26 @@ def op_mcp_find(q, dev, out): out.put({"t": "ok", "list": EX.registry(qm.one_lin
 # Request: the servers that a repository or a pasted setup text names.
 def op_mcp_from(q, dev, out): out.put({"t": "ok", "list": EX.from_link(str(q.get("from") or "")[:20000])})
 # Request: adds a server, after trying it.
-def op_mcp_add(q, dev, out): i = EX.add(q); changed(); out.put({"t": "ok", "id": i, **EX.overview()})
+def op_mcp_add(q, dev, out):
+    """If the server wants the user to sign in, the answer holds the address of its sign-in page instead."""
+    q = {k: v for k, v in q.items() if k[:1] != "_"}
+    try: i = EX.add(q)
+    except EX.SignIn as e:
+        if q.get("keys"): raise
+        sign(EX.sign_start(q, e.hint), dev, out); return
+    changed(); out.put({"t": "ok", "id": i, **EX.overview()})
+# Gives an app the address of a sign-in page. The laptop itself waits for its own browser; the phone waits on the phone, and passes the answer on.
+def sign(s, dev, out):
+    if dev == DESK: EX.sign_listen(s["state"])
+    out.put({"t": "ok", **s})
+def op_mcp_sign(q, dev, out):
+    """Signs in again to a server that is here, tells how far a sign-in is, or finishes one that came back to the phone."""
+    if q.get("id"): sign(EX.sign_start({"id": str(q["id"])}), dev, out); return
+    if "code" in q or "error" in q: EX.sign_finish(q.get("state"), q.get("code"), str(q.get("error") or ""), str(q.get("iss") or ""))
+    d = EX.sign_state(q.get("state"))
+    if d and d.get("error"): raise RuntimeError(d["error"])
+    if d: changed()
+    out.put({"t": "ok", "waiting": not d, **({"id": d["id"], **EX.overview()} if d else {})})
 def op_mcp_set(q, dev, out):
     """Switches a server or one of its tools, asks it for its tools again, or removes it."""
     i = str(q.get("id"))

@@ -4,9 +4,12 @@
 A skill is a folder with a SKILL.md: instructions for one kind of job, which the model reads when it needs them. It is first put into a waiting folder, scanned with NVIDIA's SkillSpector without any model, shown, and only then installed.
 An MCP server is a program or an address that offers tools. Programs run walled off: they see the system, a folder of their own and the folders they were given, not the rest of the user's files. Tools that are new or have changed since the user saw them are not used.
 """
-import concurrent.futures, contextlib, hashlib, html, json, os, queue, re, secrets, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, concurrent.futures, contextlib, hashlib, html, json, os, queue, re, secrets, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 HOME = os.path.expanduser("~"); BASE = os.environ.get("JUNO_EXTRAS") or HOME + "/.local/share/juno-extras"; CONF = os.environ.get("QWEN_CHAT_DIR") or HOME + "/.config/qwen-chat"; CODE = HOME + "/.config/opencode/skills"
 COLLECTIONS = [("anthropics/skills", "Anthropic"), ("openai/skills", "OpenAI"), ("huggingface/skills", "Hugging Face"), ("vercel-labs/agent-skills", "Vercel"), ("obra/superpowers", "Superpowers")]
+class SignIn(RuntimeError):
+    """The server wants the user to sign in. hint: where it says how."""
+    hint = ""
 REGISTRY = "https://registry.modelcontextprotocol.io/v0.1/servers"; LOCK = threading.RLock(); WAIT = {}; RUN = {}; KEYS = {"get": lambda i: {}, "put": lambda i, v: None, "drop": lambda i: None}  # KEYS: where keys for servers are kept. qwen-chat-link puts the login keyring here
 one = lambda t, n=200: re.sub(r"\s+", " ", str(t or "")).strip()[:n]; slug = lambda t: re.sub(r"-{2,}", "-", re.sub(r"[^a-z0-9]+", "-", str(t).lower())).strip("-")[:40]
 # Reads a JSON file, or gives back the default.
@@ -237,7 +240,7 @@ def fence():
 def walled(c, i, folders):
     """A command in a box: the system to read, a home folder of its own, and the folders it was given. Nothing else of the user's, no other programs, and not the desktop."""
     d = f"{BASE}/servers/{i}"; os.makedirs(d, mode=0o700, exist_ok=True); a = ["/usr/bin/bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run", "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve", "--ro-bind", os.path.abspath(__file__), "/run/fence", "--tmpfs", "/home", "--tmpfs", "/media", "--tmpfs", "/mnt", "--bind", d, HOME]
-    for p in (".local/bin", ".local/share/uv/python", ".cargo/bin", ".nvm/versions"): a += ["--ro-bind-try", f"{HOME}/{p}", f"{HOME}/{p}"]
+    for p in (".local/bin", ".local/share/uv/python", ".local/share/node", ".cargo/bin", ".nvm/versions"): a += ["--ro-bind-try", f"{HOME}/{p}", f"{HOME}/{p}"]
     for p in folders: a += ["--bind", p, p]
     return a + ["--unshare-pid", "--unshare-ipc", "--unshare-uts", "--new-session", "--die-with-parent", "--chdir", HOME, "--", "/usr/bin/python3", "-I", "/run/fence", "--fence"] + c
 class Server:
@@ -252,7 +255,7 @@ class Server:
             try: self.p = subprocess.Popen(walled(self.s["command"], self.i, self.s.get("folders") or []), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=True)
             except OSError: raise RuntimeError("The program of this server could not be started.") from None
             threading.Thread(target=self.listen, daemon=True).start(); threading.Thread(target=self.mutter, daemon=True).start()
-        else: self.heads = {k: str(v) for k, v in keys.items() if re.fullmatch(r"[\w-]+", k) and "\n" not in str(v)}
+        else: self.heads = {k: str(v) for k, v in keys.items() if re.fullmatch(r"[A-Za-z0-9][\w-]*", k) and "\n" not in str(v)}; self.oauth = keys.get("_oauth"); self.badge()
         r = self.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "Juno", "version": "1"}}, 90); self.version = r.get("protocolVersion") or "2025-06-18"; self.tell("notifications/initialized")
     # Takes in what the program says, line by line.
     def listen(self):
@@ -284,7 +287,24 @@ class Server:
         self.used = time.time()
         if r.get("error"): raise RuntimeError("The server says: " + one(r["error"].get("message") if isinstance(r["error"], dict) else r["error"], 400))
         return r.get("result") or {}
+    def badge(self, again=False):
+        """Puts the user's access on the messages, and renews it when it has run out. again: the server refused the old one."""
+        if not self.oauth: return
+        with SIGNING:
+            o = KEYS["get"](self.i).get("_oauth") or self.oauth
+            if again and o["access"] == self.oauth["access"] or o.get("end", 0) and o["end"] < time.time() + 60:
+                if not o.get("refresh"): lost(self.i); raise RuntimeError("Your sign-in has run out. Sign in again under Skills and MCP.")
+                try: o = taken(o, form(o["token_url"], {"grant_type": "refresh_token", "refresh_token": o["refresh"], "client_id": o["client"], "resource": o["resource"]}, o.get("secret")))
+                except Refusal: lost(self.i); raise RuntimeError("Your sign-in has run out. Sign in again under Skills and MCP.") from None
+                KEYS["put"](self.i, {**KEYS["get"](self.i), "_oauth": o})
+            self.oauth = o; self.heads["Authorization"] = "Bearer " + o["access"]
+    # A message to a server on the internet. If its access has just run out, it is renewed once.
     def post(self, d, wait):
+        try: return self.post_(d, wait)
+        except SignIn:
+            if not self.oauth: raise
+            self.badge(True); return self.post_(d, wait)
+    def post_(self, d, wait):
         """A message to a server on the internet. The answer comes at once, or as a stream of events."""
         h = {"User-Agent": "Juno", "Content-Type": "application/json", "Accept": "application/json, text/event-stream", **self.heads, **({"Mcp-Session-Id": self.session} if self.session else {}), **({"MCP-Protocol-Version": self.version} if getattr(self, "version", "") else {})}
         try:
@@ -304,7 +324,9 @@ class Server:
                             if j.get("id") == d["id"]: return j
                         data = []
             raise RuntimeError("The server ended the connection without an answer.")
-        except urllib.error.HTTPError as e: raise RuntimeError("This server wants you to sign in, or a right key." if e.code in (401, 403) else f"The server answered with error {e.code}.") from None
+        except urllib.error.HTTPError as e:
+            if e.code == 401: x = SignIn("This server wants you to sign in, or a right key."); m = re.search(r'resource_metadata="([^"]+)"', e.headers.get("WWW-Authenticate") or ""); x.hint = m[1] if m else ""; raise x from None
+            raise RuntimeError("This server doesn't allow that with your access." if e.code == 403 else f"The server answered with error {e.code}.") from None
         except (urllib.error.URLError, OSError, ValueError): raise RuntimeError("This server can't be reached.") from None
     # Ends the connection, and the program with everything it started.
     def close(self):
@@ -341,6 +363,106 @@ def tools(i, accept=False):
         l = servers(); s = l[i]; old = {t["name"]: t for t in s.get("tools") or []}; s["tools"] = []
         for t in got[:80]: k = mark(t); was = old.get(t["name"]); s["tools"].append({"name": t["name"][:100], "about": one(t.get("description"), 700), "input": t.get("inputSchema") if isinstance(t.get("inputSchema"), dict) else {"type": "object", "properties": {}}, "only_reads": bool((t.get("annotations") or {}).get("readOnlyHint")), "breaks": bool((t.get("annotations") or {}).get("destructiveHint")), "mark": k, "on": was["on"] if was else accept or not old, "new": not accept and bool(old) and (not was or was["mark"] != k)})
         keep(l); return s["tools"]
+
+# ---------- signing in to a server (OAuth 2.1, as the MCP standard asks) ----------
+PORT = int(os.environ.get("JUNO_SIGN_PORT") or 18797); BACK = f"http://127.0.0.1:{PORT}/callback"; SIGNING = threading.RLock(); SIGN = {}; origin = lambda u: "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(u))
+class Refusal(RuntimeError):
+    """The sign-in service said no."""
+def form(u, d, secret=None, kind="form"):
+    """Sends something to a sign-in service, and gives back its answer. Never follows it to another address."""
+    safe(u); h = {"User-Agent": "Juno", "Accept": "application/json", "Content-Type": "application/json" if kind == "json" else "application/x-www-form-urlencoded"}
+    if secret: h["Authorization"] = "Basic " + base64.b64encode(f"{urllib.parse.quote(d['client_id'], safe='')}:{urllib.parse.quote(secret, safe='')}".encode()).decode()
+    try:
+        with OPEN.open(urllib.request.Request(u, (json.dumps(d) if kind == "json" else urllib.parse.urlencode(d)).encode(), h), timeout=30) as r: return json.loads(r.read(200_000) or b"{}")
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 401, 403): raise Refusal("The sign-in was refused.") from None
+        raise RuntimeError(f"The sign-in service answered with error {e.code}.") from None
+    except (urllib.error.URLError, OSError, ValueError): raise RuntimeError("The sign-in service can't be reached.") from None
+# Refuses addresses that aren't encrypted, except on this laptop itself.
+def safe(u):
+    if not re.match(r"https://[^/\s@]+(/|$)|http://127\.0\.0\.1:\d+(/|$)", str(u or "")): raise RuntimeError("The sign-in address of this server isn't safe.")
+    return u
+def first(*l):
+    """The first of these addresses that answers with a description."""
+    for u in l:
+        with contextlib.suppress(RuntimeError, ValueError, urllib.error.URLError, OSError):
+            with OPEN.open(urllib.request.Request(safe(u), headers={"User-Agent": "Juno", "Accept": "application/json"}), timeout=20) as r: d = json.loads(r.read(200_000))
+            if isinstance(d, dict): return d
+    return None
+def taken(o, r):
+    """The access that a sign-in service gave, added to what is known about it."""
+    if not isinstance(r.get("access_token"), str) or not re.fullmatch(r"[\x21-\x7e]+", r["access_token"]) or str(r.get("token_type") or "bearer").lower() != "bearer": raise Refusal("The sign-in service gave no access.")
+    return {**o, "access": r["access_token"], "refresh": r.get("refresh_token") or o.get("refresh"), "end": time.time() + float(r["expires_in"]) if r.get("expires_in") else 0}
+# Notes that the user has to sign in again.
+def lost(i, yes=True):
+    with LOCK:
+        l = servers()
+        if i in l: l[i]["lost"] = yes; keep(l)
+def sign_start(q, hint=""):
+    """Finds out how the user signs in to a server, makes Juno known there, and gives back the address of the sign-in page. q: what add() wants, or the id of a server that is here."""
+    i = str(q.get("id") or ""); s = servers().get(i) if i else None; url = s["url"] if s else str(q.get("url") or "").strip(); safe(url); o, path = origin(url), urllib.parse.urlsplit(url).path.rstrip("/")
+    r = first(*([hint] if hint and origin(hint) == o else []), f"{o}/.well-known/oauth-protected-resource{path}", f"{o}/.well-known/oauth-protected-resource") or {}
+    if r.get("resource") and origin(r["resource"]) != o: raise RuntimeError("This server points to the sign-in of another one, so Juno doesn't go on.")
+    a = str((r.get("authorization_servers") or [o])[0]).rstrip("/"); ao, ap = origin(a), urllib.parse.urlsplit(a).path.rstrip("/")
+    m = first(f"{ao}/.well-known/oauth-authorization-server{ap}", f"{ao}/.well-known/openid-configuration{ap}", f"{a}/.well-known/openid-configuration")
+    if not m or not m.get("authorization_endpoint") or not m.get("token_endpoint"): raise RuntimeError("This server wants a key. Get one from whoever runs it, and enter it under “Name of a key”, mostly Authorization.")
+    if str(m.get("issuer") or a).rstrip("/") != a: raise RuntimeError("The sign-in service of this server says it is another one, so Juno doesn't go on.")
+    if "S256" not in (m.get("code_challenge_methods_supported") or ["S256"]): raise RuntimeError("The sign-in of this server isn't safe enough.")
+    if not m.get("registration_endpoint"): raise RuntimeError("This server lets only apps sign in that it knows already, and Juno isn't one of them.")
+    c = form(m["registration_endpoint"], {"client_name": "Juno", "redirect_uris": [BACK], "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none"}, kind="json")
+    if not c.get("client_id"): raise RuntimeError("This server didn't let Juno sign in.")
+    v, state = secrets.token_urlsafe(48), secrets.token_urlsafe(24); scopes = [x for x in r.get("scopes_supported") or [] if isinstance(x, str)]; res = r.get("resource") or url
+    p = {"response_type": "code", "client_id": c["client_id"], "redirect_uri": BACK, "state": state, "code_challenge": base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b"=").decode(), "code_challenge_method": "S256", "resource": res, **({"scope": " ".join(scopes)} if scopes else {})}
+    with SIGNING:
+        for k in [k for k, x in SIGN.items() if x["at"] < time.time() - 900]: SIGN.pop(k)
+        SIGN[state] = {"at": time.time(), "q": {k: q[k] for k in ("name", "about", "from", "url") if q.get(k)}, "id": i, "verifier": v, "iss": m.get("issuer"), "done": None, "oauth": {"token_url": safe(m["token_endpoint"]), "revoke_url": m.get("revocation_endpoint"), "client": c["client_id"], "secret": c.get("client_secret"), "resource": res}}
+    u = safe(m["authorization_endpoint"]); return {"sign": u + ("&" if "?" in u else "?") + urllib.parse.urlencode(p), "state": state, "port": PORT, "host": urllib.parse.urlsplit(u).hostname}
+def sign_finish(state, code, error="", iss=""):
+    """The user comes back from the sign-in page: gets the access with the code, keeps it in the keyring, and connects."""
+    with SIGNING: w = SIGN.get(str(state))
+    if not w or w["done"] is not None or w.get("busy"): raise RuntimeError("This sign-in is over. Start it again.")
+    w["busy"] = True
+    try:
+        if error or not code: raise RuntimeError("You didn't allow it." if error == "access_denied" else "The sign-in didn't work" + (": " + one(error, 80) if error else ".") )
+        if iss and w["iss"] and iss.rstrip("/") != w["iss"].rstrip("/"): raise RuntimeError("The answer came from another sign-in service, so Juno doesn't use it.")
+        o = w["oauth"]; o = taken(o, form(o["token_url"], {"grant_type": "authorization_code", "code": str(code), "redirect_uri": BACK, "client_id": o["client"], "code_verifier": w["verifier"], "resource": o["resource"]}, o.get("secret")))
+        if w["id"]:
+            i = w["id"]; KEYS["put"](i, {**KEYS["get"](i), "_oauth": o}); lost(i, False); r = RUN.pop(i, None); r and r.close(); tools(i)
+        else: i = add({**w["q"], "_oauth": o})
+        w["done"] = {"id": i}; return i
+    except BaseException as e: w["done"] = {"error": one(e, 300) or "The sign-in didn't work."}; raise
+# How far a sign-in is: nothing while the user is still at it, then the server's name here, or why it failed.
+def sign_state(state): w = SIGN.get(str(state)); return {"error": "This sign-in is over. Start it again."} if not w or w["at"] < time.time() - 900 else w["done"]
+PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Juno</title><style>body{font:18px system-ui;background:#edf2f0;color:#12282c;display:grid;place-content:center;min-height:90vh;text-align:center;padding:20px}svg{width:72px;margin:auto}@media(prefers-color-scheme:dark){body{background:#0e2024;color:#f3f0e6}}</style><svg viewBox="0 0 48 48"><path fill="#ffb01f" d="M24 3c2.6 13.6 7.4 18.4 21 21-13.6 2.6-18.4 7.4-21 21-2.6-13.6-7.4-18.4-21-21 13.6-2.6 18.4-7.4 21-21z"/></svg><h2>%s</h2><p>%s</p>"""
+def sign_listen(state):
+    """Waits on this laptop for the user to come back from the sign-in page, at most 15 minutes. Only this sign-in counts."""
+    import http.server
+    class Back(http.server.BaseHTTPRequestHandler):
+        """Takes the answer of the sign-in page."""
+        # Writes nothing down: the address holds the code.
+        def log_message(self, *a): pass
+        # The browser comes back.
+        def do_GET(self):
+            p = urllib.parse.urlsplit(self.path); q = {k: v[0] for k, v in urllib.parse.parse_qs(p.query).items()}
+            if p.path != "/callback" or q.get("state") != state: self.send_error(404); return
+            try: sign_finish(state, q.get("code"), q.get("error", ""), q.get("iss", "")); t = ("You are signed in", "You can close this page and go back to Juno.")
+            except Exception as e: t = ("That didn't work", html.escape(one(e, 300)))
+            b = (PAGE % t).encode(); self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(b))); self.send_header("Referrer-Policy", "no-referrer"); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(b)
+    # A small server for that one visit.
+    class Once(http.server.HTTPServer): allow_reuse_address = True; timeout = 1
+    global WAITER
+    with SIGNING:
+        if WAITER: WAITER["stop"] = True; WAITER["thread"].join(4)
+        try: v = Once(("127.0.0.1", PORT), Back)
+        except OSError: raise RuntimeError("Another program is in the way of the sign-in. Try again in a minute.") from None
+        me = WAITER = {"stop": False}
+        # Serves until the sign-in is over.
+        def run():
+            end = time.time() + 900
+            while not me["stop"] and time.time() < end and SIGN.get(state, {"done": 1})["done"] is None: v.handle_request()
+            v.server_close()
+        me["thread"] = threading.Thread(target=run, daemon=True); me["thread"].start()
+WAITER = None
 def add(q):
     """Adds a server: an address, or a command with its folders. Its keys go to the keyring. It is tried at once, and isn't kept if that fails."""
     url, c = str(q.get("url") or "").strip(), q.get("command"); c = c if isinstance(c, list) else __import__("shlex").split(str(c or "")); i = slug(q.get("name") or (urllib.parse.urlsplit(url).hostname if url else os.path.basename(c[-1]) if c else ""))
@@ -355,15 +477,20 @@ def add(q):
     with LOCK:
         l = servers()
         if i in l: raise RuntimeError(f"There is a server called {i} already.")
-        l[i] = {"name": one(q.get("name"), 60) or i, "about": one(q.get("about"), 300), "from": one(q.get("from"), 200), "on": True, **({"url": url} if url else {"command": [str(x) for x in c], "folders": f})}; keep(l)
+        l[i] = {"name": one(q.get("name"), 60) or i, "about": one(q.get("about"), 300), "from": one(q.get("from"), 200), "on": True, **({"url": url} if url else {"command": [str(x) for x in c], "folders": f}), **({"signed": True} if q.get("_oauth") else {})}; keep(l)
     if n := lacks(l[i].get("command")): drop(i); raise RuntimeError(f"This server needs {n}, which is not installed on this laptop.")
-    try: KEYS["put"](i, {str(k): str(v) for k, v in (q.get("keys") or {}).items() if str(v).strip()}); tools(i, True); return i
+    try: KEYS["put"](i, {str(k): str(v) for k, v in (q.get("keys") or {}).items() if str(v).strip() and not str(k).startswith("_")} | ({"_oauth": q["_oauth"]} if q.get("_oauth") else {})); tools(i, True); return i
     except BaseException: drop(i); raise
+# Does something whose failure doesn't matter.
+def quiet(f, *a):
+    with contextlib.suppress(Exception): f(*a)
 def drop(i):
     """Takes a server away, with its keys and its own folder."""
     with LOCK: l = servers(); l.pop(i, None); keep(l); r = RUN.pop(i, None)
     if r: r.close()
-    with contextlib.suppress(Exception): KEYS["drop"](i)
+    with contextlib.suppress(Exception):
+        o = KEYS["get"](i).get("_oauth"); KEYS["drop"](i)
+        if o and o.get("revoke_url"): threading.Thread(target=quiet, args=(form, o["revoke_url"], {"token": o.get("refresh") or o["access"], "client_id": o["client"]}, o.get("secret")), daemon=True).start()  # the server forgets it too
     if slug(i) == i and i: shutil.rmtree(f"{BASE}/servers/{i}", ignore_errors=True)
 def change(i, q):
     """Switches a server or one of its tools on or off, or takes note that the user has seen its new tools."""
@@ -406,7 +533,7 @@ def tidy():
         if time.time() - r.used > 600 and not r.wait or not r.alive(): RUN.pop(i, None); r.close()
 def overview():
     """Everything for the page in the apps, without keys."""
-    return {"skills": [{"name": n, "about": x["about"], "on": x["on"], "own": x["own"], "from": x["id"].split(":")[0] if x["own"] else "Code", "state": x["state"]} for n, x in sorted(installed().items())], "servers": [{"id": i, "name": s["name"], "about": s.get("about", ""), "on": s.get("on", False), "where": s.get("url") or " ".join(s.get("command") or []), "online": bool(s.get("url")), "folders": s.get("folders") or [], "tools": [{"name": t["name"], "about": t["about"], "on": t["on"], "new": t.get("new", False), "only_reads": t["only_reads"]} for t in s.get("tools") or []]} for i, s in servers().items()], "scanner": os.path.exists(SPECTOR)}
+    return {"skills": [{"name": n, "about": x["about"], "on": x["on"], "own": x["own"], "from": x["id"].split(":")[0] if x["own"] else "Code", "state": x["state"]} for n, x in sorted(installed().items())], "servers": [{"id": i, "name": s["name"], "about": s.get("about", ""), "on": s.get("on", False), "where": s.get("url") or " ".join(s.get("command") or []), "online": bool(s.get("url")), "signed": bool(s.get("signed")), "lost": bool(s.get("lost")), "folders": s.get("folders") or [], "tools": [{"name": t["name"], "about": t["about"], "on": t["on"], "new": t.get("new", False), "only_reads": t["only_reads"]} for t in s.get("tools") or []]} for i, s in servers().items()], "scanner": os.path.exists(SPECTOR)}
 if __name__ == "__main__" and sys.argv[1:2] == ["--fence"] and len(sys.argv) > 2:
     fence()
     try: os.execvp(sys.argv[2], sys.argv[2:])
