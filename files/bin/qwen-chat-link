@@ -640,12 +640,11 @@ WISHES = [  # what people say when they mean a setting of the chat: pattern, set
 def chat_wish(t):
     """A short message that sounds like a wish about the chat's settings, or like the job of a skill: says so, because small models miss it. The model still decides."""
     t = str(t or "").replace("’", "'"); out = []
-    if len(t) > 400: return ""
-    for p, k, to, hint in WISHES:
+    for p, k, to, hint in WISHES if len(t) <= 400 else []:
         if re.search(p, t, re.I): out.append(f"this sounds like a wish about the settings of this chat. If it is, call change_chat with setting {k}, to {to}, asked {'false' if hint else 'true'} before you answer. If they mean only this one answer, or something else, don't."); break
     with contextlib.suppress(OSError):
-        w = set(re.findall(r"[a-z]{4,}", t.lower())); s = next((n for n, x in EX.installed().items() if x["on"] and (n.replace("-", " ") in t.lower() or len(n) > 4 and w & {n, n + "s"})), None)
-        if s: out.append(f"your skill {s} may be for this. If so, read it with skill_read before you start.")
+        ends = (t if len(t) < 500 else t[:200] + " \n " + t[-200:]).lower(); w = set(re.findall(r"[a-z]{5,}", ends)); s = next((n for n, x in EX.installed().items() if x["on"] and (re.search(rf"\b{re.escape(n.replace('-', ' '))}\b", ends) or any(n.startswith(y) or len(n) > 4 and y.startswith(n) for y in w))), None)  # of a long text only its ends: what is wanted stands there
+        if s: out.append(f"your skill {s} may be for this. If so, read it with skill_read before you start, and answer here in the chat unless they want a file.")
     return " ".join(out)
 def plain_wish(t):
     """What a short message plainly switches off for the whole chat: online, mail, files or screen. None if it may be meant for one answer only."""

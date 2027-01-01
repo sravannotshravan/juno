@@ -32,6 +32,9 @@ v = E.look("a/b:skills/tea"); open(f"{T}/x/waiting/{v['key']}/SKILL.md", "a").wr
 m = E.look("https://github.com/a/b")["many"]; assert [x["name"] for x in m] == ["bad", "Tea Maker"] and E.look("a/b")["many"] == m and E.source(m[1]["id"]) == ("a/b", "", "skills/tea") and E.source("a/b@v2:x") == ("a/b", "v2", "x")
 LINK.append("skills/tea/more.md"); shutil.rmtree(T + "/x/cache"); assert "links" in no(E.look, "a/b:skills/tea"); assert "address of a skill" in no(E.look, "https://evil.test/x") and "no skill there" in no(E.look, "https://github.com/a/b/tree/main/docs")
 os.makedirs(T + "/code/web"); open(T + "/code/web/SKILL.md", "w").write("---\nname: web\ndescription: tests\n---\nhi"); assert not E.brief(); E.switch("web", True); assert "- web: tests" in E.brief() and "Only skills" in no(E.remove, "web")
+# ---- the hint for small models: also with a long text, and not for everything
+E.keep({}); E.save(T + "/x/skills.json", {"humanizer": {"id": "a/b:h", "about": "x", "commit": "", "digest": "", "on": True, "score": 0, "state": "fine"}}); os.makedirs(T + "/x/skills/humanizer"); open(T + "/x/skills/humanizer/SKILL.md", "w").write("x")
+assert "skill humanizer" in C.chat_wish("Make this sound human:\n\n" + "Words. " * 200) and "skill humanizer" in C.chat_wish("humanize this") and C.chat_wish("What is 2 + 2?") == "" and "humanizer" not in C.chat_wish("Sum this up.\n" + "Words. " * 60 + "human " + "Words. " * 60); E.save(T + "/x/skills.json", {})
 # ---- a server as a program, in its box
 HOMEFILE = T + "/secret.txt"; open(HOMEFILE, "w").write("SECRET");
 S = http.server.ThreadingHTTPServer(("127.0.0.1", 0), http.server.BaseHTTPRequestHandler); threading.Thread(target=S.serve_forever, daemon=True).start()

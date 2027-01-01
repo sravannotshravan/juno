@@ -1,6 +1,6 @@
 """What is switched off in a chat is really off: no memories, no lessons, nothing online, also not through links, commands, the shell, a browser on the screen or a task for later."""
 import importlib.machinery, importlib.util, json, os, queue, sys, tempfile, threading, http.server
-T = tempfile.mkdtemp(); os.environ["QWEN_CHAT_DIR"] = T; os.environ["JUNO_HIDDEN"] = T + "/ram"; sys.dont_write_bytecode = True
+T = tempfile.mkdtemp(); os.environ["QWEN_CHAT_DIR"] = T; os.environ["JUNO_EXTRAS"] = T + "/extras"; os.environ["JUNO_HIDDEN"] = T + "/ram"; sys.dont_write_bytecode = True
 p = os.path.dirname(os.path.abspath(__file__)) + "/../bin/qwen-chat-link"; l = importlib.machinery.SourceFileLoader("juno", p); C = importlib.util.module_from_spec(importlib.util.spec_from_loader("juno", l)); l.exec_module(C)
 C.CHATS = T + "/chats"; C.changed = lambda *a: None; open(T + "/screen-token", "w").close(); saved = []; C.memory = lambda *a: saved.append(a) or "- likes tea"; C.SELF.note = lambda t: saved.append(("note", t)) or "ok"; C.installed = lambda: ""
 M = {"m": {"id": "m", "name": "Test", "photos": True, "room": 90000}, "online/x/y": {"id": "online/x/y", "name": "Far", "photos": True, "room": 90000, "online": "x"}}; C.model = lambda i: M[i or "m"]; C.local_models = lambda: [M["m"]]; C.Talk.consent = lambda *a, **k: None

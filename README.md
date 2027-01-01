@@ -45,7 +45,7 @@ Many tools for local models show a spinner or a wall of logs. In Juno, one star 
 - **Takes screenshots, and drags and drops** files, cards, list items and sliders.
 - **Manages its models.** Load, unload, download and delete them in the app, on the laptop or the phone.
 - **Answers in your style.** Creative, Balanced or Precise for each chat, or your own temperature.
-- **Takes skills and MCP servers.** Find them in the app or paste a link. NVIDIA's SkillSpector scans each skill before you install it, and a server's program runs in a box without your files. Tools that do more than read ask first.
+- **Takes skills and MCP servers.** Find them in the app or paste a link. NVIDIA's SkillSpector scans each skill before you install it, and a server's program runs in a box without your files. One comes with Juno: [humanizer](skills/humanizer/SKILL.md), which makes a text sound less like AI. Tools that do more than read ask first.
 - **Has commands.** Type `/` for everything Juno can do, such as `/private`, `/offline` or `/compact`, and add your own.
 - **Changes its settings when you say so.** “Don't look anything up” takes the chat offline. Going back to less strict needs your fingerprint or passphrase.
 - **Looks the way you like.** Eight themes, or any colour for the background, your bubbles, the star and the buttons. You also choose the text size and how Juno talks.
@@ -162,3 +162,5 @@ Steps 01 to 04 give you a working assistant. The others are optional.
 ## Licence
 
 The code is under the [MIT licence](LICENSE). Parts from other projects keep their own: the Ubuntu fonts in the phone app ([their licence](files/phone-app/UBUNTU-FONT-LICENCE.txt)), the patch for [asusctl](https://github.com/OpenGamingCollective/asusctl) in `files/asus` (MPL 2.0), and the ComfyUI and OpenSky icons.
+
+`skills/humanizer` is adapted from Wikipedia's page “Signs of AI writing” and is under CC BY-SA 4.0.
