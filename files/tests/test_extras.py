@@ -123,6 +123,9 @@ except urllib.error.HTTPError as e: assert e.code == 404
 assert b"signed in" in urllib.request.urlopen(f"{E.BACK}?state={st}&code={c}").read() and ask("mcp_sign", state=st)["id"] == "campus" and not ask("extras")["servers"][0]["lost"] and E.call("campus", "drives", {}) == "two drives"
 E.drop("campus"); time.sleep(.3); assert G["revoked"] and "campus" not in keys
 r = ask("mcp_add", name="Campus", url=W + "/mcp"); assert "didn't allow" in no(ask, "mcp_sign", state=r["state"], error="access_denied") and not E.servers(); G["issuer"] = "https://evil.test"; assert "another one" in no(ask, "mcp_add", name="Campus", url=W + "/mcp"); assert "isn't safe" in no(E.safe, "javascript:alert(1)") and "isn't safe" in no(E.safe, "http://x.test/") and "isn't safe" in no(E.safe, "https://a@b.test/")
+# ---- the sign-in page reaches the browser: what hands the address on is not ended as soon as gio is done
+run_ = C.subprocess.run; did = []; C.subprocess.run = lambda c, **k: did.append(c) or C.subprocess.CompletedProcess(c, 0)
+o = queue.Queue(); C.DESK_OPS["link"]({"url": "https://a.test/?b=%3A$X"}, C.DESK, o); C.subprocess.run = run_; assert did[0][-3:] == ["/usr/bin/gio", "open", "https://a.test/?b=%3A$X"] and "ExitType=cgroup" in did[0] and "--expand-environment=no" in did[0]
 # ---- what can't be added
 assert "https" in no(E.add, {"name": "a", "url": "http://x.test/mcp"}) and "ordinary folders" in no(E.add, {"name": "a", "command": "python3 x", "folders": ["~/.ssh"]}) and "ordinary folders" in no(E.add, {"name": "a", "command": "python3 x", "folders": ["/etc"]}) and "not installed" in no(E.add, {"name": "a", "command": "no-such-program"}) and not E.servers()
 # ---- servers out of a link, or a text for another app

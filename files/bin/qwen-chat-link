@@ -3393,17 +3393,20 @@ def desk_screen(q, dev, out):
     r = subprocess.run([HOME + "/.local/bin/qwen-chat-screen", "--setup"], capture_output=True, text=True, timeout=180, env={"XDG_CURRENT_DESKTOP": "GNOME", **qm.desktop_env()}).stdout.strip()
     if r != "ok": raise RuntimeError(r or "Screen control could not start.")
     out.put({"t": "ok"})
+def gio_open(u):
+    """Opens a file or an address in its usual app, as a program of its own. ExitType: gio is done at once, while the browser still has to pass the address on to its open window. Without it that is cut off, and nothing opens."""
+    if subprocess.run(["/usr/bin/systemd-run", "--user", "--quiet", "--collect", "-p", "ExitType=cgroup", "--expand-environment=no", "/usr/bin/gio", "open", u], env=qm.desktop_env(), capture_output=True, timeout=10).returncode: raise RuntimeError("That could not be opened on this laptop.")
 def desk_open(q, dev, out):
     """Opens a file in its usual app, or shows it in its folder. The user clicked it."""
     p = own_file(q)
     if q.get("folder"): subprocess.run(["/usr/bin/gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1", "--object-path", "/org/freedesktop/FileManager1", "--method", "org.freedesktop.FileManager1.ShowItems", json.dumps([urllib.parse.quote("file://" + p, safe=":/")]), ""], env=qm.desktop_env(), capture_output=True, timeout=10)
-    else: subprocess.run(["/usr/bin/systemd-run", "--user", "--quiet", "--collect", "/usr/bin/gio", "open", p], env=qm.desktop_env(), capture_output=True, timeout=10)
+    else: gio_open(p)
     out.put({"t": "ok"})
 def desk_link(q, dev, out):
     """A web address from an answer. The user saw it in full and clicked Open."""
     u = str(q.get("url") or "")
     if not re.fullmatch(r"https?://[^\s\x00-\x1f]+", u): raise RuntimeError("Only http and https addresses can be opened.")
-    subprocess.run(["/usr/bin/systemd-run", "--user", "--quiet", "--collect", "/usr/bin/gio", "open", u], env=qm.desktop_env(), capture_output=True, timeout=10); out.put({"t": "ok"})
+    gio_open(u); out.put({"t": "ok"})
 # Request from the laptop window: opens the mail window.
 def desk_mail(q, dev, out): subprocess.run(["/usr/bin/systemd-run", "--user", "--quiet", "--collect", HOME + "/.local/bin/qwen-mail-app"], env=qm.desktop_env(), capture_output=True, timeout=10); out.put({"t": "ok"})
 EAR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "juno-ear"); SPEECH = {"en": "English", "hi": "Hindi", "mr": "Marathi", "ur": "Urdu", "ta": "Tamil", "te": "Telugu", "kn": "Kannada", "ml": "Malayalam", "es": "Spanish", "it": "Italian", "pt": "Portuguese", "fr": "French", "de": "German"}
