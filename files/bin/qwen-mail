@@ -151,6 +151,27 @@ class Imap:
         got = self.fetch([uid], "BODY.PEEK[]").get(int(uid))
         if not got: raise RuntimeError(f"No message with id {uid} in this folder")
         return got[1]
+    # The folder that the server itself calls its trash, or one with a usual name. None if there is neither.
+    def bin(self):
+        rows = [((l or b"").decode("utf-8", "replace"), n) for l, n in zip(self.m.list()[1], self.folders())]
+        return next((n for l, n in rows if re.match(r"\([^)]*\\Trash\b", l, re.I)), None) or next((n for _, n in rows if n.lower().split("/")[-1].split(".")[-1] in ("trash", "deleted items", "deleted messages", "bin", "papierkorb")), None)
+    def trash(self, want, folder="INBOX"):
+        """Moves mails to the trash of the account. want: each number with the sender and subject the user saw, so that never another mail goes. Nothing is deleted for good here."""
+        got = self.fetch(list(want), "BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)]")
+        for u, (f, s) in want.items():
+            m = got.get(int(u))
+            if not m or (one_line(hdr(m[1], "From")), one_line(hdr(m[1], "Subject"))) != (one_line(f), one_line(s)): raise RuntimeError("The mailbox has changed in the meantime, so nothing was moved. Refresh and try again.")
+        to = self.bin(); can = b" ".join(x or b"" for x in self.m.capability()[1]).decode().upper().split()
+        if not to: raise RuntimeError("This account has no trash folder, so nothing was deleted.")
+        if "MOVE" not in can and "UIDPLUS" not in can: raise RuntimeError("This mail server can't move emails safely, so nothing was deleted. Use your provider's own page for it.")
+        quote = lambda n: '"' + n.replace("\\", "\\\\").replace('"', '\\"') + '"'; ids = ",".join(str(int(u)) for u in want)
+        if self.m.select(quote(one_line(folder or "INBOX")))[0] != "OK": raise RuntimeError(f"No folder called {folder}")
+        # Does one step of it, and stops if the server refuses.
+        def do(*c):
+            if self.m.uid(*c)[0] != "OK": raise RuntimeError("The mail server refused to move that.")
+        if "MOVE" in can: do("MOVE", ids, quote(to))
+        else: do("COPY", ids, quote(to)); do("STORE", ids, "+FLAGS.SILENT", "(\\Deleted)"); do("EXPUNGE", ids)  # only these, and only after the copy is there
+        return len(want)
 
 # When a mail was sent, as a number to sort by. 0 if it doesn't say.
 def date_of(m):
@@ -177,7 +198,7 @@ def microsoft_accounts():
             if i.get(GOA + ".Account", {}).get("ProviderType") == "ms_graph" and GOA + ".OAuth2Based" in i]
 
 class Graph:
-    """Same shape as Imap, for Microsoft. Only GET requests, except sending a reply."""
+    """Same shape as Imap, for Microsoft. Only GET requests, except sending a reply and moving mails to the trash."""
     BASE = "https://graph.microsoft.com/v1.0/me"
     # a: the account. The sign-in comes from GNOME, so no password is needed here.
     def __init__(self, a, pw=None): self.a, self.token, self.until, self.folder = a, "", 0, "inbox"
@@ -199,7 +220,7 @@ class Graph:
         if url.startswith("http"):
             if not url.startswith(base): raise RuntimeError("Unexpected address from the mail server")
         else: url = base + url
-        r = urllib.request.Request(url, data, {"Authorization": "Bearer " + self.bearer(), "Prefer": 'IdType="ImmutableId"', "Content-Type": "text/plain" if data else "application/json"})
+        r = urllib.request.Request(url, data, {"Authorization": "Bearer " + self.bearer(), "Prefer": 'IdType="ImmutableId"', "Content-Type": "text/plain" if data and data[:1] != b"{" else "application/json"})
         try:
             with urllib.request.urlopen(r, timeout=30) as f: b = f.read()
         except urllib.error.HTTPError as e:
@@ -244,6 +265,12 @@ class Graph:
     # One mail in full.
     def message(self, uid):
         return email.message_from_bytes(self.call(f"/messages/{urllib.parse.quote(str(uid), safe='')}/$value", raw=True), policy=email.policy.default)
+    # Moves mails to Deleted Items. Their numbers never stand for another mail, so there is nothing to compare.
+    def trash(self, want, folder="INBOX"):
+        for n, u in enumerate(want):
+            try: self.call(f"/messages/{urllib.parse.quote(str(u), safe='')}/move", b'{"destinationId": "deleteditems"}')
+            except RuntimeError as e: raise RuntimeError(f"{n} of {len(want)} were moved to the trash. {e}" if n else str(e)) from None
+        return len(want)
     # Sends a finished mail.
     def send(self, r): self.call("/sendMail", base64.b64encode(r.as_bytes()), raw=True)
 
@@ -258,6 +285,12 @@ def each(l, fn):
         except Exception as e: return None, f"{a['address']}: {one_line(e) or type(e).__name__}"
     with concurrent.futures.ThreadPoolExecutor(max(1, len(l))) as p: got = list(p.map(one, l))
     return [r for r, e in got if e is None], [e for _, e in got if e]
+
+def trash(items, use):
+    """Moves mails to the trash of their accounts, after the user said so twice. items: as they stand in the list. use: does something in the mailbox of an address. Gives back how many went, and what didn't work. No tool of the model leads here."""
+    by = {}
+    for x in items: by.setdefault(x["account"], {})[x["uid"]] = (x["from"], x["subject"])
+    got, bad = each([account(a) for a in by], lambda a: use(a["address"], lambda i: i.trash(by[a["address"]]))); return sum(got), bad
 
 # Turns the HTML of a mail into plain text.
 class Text(html.parser.HTMLParser):

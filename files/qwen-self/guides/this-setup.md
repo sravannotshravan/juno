@@ -96,7 +96,10 @@ Code: change_chat, adjust and op_decide (proof) in files/bin/qwen-chat-link. Tes
 Laptop: live readings once a second, such as processor, graphics card, memory, temperatures, battery and disk.
 Learned: Memory (facts about the user), Lessons (what was found out about the laptop), Guide (apps with their shortcuts), Tools (what is on in the open chat), Planned (reminders and tasks). Everything there except guide and tools can be deleted.
 Files (phone): the laptop's folders, with a search by name and the newest files. Open, save to the phone, share, mark with + and add to the chat, or work in a folder with Code.
-Mail (phone tab, or the Qwen Mail window on the laptop): the inbox with Unread and search; Summarise and Reply in a mail; Ask about your mail. Accounts are added on the laptop in Qwen Mail, Accounts.
+Mail (phone tab, or the Qwen Mail window on the laptop): the inbox with Unread and search; Summarise and Reply in a mail; Ask about your mail. Accounts are added on the laptop in Qwen Mail, with the + next to Accounts.
+Removing emails: on the laptop Select, then Move to trash, or the bin above an open mail, or the Delete key; on the phone Select or hold a mail, or the bin above an open mail. It asks twice, and they go to the trash of their own account, never away for good; your provider empties it after a while, mostly 30 days. If the mailbox changed in the meantime, or has no trash, nothing is moved. Only the user can do this: the model has no tool for it. It needs an account whose server can move mails; most can.
+Removing an account: the bin next to it in the laptop's mail window, or under Laptop in the phone's Mail tab. Juno then forgets its password; the mailbox and its emails stay as they are. Adding one works only on the laptop.
+The mail window on the laptop has the colours chosen in Juno under Make it yours. Reply opens the box for an answer below the mail. The coloured dots stand for the accounts.
 
 ## How a request travels from the phone
 ~ flow path architecture phone link iroh message answer what happens when I ask

@@ -120,7 +120,7 @@ val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHe
 @Composable fun MenuButton(m: Model) { val focus = LocalFocusManager.current; val other = listOf(m.chat, m.code).filter { it !== m.now || m.tab > 1 }
     IconButton({ focus.clearFocus(); m.menu = true; if (m.paired) { m.now.search = ""; m.now.history() } }) { BadgedBox({ if (other.any { it.waiting }) Badge { Text("!") } else if (other.any { it.working }) Badge(containerColor = MaterialTheme.colorScheme.primary) }) { Icon(R.drawable.ic_menu, if (other.any { it.waiting }) "Menu. Your OK is needed" else "Menu") } } }
 // The heading for a date in the list, such as Today.
-private fun day(ts: Long): String { val n = java.time.temporal.ChronoUnit.DAYS.between(java.time.Instant.ofEpochSecond(ts).atZone(java.time.ZoneId.systemDefault()).toLocalDate(), java.time.LocalDate.now()); return if (n <= 0) "Today" else if (n == 1L) "Yesterday" else if (n <= 7) "Last 7 days" else if (n <= 30) "Last 30 days" else "Earlier" }
+fun day(ts: Long): String { val n = java.time.temporal.ChronoUnit.DAYS.between(java.time.Instant.ofEpochSecond(ts).atZone(java.time.ZoneId.systemDefault()).toLocalDate(), java.time.LocalDate.now()); return if (n <= 0) "Today" else if (n == 1L) "Yesterday" else if (n <= 7) "Last 7 days" else if (n <= 30) "Last 30 days" else "Earlier" }
 // A folder in short form, with ~ for the home folder.
 fun shorten(m: Pane, p: String) = m.m.home.let { h -> if (p == h || p.isEmpty()) "Home" else if (p.startsWith("$h/")) "~" + p.removePrefix(h) else p }
 

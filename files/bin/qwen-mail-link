@@ -2,7 +2,7 @@
 """Lets paired phones use Qwen Mail over a direct, end-to-end encrypted link (iroh). Opens no network port to the public.
 
 Every device has its own key. A phone gets in only after scanning a one-time code shown in Qwen Mail on this laptop.
-A phone can list, search and read mail, ask Qwen, and send a reply its user tapped Send on. Nothing else.
+A phone can list, search and read mail, ask Qwen, send a reply its user tapped Send on, move mails to the trash and disconnect an account after its user said so. Nothing else.
 """
 import asyncio, datetime, hmac, importlib.machinery, importlib.util, json, os, re, signal, socket, subprocess, sys, threading, time
 HOME = os.path.expanduser("~")
@@ -192,7 +192,22 @@ def op_send(q, dev, out):
         mark("sent"); qm.log(how="phone", account=a["address"], to=to, subject=str(r["Subject"]), text=r.get_content(), device=name_of(dev))
         out.put({"t": "ok", "to": to})
 
-OPS = {"status": op_status, "list": op_list, "read": op_read, "summarise": op_summarise, "draft": op_draft, "ask": op_ask, "send": op_send}
+# Moves mails to the trash of their accounts. The phone has asked its user twice by then. The model has no way to this.
+def op_trash(q, dev, out):
+    l = [{"account": str(x["account"]), "uid": str(x["uid"]), "from": str(x.get("from") or ""), "subject": str(x.get("subject") or "")} for x in (q.get("items") or [])[:200]]
+    if not l: raise RuntimeError("Nothing was picked.")
+    n, bad = qm.trash(l, lambda a, fn: box(a).use(fn))
+    if bad and not n: raise RuntimeError("\n".join(bad))
+    out.put({"t": "ok", "moved": n, "problems": bad})
+
+# Forgets an account on the laptop. The mailbox itself is not touched.
+def op_forget(q, dev, out):
+    a = qm.account(str(q["account"]))["address"]; qm.forget(a)
+    with BOXLOCK: BOXES.pop(a, None)
+    if not os.environ.get("QWEN_MAIL_DIR"): qm.notify(f"{a} was removed from Qwen Mail on {name_of(dev)}.")
+    op_status(q, dev, out)
+
+OPS = {"trash": op_trash, "forget": op_forget, "status": op_status, "list": op_list, "read": op_read, "summarise": op_summarise, "draft": op_draft, "ask": op_ask, "send": op_send}
 
 
 # ---------- devices and pairing ----------

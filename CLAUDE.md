@@ -35,7 +35,8 @@ If hardware or Ubuntu version differ from the README, say so first. With less th
 - **The shared shell.** `files/bin/juno-shell` only runs the terminal; who may type what is decided in `Talk.shell`. Juno must never see or type a password there. `files/tests/test_shell.py` covers it.
 - **Skills and MCP.** Everything from outside is in `files/bin/juno-extras`. Keep the order: fetch, scan, show, then install. Server programs run only through `walled` and `fence`, tools ask in `Talk.plugged`, and changed tools wait until the user saw them. `files/tests/test_extras.py` covers it.
 - **Settings by words.** `Talk.adjust` may make a chat stricter by itself, never less strict without `proof` in `op_decide`. `files/tests/test_settings.py` covers it.
-- **Colours.** `THEMES` and `palette` in `files/juno/app.js` and `Theme.kt` have to be the same.
+- **Colours.** `THEMES` and `palette` in `files/juno/app.js` and `Theme.kt` have to be the same, and `THEMES` and `css` in `files/bin/qwen-mail-app` too.
+- **Removing mail.** Only to the trash of the account, only what the user saw in the list, and only after two questions. No tool of a model may lead to `trash` in `files/bin/qwen-mail`. `files/tests/test_mail_trash.py` covers it, with a made-up mail server.
 - **Practice before you ship.** After changes to screen control or the questions, run `sim/run.sh` (about 12 minutes, real model, hidden desktop). Add a task for every mistake that happened for real.
 - **Test bench.** `files/bin/juno-bench` answers Juno's questions by itself, so it may do that only in its own practice windows (`ours`, `mine`). `files/tests/test_bench.py` covers it. Its on-screen mode takes over the screen, so ask first, or use Silent.
 - **Deleting models.** `juno-models` deletes only what `parts()` names: files in the models' folders that no other model needs. `files/tests/test_models.py` covers it, in folders of its own.

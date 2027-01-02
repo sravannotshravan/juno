@@ -8,7 +8,6 @@ import android.hardware.biometrics.BiometricPrompt
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.*
-import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
@@ -24,9 +23,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -39,10 +40,12 @@ import kotlinx.coroutines.*
 import local.qwen.chat.Little
 import local.qwen.chat.Mailing
 import local.qwen.chat.R
+import local.qwen.chat.day
+import local.qwen.chat.gold
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Item(val account: String, val uid: String, val from: String, val subject: String, val seen: Boolean, val ts: Long)
+data class Item(val account: String, val uid: String, val from: String, val subject: String, val seen: Boolean, val ts: Long) { val key get() = "$account|$uid" }
 data class Mail(val from: String, val date: String, val subject: String, val body: String, val files: List<String>, val replyTo: String, val sender: String, val mid: String)
 data class Draft(val account: String, val folder: String, val uid: String, val text: String)
 /** One question and everything Qwen thought, did and said about it. Trail entries are (is a step, text). */
@@ -69,6 +72,7 @@ class Model(app: Application) : AndroidViewModel(app) {
     var open by mutableStateOf<Draft?>(null); var mail by mutableStateOf<Mail?>(null); var side by mutableStateOf<Turn?>(null)
     var want by mutableStateOf(""); var reply by mutableStateOf(""); var writing by mutableStateOf(false); var sending by mutableStateOf(false); var mailed by mutableStateOf(false)
     val turns = mutableStateListOf<Turn>()
+    /** The emails that are picked, or nothing while nobody picks. */ var picked by mutableStateOf<Set<String>?>(null); /** Emails that are about to go to the trash, while the two questions are asked. */ var doomed by mutableStateOf<List<Item>>(emptyList()); var moving by mutableStateOf(false)
     private var listing: Job? = null; private var reading: Job? = null; private var helping: Job? = null
     private var nonce = ""; private var nonceFor = ""
 
@@ -79,7 +83,7 @@ class Model(app: Application) : AndroidViewModel(app) {
         return e.message?.takeIf { e is LinkError } ?: "Something went wrong. Try again."
     }
     // Forgets all mail that is shown.
-    private fun clear() { items = emptyList(); mail = null; open = null; turns.clear(); side = null; reply = ""; want = ""; accounts = emptyList(); account = "" }
+    private fun clear() { items = emptyList(); mail = null; open = null; turns.clear(); side = null; reply = ""; want = ""; accounts = emptyList(); account = ""; picked = null; doomed = emptyList() }
     // Pairs with the laptop's mail link.
     fun pair(code: String) = viewModelScope.launch {
         busy = true; note = ""
@@ -101,6 +105,20 @@ class Model(app: Application) : AndroidViewModel(app) {
             } catch (e: Throwable) { problem = fail(e) } finally { if (listing === coroutineContext[Job]) loading = false }
         }
     }
+    // Moves the emails that the user said yes to twice into the trash of their account.
+    fun trash() {
+        val l = doomed; doomed = emptyList(); if (l.isEmpty() || moving) return
+        viewModelScope.launch {
+            moving = true; val app = getApplication<Application>(); val say = { t: String -> Toast.makeText(app, t, Toast.LENGTH_LONG).show() }
+            try {
+                var bad = ""; link.call("trash", "items" to JSONArray(l.map { JSONObject().put("account", it.account).put("uid", it.uid).put("from", it.from).put("subject", it.subject) })).collect { bad = it.getJSONArray("problems").strings().joinToString("\n") }
+                picked = null; if (open?.let { o -> l.any { it.account == o.account && it.uid == o.uid } } == true) close()
+                say(bad.ifEmpty { if (l.size == 1) "Moved to the trash" else "Moved to the trash: ${l.size} emails" }); load()
+            } catch (e: Throwable) { say(fail(e)) } finally { moving = false }
+        }
+    }
+    // Removes an account from the laptop. The mailbox itself stays as it is.
+    fun remove(a: String) = viewModelScope.launch { try { link.call("forget", "account" to a).collect { accounts = it.getJSONArray("accounts").strings() }; if (account == a) account = ""; items = items.filter { it.account != a }; if (accounts.isNotEmpty()) load() } catch (e: Throwable) { Toast.makeText(getApplication(), fail(e), Toast.LENGTH_LONG).show() } }
     // Opens a mail, with a draft if there is one.
     fun show(d: Draft) {
         reading?.cancel(); helping?.cancel(); writing = false; open = d; mail = null; side = null; want = ""; reply = d.text; note = ""
@@ -179,48 +197,63 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
     } }) { p -> Box(Modifier.padding(p).consumeWindowInsets(p).imePadding().fillMaxSize()) { when (m.tab) { 0 -> Inbox(m); 1 -> Ask(m); else -> Laptop(m) } } }
 }
 
-// The list of mails with its search.
-@Composable fun Inbox(m: Model) = Column(Modifier.fillMaxSize()) {
-    if (m.loading) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
-    if (m.problem.isNotEmpty()) Text(m.problem, Modifier.padding(16.dp, 8.dp), color = MaterialTheme.colorScheme.error)
-    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-        items(m.items, { it.account + "|" + it.uid }) { x ->
-            Row(Modifier.fillMaxWidth().clickable { m.show(Draft(x.account, "INBOX", x.uid, "")) }.padding(16.dp, 10.dp)) {
-                Box(Modifier.padding(top = 7.dp, end = 10.dp).size(8.dp).clip(CircleShape).background(if (x.seen) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.primary))
-                Column {
-                    Row { Text(sender(x.from), Modifier.weight(1f), fontWeight = if (x.seen) FontWeight.Normal else FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (x.ts == 0L) "" else DateUtils.getRelativeTimeSpanString(LocalContext.current, x.ts * 1000).toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    Text(x.subject.ifEmpty { "(no subject)" }, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (x.seen) FontWeight.Normal else FontWeight.Medium)
-                    if (m.accounts.size > 1 && m.account.isEmpty()) Text(x.account, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                }
-            }
-        }
-        if (m.items.isEmpty() && !m.loading && m.problem.isEmpty()) item { Text("No emails here.", Modifier.padding(24.dp)) }
+/** The round picture of a sender: the first letters of the name. Bright while the mail is unread. */
+@Composable fun Face(from: String, bright: Boolean, size: Int = 40) { val n = sender(from).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }; val t = (n.firstOrNull()?.take(1) ?: "?") + if (n.size > 1) n.last().take(1) else ""; val back = if (bright) gold else MaterialTheme.colorScheme.secondaryContainer
+    Box(Modifier.size(size.dp).clip(CircleShape).background(back), Alignment.Center) { Text(t.uppercase(), color = if (bright) (if (back.luminance() > .35f) androidx.compose.ui.graphics.Color(0xFF12191B) else androidx.compose.ui.graphics.Color.White) else MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, modifier = Modifier.clearAndSetSemantics { }) } }
+// The colour that stands for an account.
+fun dot(n: Int) = androidx.compose.ui.graphics.Color(listOf(0xFFE2980C, 0xFF3F9C8F, 0xFF8A6FD1, 0xFFD9576F, 0xFF4B8FD6, 0xFF7A9A3C)[maxOf(n, 0) % 6])
+/** Two questions before emails go to the trash, one after the other, each saying what will happen. */
+@Composable fun Doom(m: Model) { val l = m.doomed; if (l.isEmpty()) return; var second by remember(l) { mutableStateOf(false) }; var wait by remember(second) { mutableStateOf(second) }; LaunchedEffect(second) { if (second) { delay(800); wait = false } }; val n = l.size; val what = if (n == 1) "this email" else "$n emails"; val red = MaterialTheme.colorScheme.error
+    AlertDialog({ m.doomed = emptyList() }, { TextButton({ if (second) m.trash() else second = true }, enabled = !wait) { Text(if (!second) "Move to trash" else if (n == 1) "Yes, move it" else "Yes, move them", color = if (wait) red.copy(alpha = .4f) else red) } }, dismissButton = { TextButton({ m.doomed = emptyList() }) { Text("Cancel") } }, title = { Text(if (second) "Are you sure?" else "Move $what to the trash?") },
+        text = { Text(if (!second) l.take(6).joinToString("\n") { "“${it.subject.take(70).ifEmpty { "(no subject)" }}” from ${sender(it.from)}" } + (if (n > 6) "\nand ${n - 6} more" else "") else "Second and last check. ${if (n == 1) "It goes" else "They go"} to the trash of ${l.map { it.account }.distinct().joinToString()}. You can get ${if (n == 1) "it" else "them"} back there until your provider empties it.") }) }
+
+// The list of mails with its search. Holding one starts picking several.
+@OptIn(ExperimentalFoundationApi::class)
+@Composable fun Inbox(m: Model) = Column(Modifier.fillMaxSize()) { val soft = MaterialTheme.colorScheme.onSurfaceVariant; val picks = m.picked; BackHandler(picks != null) { m.picked = null }
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(20.dp, 10.dp, 8.dp, 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (picks == null) { Text("Inbox", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() }); val n = m.items.count { !it.seen }; if (n > 0) Text("$n${if (m.more) "+" else ""} unread", Modifier.padding(start = 12.dp, top = 6.dp).weight(1f), color = soft, style = MaterialTheme.typography.bodyMedium) else Spacer(Modifier.weight(1f)); TextButton({ m.picked = emptySet() }, enabled = m.items.isNotEmpty()) { Text("Select") } }
+        else { Text(if (picks.isEmpty()) "Pick emails" else "${picks.size} picked", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); IconButton({ m.doomed = m.items.filter { it.key in picks } }, enabled = picks.isNotEmpty() && !m.moving) { Icon(R.drawable.ic_delete, "Move to trash") }; TextButton({ m.picked = null }) { Text("Done") } } }
+    if (m.loading || m.moving) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
+    if (m.problem.isNotEmpty()) Text(m.problem, Modifier.padding(20.dp, 8.dp), color = MaterialTheme.colorScheme.error)
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(8.dp, 0.dp, 8.dp, 8.dp)) {
+        var last = ""; m.items.forEach { x -> val d = day(x.ts)
+            if (d != last) { last = d; item("day$d${x.key}") { Text(d, Modifier.padding(12.dp, 14.dp, 12.dp, 4.dp).semantics { heading() }, color = soft, style = MaterialTheme.typography.labelLarge) } }
+            item(x.key) { val on = picks?.contains(x.key) == true; val flip = { m.picked = (m.picked ?: emptySet()).let { if (x.key in it) it - x.key else it + x.key } }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) MaterialTheme.colorScheme.surfaceContainerHigh else androidx.compose.ui.graphics.Color.Transparent).combinedClickable(onLongClickLabel = "Pick several", onLongClick = flip) { if (picks != null) flip() else m.show(Draft(x.account, "INBOX", x.uid, "")) }.padding(12.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (picks == null) Face(x.from, !x.seen) else Box(Modifier.size(40.dp), Alignment.Center) { Checkbox(on, null) }
+                    Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) { Text(sender(x.from), Modifier.weight(1f).semantics { if (!x.seen) stateDescription = "Unread" }, fontWeight = if (x.seen) FontWeight.Medium else FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(time(x.ts), Modifier.padding(start = 10.dp), style = MaterialTheme.typography.labelMedium, color = soft) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Text(x.subject.ifEmpty { "(no subject)" }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (x.seen) soft else MaterialTheme.colorScheme.onSurface, fontWeight = if (x.seen) FontWeight.Normal else FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
+                            if (m.accounts.size > 1 && m.account.isEmpty()) Box(Modifier.padding(start = 10.dp).size(8.dp).clip(CircleShape).background(dot(m.accounts.indexOf(x.account))).semantics { contentDescription = x.account }) } } } } }
+        if (m.items.isEmpty() && !m.loading && m.problem.isEmpty()) item { Text("No emails here.", Modifier.padding(16.dp, 24.dp), color = soft) }
         if (m.more) item { TextButton({ m.load(true) }, Modifier.fillMaxWidth()) { Text("Show older") } }
     }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp, 4.dp), Arrangement.spacedBy(8.dp)) {
         FilterChip(m.unread, { m.unread = !m.unread; m.load() }, { Text("Unread") })
-        if (m.accounts.size > 1) m.accounts.forEach { a -> FilterChip(m.account == a, { m.account = if (m.account == a) "" else a; m.load() }, { Text(a) }) }
+        if (m.accounts.size > 1) m.accounts.forEachIndexed { i, a -> FilterChip(m.account == a, { m.account = if (m.account == a) "" else a; m.load() }, { Text(a) }, leadingIcon = { Box(Modifier.size(8.dp).clip(CircleShape).background(dot(i))) }) }
     }
     Row(Modifier.padding(12.dp, 0.dp, 4.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(m.search, { m.search = it }, Modifier.weight(1f), placeholder = { Text("Search mail") }, singleLine = true, shape = CircleShape,
+        val none = androidx.compose.ui.graphics.Color.Transparent; TextField(m.search, { m.search = it }, Modifier.weight(1f), placeholder = { Text("Search mail") }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = TextFieldDefaults.colors(focusedIndicatorColor = none, unfocusedIndicatorColor = none),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { m.load() })
         IconButton({ m.load() }) { Icon(R.drawable.ic_refresh, "Refresh") }
     }
+    Doom(m)
 }
+// The time of a mail: the hour today, otherwise the date.
+fun time(ts: Long): String { if (ts == 0L) return ""; val t = java.time.Instant.ofEpochSecond(ts).atZone(java.time.ZoneId.systemDefault()); return t.format(java.time.format.DateTimeFormatter.ofPattern(if (t.toLocalDate() == java.time.LocalDate.now()) "HH:mm" else "d MMM")) }
 
 // One mail, with its summary, the reply and Send.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Reader(m: Model) {
-    BackHandler { m.close() }
+    BackHandler { m.close() }; Doom(m)
     var sure by remember { mutableStateOf(false) }; val mail = m.mail; val focus = LocalFocusManager.current; val at = rememberScrollState(); val go = rememberCoroutineScope()
-    Scaffold(topBar = { TopAppBar({ Text(m.open?.account ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) }) }, bottomBar = { Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp, 4.dp), Arrangement.SpaceBetween) {
+    Scaffold(topBar = { TopAppBar({ Text(m.open?.account ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) }, actions = { IconButton({ val o = m.open; if (o != null && mail != null) m.doomed = listOf(m.items.find { it.account == o.account && it.uid == o.uid } ?: Item(o.account, o.uid, mail.from, mail.subject, true, 0)) }, enabled = mail != null && m.open?.folder == "INBOX" && !m.moving && !m.sending) { Icon(R.drawable.ic_delete, "Move to trash") } }) }, bottomBar = { Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp, 4.dp), Arrangement.SpaceBetween) {
         TextButton({ m.close() }) { Icon(R.drawable.ic_back, null); Spacer(Modifier.width(6.dp)); Text("Back") }
         TextButton({ go.launch { at.animateScrollTo(0) }; m.help("summarise") }, enabled = mail != null && m.side?.busy != true) { Text("Summarise") }
         TextButton({ go.launch { at.animateScrollTo(at.maxValue) } }, enabled = mail?.replyTo?.isNotEmpty() == true) { Text("Reply") } } } }) { p ->
         Column(Modifier.padding(p).consumeWindowInsets(p).imePadding().fillMaxSize().verticalScroll(at).padding(16.dp, 0.dp, 16.dp, 24.dp), Arrangement.spacedBy(14.dp)) {
             if (mail == null) { if (m.note.isEmpty()) CircularProgressIndicator(Modifier.padding(24.dp).align(Alignment.CenterHorizontally)) else Text(m.note, color = MaterialTheme.colorScheme.error); return@Column }
-            Column { Text(mail.subject.ifEmpty { "(no subject)" }, style = MaterialTheme.typography.headlineSmall); Text(mail.from, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp)); Text(mail.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column { Text(mail.subject.ifEmpty { "(no subject)" }, style = MaterialTheme.typography.headlineSmall); Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) { Face(mail.from, false, 42); Column(Modifier.padding(start = 12.dp)) { Text(mail.from, fontWeight = FontWeight.Medium); Text(mail.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
                 if (mail.files.isNotEmpty()) Text("Attachments: " + mail.files.joinToString(), style = MaterialTheme.typography.bodySmall) }
             m.side?.takeIf { it.question != "draft" }?.let { Thinking(it) }
             SelectionContainer { Text(mail.body, style = MaterialTheme.typography.bodyLarge) }
@@ -273,13 +306,17 @@ fun JSONArray.strings() = (0 until length()).map { getString(it) }
 }
 
 // The page with the laptop, the connection and how to unpair.
-@Composable fun Laptop(m: Model) = Column(Modifier.fillMaxSize().padding(20.dp), Arrangement.spacedBy(12.dp)) {
+@Composable fun Laptop(m: Model) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp)) { var gone by remember { mutableStateOf<String?>(null) }
     val route by m.link.route.collectAsState(); var sure by remember { mutableStateOf(false) }; var qwen by remember { mutableStateOf("Checking…") }
-    LaunchedEffect(Unit) { qwen = try { var s = ""; m.link.call("status").collect { s = it.getString("qwen") }; when (s) { "on" -> "The model is awake"; "asleep" -> "The model is asleep. It wakes up when you ask something."; else -> "The model's service is not running" } } catch (e: LinkError) { e.message ?: "" } }
+    LaunchedEffect(Unit) { qwen = try { var s = ""; m.link.call("status").collect { s = it.getString("qwen"); m.accounts = it.getJSONArray("accounts").strings() }; when (s) { "on" -> "The model is awake"; "asleep" -> "The model is asleep. It wakes up when you ask something."; else -> "The model's service is not running" } } catch (e: LinkError) { e.message ?: "" } }
     Text(m.link.store["name"] ?: "Your laptop", style = MaterialTheme.typography.headlineSmall)
     Text(qwen); if (route.isNotEmpty()) Text(route, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text("Your laptop must be on, awake and online. Email is read from it each time and is not saved on this phone.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    OutlinedButton({ sure = true }) { Text("Disconnect this phone") }
+    Text("Accounts", Modifier.padding(top = 10.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    m.accounts.forEachIndexed { i, a -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(10.dp).clip(CircleShape).background(dot(i))); Text(a, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis); IconButton({ gone = a }) { Icon(R.drawable.ic_delete, "Remove $a") } } }
+    Text("New accounts are added on the laptop, in Qwen Mail.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    gone?.let { a -> AlertDialog({ gone = null }, { TextButton({ gone = null; m.remove(a) }) { Text("Remove", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton({ gone = null }) { Text("Cancel") } }, title = { Text("Remove $a?") }, text = { Text("Qwen Mail on your laptop forgets this account. Your emails are not touched. To add it again you need the laptop.") }) }
+    OutlinedButton({ sure = true }, Modifier.padding(top = 10.dp)) { Text("Disconnect this phone") }
     if (sure) AlertDialog({ sure = false }, { TextButton({ sure = false; m.unpair() }) { Text("Disconnect") } }, dismissButton = { TextButton({ sure = false }) { Text("Cancel") } }, title = { Text("Disconnect from the laptop?") }, text = { Text("You will need to scan a new code to use it again. Also remove this phone under Phone in Qwen Mail on the laptop.") })
 }
 
