@@ -303,7 +303,7 @@ private val STYLES = listOf(Triple("Creative", 1.3f, "Freer with words. Good for
                 b.steps -> { if (!packing(x) || b.at.size > 1) Steps(m, b, live && !packing(m.bits.lastOrNull())) }; x.kind == "user" -> Asked(m, x, b.at[0] == 0)
                 x.kind == "text" -> { Answer(x.text, live); if (!live) Under(m, x, last && !m.working && !used) }
                 x.kind == "tool" -> if (x.made) Picture(m, x) else Column { x.files.forEach { FileCard(m.m, it, m) } }
-                x.kind == "draft" -> x.draft?.let { DraftCard(m, it) }; x.kind == "card" -> x.card?.let { CardView(m, it) }; x.kind == "bill" -> x.bill?.let { b -> Slab { Column(Modifier.padding(18.dp)) { Bill(b) } } }
+                x.kind == "plan" -> TaskCard(x, m.working && b.at[0] > start(m)); x.kind == "draft" -> x.draft?.let { DraftCard(m, it) }; x.kind == "card" -> x.card?.let { CardView(m, it) }; x.kind == "bill" -> x.bill?.let { b -> Slab { Column(Modifier.padding(18.dp)) { Bill(b) } } }
                 else -> Text(x.text, color = if (x.text.startsWith("Stopped") || x.text.startsWith("Summed up")) soft else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } } }
         if (m.asks.isNotEmpty() || m.forms.isNotEmpty()) item(key = "asking") { Column(Modifier.animateItem()) { Doing(m.asks.firstOrNull()?.title ?: m.forms.firstOrNull()?.optString("title").orEmpty().ifEmpty { "Your answer is needed" }, "ask", "", false) { } } }
         items(m.asks, { it.id }) { Column(Modifier.animateItem().padding(bottom = 12.dp)) { AskCard(m, it) } }

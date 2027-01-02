@@ -27,7 +27,7 @@ private fun clock(s: Double) = if (s >= 60) "${(s / 60).toInt()} min ${Math.roun
 /** The bar at the top of every page while Juno uses the laptop's screen. */
 @Composable fun Using(m: Model, s: JSONObject) = Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
     Row(Modifier.statusBarsPadding().padding(16.dp, 8.dp, 10.dp, 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Star(20.dp, turning = true)
-        Column(Modifier.weight(1f).clickable(onClickLabel = "Show it") { m.toScreen() }) { Text("Juno is using the screen", style = MaterialTheme.typography.titleSmall); Text(s.optString("doing"), style = small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Column(Modifier.weight(1f).clickable(onClickLabel = "Show it") { m.toScreen() }) { Text("Juno is using the screen", style = MaterialTheme.typography.titleSmall); Text((s.optJSONArray("tasks")?.let { "${it.getInt(0)} of ${it.getInt(1)}: " } ?: "") + s.optString("doing"), style = small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         Button({ m.halt() }, enabled = !m.halting, colors = ButtonDefaults.buttonColors(containerColor = halt, contentColor = Color.White), contentPadding = PaddingValues(14.dp, 6.dp)) { Icon(R.drawable.ic_stop, null); Spacer(Modifier.width(6.dp)); Text("Stop") } } }
 
 /** The test bench. The test runs on the laptop's own screen; bench() in app.js shows the same. */

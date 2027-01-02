@@ -218,7 +218,7 @@ private val GATES = setOf("private", "nomem", "nolesson", "offline", "nofiles", 
     Column { Text(name, style = MaterialTheme.typography.titleMedium); Text(step, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
 
 /** The star and what it is doing. Short gaps between two steps don't make it jump, and one scene turns into the next. */
-@Composable private fun Stage(want: String, far: Float, hide: Boolean, mod: Modifier, turned: (String) -> Unit) { val ink = MaterialTheme.colorScheme.onSurface; val gold = gold; val c = LocalContext.current; val still = remember { android.provider.Settings.Global.getFloat(c.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+@Composable fun Stage(want: String, far: Float, hide: Boolean, mod: Modifier, turned: (String) -> Unit) { val ink = MaterialTheme.colorScheme.onSurface; val gold = gold; val c = LocalContext.current; val still = remember { android.provider.Settings.Global.getFloat(c.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     var t by remember { mutableFloatStateOf(1.5f) }; if (!still) LaunchedEffect(Unit) { val z = withFrameNanos { it }; while (true) withFrameNanos { t = (it - z) / 1e9f } }
     var old by remember { mutableStateOf("") }; var kind by remember { mutableStateOf("") }; val mix = remember { Animatable(1f) }
     var from by remember { mutableFloatStateOf(0f) }; val near by animateFloatAsState(far, tween(if (want in GATES) 650 else if (far > 0) 900 else 0), label = "far")

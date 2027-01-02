@@ -101,6 +101,7 @@ U('Talk instead of type','Tap the microphone, and speak.','Your words are writte
 U('Small things in between','What is 18% of 4,368? Turn the volume down. Ring my phone.','Sums, weather, sound, brightness, the clipboard, and finding your phone.','Before it rings the phone or locks the laptop.')
 U('Keep an eye on it from the phone','(Nothing to say: the notification is there while Juno works.)','Shows the current step and how far it is, and brings each question with its buttons, also when the app is closed. **Stop** works without unlocking.','You answer right in the notification.','phone')
 
+U('Watch Juno work from your phone','(“Claim the free game of the day for me.” The app changes to **Live view** by itself.)','Shows the laptop’s screen live, with the tasks of the job ticking off. Tap **Thinking** to read what Juno thinks, write in the box to steer it, or tap **Stop**.','**Laptop screen** is on in the chat, and a model that can see pictures.')
 U('Start from the home screen','(**Settings**, **Make it yours**, **Widgets**, then tap the box, the microphone or a button.)','Opens a new chat with the keyboard or the microphone, or goes straight to a photo, your files, Code, Mail or the laptop.','Nothing.')
 U('Load a model before you need it','(In the widget “My laptop”: pick a model with the arrows, then **Load**.)','Loads it on the laptop and shows when it is ready, next to how busy the processor, the memory and the graphics card are. **Unload** frees the graphics card again.','Nothing. While a model works, the button is off.')
 U('Tidy your inbox','(**Mail**, **Select**, pick some emails, then the bin.)','Moves them to the trash of their own account.','Twice. The model can’t do it, only you.')
@@ -168,7 +169,7 @@ H('Only tried with examples so far')
 L('Videos started from the phone','Moving files with the real model','The shell in Code mode, in the apps','OpenSky with a model that isn’t Qwen','A whole round of “Improve this setup” by the model alone')
 H('Better check it yourself')
 L('**Prices, dates and names**, before you pay or send. Juno reads them off a picture.','**The first message** of a list, because its text goes to everybody.','**Facts that matter**, such as health, law or money. A local model can be wrong and sound sure.','**What it says it did.** Look at the steps above the answer if it is important.')
-E.append(f'<p>{COUNT[0]} uses, with {sum(1 for x in E if "uc pic" in x)} example pictures. Made on 30 December 2026, for phone app 5.4.</p></section>')
+E.append(f'<p>{COUNT[0]} uses, with {sum(1 for x in E if "uc pic" in x)} example pictures. Made on 30 December 2026, for phone app 5.5.</p></section>')
 
 i=src.index("CSS='''"); exec(src[i:src.index("star='<svg")])
 CSS=CSS.replace('Juno: architecture guide','Juno: what it can do for you').replace('#c20,#c22{break-before:page;margin-top:0;padding-top:0;border:0}','#c4,#c10{break-before:page;margin-top:0;padding-top:0;border:0}')+'''.uc{break-inside:avoid;margin:0 0 13pt;padding-bottom:11pt;border-bottom:1px solid #e0e5e3}.uc h3{margin:0 0 4pt}.uc p{margin:0 0 4.500pt}.uc.pic{display:grid;grid-template-columns:43% 1fr;gap:14pt;align-items:start}.uc img{width:100%;border-radius:7px;border:1px solid #c9d4d1}.say{color:#1d6b70;font-size:11pt;line-height:1.4}.ask{font-size:9.6pt}.tip{background:#faf3e1;border-radius:5px;padding:5pt 8pt;font-size:9.4pt}'''

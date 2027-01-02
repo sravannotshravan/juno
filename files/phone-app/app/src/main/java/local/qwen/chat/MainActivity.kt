@@ -44,11 +44,11 @@ fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 fun JSONArray.strings() = (0 until length()).map { getString(it) }
 
 /** One thing in a conversation, exactly as the laptop describes it. Kind is user, think, text, tool, draft or note. */
-data class Bit(val kind: String, val text: String, val title: String = "", val detail: String = "", val state: String = "", val photo: Boolean = false, val draft: JSONObject? = null, val shot: String = "", val made: Boolean = false, val video: Boolean = false, val files: List<Doc> = emptyList(), val at: Int = -1, val bill: JSONObject? = null, val card: JSONObject? = null, val part: Float = 0f, val scene: String = "", val live: String = "")
+data class Bit(val kind: String, val text: String, val title: String = "", val detail: String = "", val state: String = "", val photo: Boolean = false, val draft: JSONObject? = null, val shot: String = "", val made: Boolean = false, val video: Boolean = false, val files: List<Doc> = emptyList(), val at: Int = -1, val bill: JSONObject? = null, val card: JSONObject? = null, val part: Float = 0f, val scene: String = "", val live: String = "", val tasks: List<Pair<String, Boolean>> = emptyList())
 /** A file: on the laptop when it has a path, on the phone when it has an address. */
 data class Doc(val name: String, val size: Long, val path: String = "", val uri: Uri? = null, val up: String = "")
 // Reads one entry of a conversation as the laptop sent it.
-fun bit(o: JSONObject) = Bit(o.getString("k"), o.optString("text"), o.optString("title"), o.optString("detail"), o.optString("state"), o.optBoolean("photo"), if (o.getString("k") == "draft") o else null, o.optString("shot"), o.optBoolean("made"), o.optBoolean("video"), o.optJSONArray("files")?.objects()?.map { Doc(it.getString("name"), it.optLong("size"), it.getString("path")) } ?: emptyList(), o.optInt("at", -1), o.optJSONObject("bill"), o.optJSONObject("card"), o.optDouble("part", 0.0).toFloat(), o.optString("scene"), o.optString("live"))
+fun bit(o: JSONObject) = Bit(o.getString("k"), o.optString("text"), o.optString("title"), o.optString("detail"), o.optString("state"), o.optBoolean("photo"), if (o.getString("k") == "draft") o else null, o.optString("shot"), o.optBoolean("made"), o.optBoolean("video"), o.optJSONArray("files")?.objects()?.map { Doc(it.getString("name"), it.optLong("size"), it.getString("path")) } ?: emptyList(), o.optInt("at", -1), o.optJSONObject("bill"), o.optJSONObject("card"), o.optDouble("part", 0.0).toFloat(), o.optString("scene"), o.optString("live"), o.optJSONArray("tasks")?.objects()?.map { it.getString("text") to it.optBoolean("done") } ?: emptyList())
 data class Ask(val id: String, val title: String, val what: String, val detail: String, val all: Boolean, val yes: String = "Allow", val no: String = "Don't allow", val more: String = "", val mode: String = "", val bill: String = "", val proof: Boolean = false)
 data class Llm(val id: String, val name: String, val photos: Boolean, val online: String = "", val room: Int = 0)
 data class Past(val id: String, val title: String, val ts: Long, val folder: String, val path: String, val busy: Boolean, val secret: Boolean = false, val locked: Boolean = false)
@@ -250,16 +250,18 @@ class Model(val app: Application) : AndroidViewModel(app) {
     // Stops what is using the screen now.
     fun halt() { val s = screen ?: return; if (halting) return; halting = true; viewModelScope.launch { try { if (s.optBoolean("test")) one("bench", "do" to "stop") else one("stop", "mode" to "chat", "id" to s.getString("id")) } catch (e: Throwable) { Toast.makeText(app, fail(e), Toast.LENGTH_LONG).show() } finally { halting = false } } }
     // Opens a chat from anywhere in the app.
-    fun toChat(i: String, t: String) { keysOpen = false; learnedOpen = false; extrasOpen = false; filesOpen = false; file = null; menu = false; show(0); if (chat.id != i) chat.open(Past(i, t, 0, "", "", true)) }
+    fun toChat(i: String, t: String) { watching = false; keysOpen = false; learnedOpen = false; extrasOpen = false; filesOpen = false; file = null; menu = false; show(0); if (chat.id != i) chat.open(Past(i, t, 0, "", "", true)) }
     /** What a button of the widget wants from the message box: to write, to talk or to pick a photo. Done as soon as the box is there. */
     var wish by mutableStateOf("")
     // Goes where a button of the widget on the home screen leads. A new chat is only begun if nothing is lost by it.
-    fun wished(w: String) { if (!paired && w != "mail") return; keysOpen = false; learnedOpen = false; extrasOpen = false; filesOpen = false; file = null; menu = false
+    fun wished(w: String) { if (!paired && w != "mail") return; watching = false; keysOpen = false; learnedOpen = false; extrasOpen = false; filesOpen = false; file = null; menu = false
         when (w) { "code" -> show(1); "mail" -> show(2); "laptop" -> show(3); "files" -> { filesOpen = true; look(home) }; "skills" -> extrasOpen = true; "settings" -> { keysOpen = true; key(null) }
             else -> { show(0); chat.shellOpen = false; if (chat.id != null && !chat.sending && chat.text.isBlank() && chat.docs.isEmpty() && chat.photo == null && !(chat.secret && chat.leave == "delete")) chat.fresh()
                 chat.shape = if (w == "picture") "square" else ""; when (w) { "shot" -> chat.snap(); "shell" -> chat.openShell() }; if (w in setOf("ask", "talk", "photo", "picture")) wish = w } } }
-    // Opens what is using the screen: its chat, or the test bench.
-    fun toScreen() { val s = screen ?: return; if (s.optBoolean("test")) keysOpen = true else toChat(s.getString("id"), s.optString("title")) }
+    /** Whether the page on which you watch Juno use the laptop is open. unwatched: the chat in which you left that page yourself. */
+    var watching by mutableStateOf(false); var unwatched = ""
+    // Opens what is using the screen: its live view, or the test bench.
+    fun toScreen() { val s = screen ?: return; if (s.optBoolean("test")) keysOpen = true else { toChat(s.getString("id"), s.optString("title")); watching = true } }
     // Shows the answer in a chat that was written to from a notification.
     fun follow(i: String) { for (p in listOf(chat, code)) if (p.id == i) p.again() }
     var vaulted by mutableStateOf(false); var phrase by mutableStateOf<Phrase?>(null); var finger: ((String, (Boolean) -> Unit) -> Unit)? = null  // finger: asks for the fingerprint, while the window is open
@@ -405,7 +407,7 @@ class MainActivity : ComponentActivity() {
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net)
         Mine.start(m.set); setContent {
             Juno {
-                Surface(Modifier.fillMaxSize()) { val using = m.screen.takeIf { !m.locked && m.paired }; Column { using?.let { Using(m, it) }; Box(Modifier.weight(1f).then(if (using != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) { when { m.locked && (m.paired || mail.paired) -> Locked(::unlock); mail.open != null && m.tab == 2 -> local.qwen.mail.Reader(mail); m.file != null -> FileView(m); m.filesOpen -> Files(m); m.now.shellOpen && m.now.id != null && m.tab < 2 && !m.learnedOpen && !m.keysOpen && !m.extrasOpen -> ShellView(m.now); m.extrasOpen -> Extra(m); m.learnedOpen -> Learned(m); m.keysOpen -> Settings(m); else -> Main(m, mail) } } }; if (!m.locked && m.paired) Incoming(m); if (!m.locked) m.phrase?.let { AskPhrase(m, it) } }
+                Surface(Modifier.fillMaxSize()) { Watching(m); val look = m.watching && m.tab == 0 && m.paired && m.chat.id != null && !m.locked && m.file == null && !m.filesOpen && !m.chat.shellOpen && !m.extrasOpen && !m.learnedOpen && !m.keysOpen; val using = m.screen.takeIf { !m.locked && m.paired && !look }; Column { using?.let { Using(m, it) }; Box(Modifier.weight(1f).then(if (using != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) { when { m.locked && (m.paired || mail.paired) -> Locked(::unlock); mail.open != null && m.tab == 2 -> local.qwen.mail.Reader(mail); m.file != null -> FileView(m); m.filesOpen -> Files(m); m.now.shellOpen && m.now.id != null && m.tab < 2 && !m.learnedOpen && !m.keysOpen && !m.extrasOpen -> ShellView(m.now); m.extrasOpen -> Extra(m); m.learnedOpen -> Learned(m); m.keysOpen -> Settings(m); look -> LiveView(m); else -> Main(m, mail) } } }; if (!m.locked && m.paired) Incoming(m); if (!m.locked) m.phrase?.let { AskPhrase(m, it) } }
             }
         }
     }

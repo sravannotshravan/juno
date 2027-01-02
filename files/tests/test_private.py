@@ -52,7 +52,7 @@ assert sorted(next(y for y in C.KIT.reminders() if "task" in y)["task"]["shut"])
 # ---- files, screen and mail have switches too
 C.op_set({"id": t.d["id"], "shut": []}, None, out)
 for k, n, a in (("files", "run_command", {"command": "ls"}), ("files", "file_read", {"path": "/etc/hostname"}), ("files", "shell_look", {}), ("screen", "screen_look", {}), ("screen", "clipboard", {"do": "write", "text": "x"}), ("mail", "mail_search", {"query": "x"})): t = new(shut=[k]); assert n not in names(t) and "switched off" in use(t, n, **a), n
-t = new(shut=list(C.SHUT)); assert names(t) <= {"about_setup", "work_notes", "chats_search", "chat_read", "calculate", "schedule", "phone", "show_card", "how_to", "make_picture", "edit_picture", "make_video", "chats_find", "change_chat"}, names(t)
+t = new(shut=list(C.SHUT)); assert names(t) <= {"about_setup", "work_notes", "chats_search", "chat_read", "calculate", "schedule", "phone", "show_card", "how_to", "make_picture", "edit_picture", "make_video", "chats_find", "change_chat", "task_list"}, names(t)
 # ---- deleted when the user leaves: never on the disk, and gone afterwards
 import time, glob; disk = lambda: sorted(os.path.basename(x) for x in glob.glob(C.CHATS + "/*") if not os.path.islink(x)); everything = lambda: b"".join(open(os.path.join(d, f), "rb").read() for b in (C.CHATS,) for d, _, l in os.walk(b) for f in l)
 before = disk(); t = new(shut=["private"], leave="delete"); i = t.d["id"]; t.d["ms"].append({"role": "user", "content": "the secret word is platypus"}); t.save(); C.Talk.notes(t, {"do": "write", "text": "platypus notes"})

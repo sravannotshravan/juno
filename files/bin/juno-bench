@@ -423,7 +423,7 @@ def setup(g):
         def keep(self, b64): RUN["shot"] = b64; return super().keep(b64)
         # Allows only the tools for the screen.
         def tool(self, n, a, r):
-            if not n.startswith(("screen_", "open_")) and n not in ("how_to", "calculate", "show_card", "work_notes"): raise RuntimeError("This is a test of using the screen. Only the screen tools, open_app and open_link work here.")
+            if not n.startswith(("screen_", "open_")) and n not in ("how_to", "calculate", "show_card", "work_notes", "task_list"): raise RuntimeError("This is a test of using the screen. Only the screen tools, open_app and open_link work here.")
             return super().tool(n, a, r)
         # Refuses the step if no practice window is in front, and counts it.
         def mine(self, g_):

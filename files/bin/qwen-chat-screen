@@ -6,11 +6,11 @@ and writes one JSON answer per line; it ends, and lets go of the screen, when it
   qwen-chat-screen --setup   ask for the permission now, then end
   qwen-chat-screen --apps    list the installed apps
 """
-import base64, glob, io, json, os, re, secrets, subprocess, sys, threading, time
+import base64, glob, io, json, os, re, secrets, socket, subprocess, sys, threading, time
 import gi
 gi.require_version("Gst", "1.0"); gi.require_version("GstApp", "1.0"); gi.require_version("GioUnix", "2.0")
 from gi.repository import Gio, GioUnix, GLib, Gst, GstApp
-from PIL import Image
+from PIL import Image, ImageChops
 CONF = os.environ.get("QWEN_CHAT_DIR") or os.path.expanduser("~/.config/qwen-chat"); TOKEN = CONF + "/screen-token"; APP = "local.qwen.ChatPhone"
 DEST, PATH, RD, SC = "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.RemoteDesktop", "org.freedesktop.portal.ScreenCast"
 TAKEN = 7  # how it ends when the user takes over
@@ -247,8 +247,8 @@ class Screen:
         for d in (1, -1, 1, -1): v["new"].clear(); self.do("NotifyPointerMotion", "dd", float(d), 0.0); came = v["new"].wait(.25) or came
         return came
     # Turns the newest picture from GNOME's format into an ordinary one.
-    def newest(self, v):
-        s = v["sample"]; c = s.get_caps().get_structure(0); w, h, fmt = c.get_value("width"), c.get_value("height"), c.get_value("format"); b = s.get_buffer(); ok, m = b.map(Gst.MapFlags.READ)
+    def newest(self, v, s=None):
+        s = s or v["sample"]; c = s.get_caps().get_structure(0); w, h, fmt = c.get_value("width"), c.get_value("height"), c.get_value("format"); b = s.get_buffer(); ok, m = b.map(Gst.MapFlags.READ)
         try: im = Image.frombuffer("RGB", (w, h), bytes(m.data), "raw", {"BGRx": "BGRX", "BGRA": "BGRX", "RGBx": "RGBX", "RGBA": "RGBX"}[fmt], len(m.data) // h, 1)
         finally: b.unmap(m)
         return im
@@ -493,6 +493,61 @@ class Screen:
         if not f or not apart((a.get_id() or n).removesuffix(".desktop"), "/usr/bin/gio", "launch", f): a.launch([], None)
         return {"name": n, "there": there}
 
+class Live:
+    """Streams the screen to whoever watches Juno work, next to the steps and without holding them up. It only looks at the pictures that GNOME sends anyway.
+    While something moves, the part that changed goes out small and quick; once it stands still, the same part follows in full sharpness. At most three pictures are on their way, so it never falls behind, however slow the connection is."""
+    PACE = 1 / 15; AHEAD = 3
+    # Starts to listen on the line that Juno opened for this.
+    def __init__(self, screen, fd):
+        self.screen = screen; self.s = socket.socket(fileno=fd); self.who = {}; self.names = ((), []); self.any = threading.Event()
+        for f in (self.hear, self.run): threading.Thread(target=f, daemon=True).start()
+    # Takes in who watches what, and which pictures have arrived.
+    def hear(self):
+        with self.s.makefile("rb") as f:
+            for l in f:
+                q = json.loads(l); i = q["id"]; w = self.who.get(i)
+                if q.get("off"): self.who.pop(i, None)
+                elif "ok" in q:
+                    if w and (t := w["sent"].pop(q["ok"], None)): w["slow"] = .7 * w["slow"] + .3 * (time.time() - t)
+                else: self.who[i] = {"id": i, "screen": q.get("screen") or 0, "base": None, "of": None, "seen": None, "rough": None, "at": 0, "n": 0, "sent": {}, "slow": .1}; self.any.set()
+    # What the screens are called, looked up once.
+    def called(self, views):
+        at = tuple(v["at"] for v in views)
+        if at != self.names[0]: self.names = (at, [x["name"] for x in named(at)])
+        return self.names[1]
+    # Sends each one what is new for them, about fifteen times a second.
+    def run(self):
+        while self.any.wait():
+            t = time.time()
+            for w in list(self.who.values()):
+                try: self.feed(w)
+                except OSError: return  # Juno hung up
+                except Exception: pass  # the screens are just changing: the next round has them
+            if not self.who: self.any.clear()
+            time.sleep(max(.02, self.PACE - time.time() + t))
+    def feed(self, w):
+        """One look for one watcher."""
+        views = self.screen.views; k = self.screen.on if not w["screen"] else min(w["screen"], len(views)) - 1
+        if not views or len(w["sent"]) >= self.AHEAD: return
+        v = views[k]; s = v["sample"]; now = time.time()
+        if s is None: return
+        if s is not w["seen"] or k != w["of"]:
+            im = self.screen.newest(v, s); new = (0, 0, *im.size); w["seen"] = s
+            box = new if k != w["of"] or not w["base"] or w["base"].size != im.size else ImageChops.difference(im, w["base"]).getbbox()
+            w["base"], w["of"] = im, k
+            if box: box = self.even(box, im.size); w["rough"] = self.both(w["rough"], box) if box != new else new; w["at"] = now; self.send(w, box, False, views); return
+        if w["rough"] and now - w["at"] > .35 and not w["sent"]: box, w["rough"] = w["rough"], None; self.send(w, box, True, views)
+    # A box on whole blocks of 16 points, so that no seams are seen.
+    def even(self, b, size): return (b[0] // 16 * 16, b[1] // 16 * 16, min(size[0], -(-b[2] // 16) * 16), min(size[1], -(-b[3] // 16) * 16))
+    # The box around two boxes.
+    def both(self, a, b): return b if not a else (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+    def send(self, w, box, sharp, views):
+        """One piece of the screen. On a slow connection it gets coarser instead of late."""
+        im = w["base"].crop(box); slow = w["slow"] > .5; most = (1280 if slow else 4096) if sharp else 800 if slow else 1280; f = min(1, most / w["base"].width); o = io.BytesIO()
+        if f < 1: im = im.resize((max(1, round(im.width * f)), max(1, round(im.height * f))), Image.BILINEAR, reducing_gap=2)
+        im.save(o, "JPEG", quality=(70 if slow else 88) if sharp else 42 if slow else 60, subsampling=0 if sharp and not slow else 2); b = o.getvalue(); w["n"] += 1; w["sent"][w["n"]] = time.time()
+        self.s.sendall(json.dumps({"id": w["id"], "n": w["n"], "on": w["of"] + 1, "screens": self.called(views), "of": list(w["base"].size), "box": list(box), "sharp": sharp, "size": len(b)}).encode() + b"\n" + b)
+
 # Waits for steps from Juno, one line each, and answers each with a line. Also lists the apps, or asks for the permission.
 def main():
     if "--apps" in sys.argv:
@@ -502,6 +557,7 @@ def main():
         try: s.open(); s.shot(); print("ok")
         except Exception as e: print(getattr(e, "message", None) or e); sys.exit(1)
         return
+    if fd := os.environ.pop("JUNO_LIVE", ""): Live(s, int(fd))
     for line in sys.stdin:
         try: r = {"ok": True, **s.act(json.loads(line))}
         except Exception as e: r = {"ok": False, "error": str(getattr(e, "message", None) or e)}

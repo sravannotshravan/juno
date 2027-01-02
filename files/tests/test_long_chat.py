@@ -13,6 +13,7 @@ def go(t, brain, tool, text="Do the big job, and never touch B."):
     # Stands in for the model, and gives notes when it is asked to sum up.
     def chat(ms, a=None, b=None, **k):
         if "You keep notes" in ms[0]["content"]: seen.append(("sum", ms[1]["content"])); return {"content": "Goal: the big job. Done: steps so far, as the results show. Did not work: nothing. Now: open. Left: more steps to do here."}
+        if "You write the checklist" in ms[0]["content"]: return {"content": "none"}
         seen.append(("work", ms)); n[0] += 1
         ids = {c["id"] for m in ms for c in m.get("tool_calls") or []}; assert all(m["tool_call_id"] in ids for m in ms if m["role"] == "tool"), "a result without its call"
         assert any(m["role"] == "user" and "never touch B" in str(m["content"]) for m in ms), "the user's request was lost"
