@@ -38,7 +38,7 @@ object Hub {
     fun paired(c: Context) = link(c).laptop != null
 
     /** Listens until it is told to stop. The notification comes along when it should stay on, or while something runs. */
-    fun listen(c: Context) { link(c); if (!paired(c)) return; if (stay(c) || busy) Working.start(app); if (job?.isActive == true) { poke.trySend(Unit); return }
+    fun listen(c: Context) { link(c); if (!paired(c)) return; Desk.watch(app); if (stay(c) || busy) Working.start(app); if (job?.isActive == true) { poke.trySend(Unit); return }
         job = scope.launch { var wait = 1000L
             while (paired(app)) {
                 try { link(app).call("watch", "calm" to true).collect { hold(); if (it.optString("t") == "now") { watched = true; there = true; wait = 1000L; seen(it) } } }
@@ -59,7 +59,7 @@ object Hub {
     private fun seen(e: JSONObject) { val was = busy; val before = runs; screen = e.optJSONObject("screen"); runs = e.optJSONArray("runs")?.objects() ?: emptyList(); val old = asks; asks = e.getJSONArray("asks").objects(); val now = asks.map(::key)
         old.map(::key).filter { it !in now }.forEach { Working.drop(app, it); rung -= it }; if (!visible) asks.forEach(::ring)
         val left = runs.map { it.getString("id") }; before.filter { it.getString("id") !in left }.forEach { if (!visible && it.getString("id") in mine) done(it) }
-        if (busy && !was) Working.start(app) else if (was && !busy) { lock?.let { if (it.isHeld) it.release() }; Model.live?.rest() ?: rest() }; show() }
+        if (busy && !was) Working.start(app) else if (was && !busy) { lock?.let { if (it.isHeld) it.release() }; Model.live?.rest() ?: rest() }; if (was != busy) Desk.soon(app); show() }
     // What tells one question from another. The second of two questions counts as a new one.
     private fun key(x: JSONObject) = x.optJSONObject("ask")?.let { it.getString("id") + it.getString("title") } ?: x.getJSONObject("form").getString("id")
     // Shows a question as a notification with its answers as buttons. Each one only once.

@@ -29,6 +29,9 @@
             <intent-filter><action android:name="android.intent.action.SEND" /><action android:name="android.intent.action.SEND_MULTIPLE" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="*/*" /></intent-filter>
         </activity-alias>
         <receiver android:name=".Reply" android:exported="false" />
+        <!-- the two widgets for the home screen. Not exported: no other app can load or unload a model with them -->
+        <receiver android:name=".AskWidget" android:exported="false" android:label="@string/w_ask"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/w_ask" /></receiver>
+        <receiver android:name=".DeskWidget" android:exported="false" android:label="@string/w_desk"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/w_desk" /></receiver>
         <service android:name=".Working" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <receiver android:name=".Boot" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter></receiver>
     </application>

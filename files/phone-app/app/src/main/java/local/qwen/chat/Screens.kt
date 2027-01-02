@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.onFocusChanged
@@ -82,6 +83,7 @@ val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHe
 @Composable fun Home(all: Model, m: Pane) {
     val focus = LocalFocusManager.current; var options by remember { mutableStateOf(false) }; var privacy by remember { mutableStateOf(false) }; var add by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(PickVisualMedia()) { it?.let(m::pick) }; val docs = rememberLauncherForActivityResult(OpenMultipleDocuments()) { l -> m.docs.addAll(l.take(20 - m.docs.size).map(all::doc)) }; val llm = all.models.find { it.id == m.model }; val name = llm?.name ?: m.model
+    if (!m.code) LaunchedEffect(all.wish) { if (all.wish == "photo") { all.wish = ""; pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) } }
     var going by remember { mutableStateOf(false) }; if (going) AlertDialog({ going = false }, { TextButton({ going = false; m.fresh() }) { Text("Delete it") } }, dismissButton = { TextButton({ going = false }) { Text("Stay") } }, title = { Text("Leave this private chat?") }, text = { Text("It is deleted for good when you leave it.") })  // a swipe back happens by accident
     BackHandler(m.id != null) { if (m.secret && m.leave == "delete") going = true else m.fresh() }; val empty = m.id == null && m.bits.isEmpty(); val fly = remember(m) { Flight() }; var base by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }; var was by remember(m) { mutableStateOf(empty) }; val c = LocalContext.current
     if (was != empty) { if (!empty && android.os.SystemClock.elapsedRealtime() - m.sentAt < 8000 && fly.from != null && android.provider.Settings.Global.getFloat(c.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f) fly.ready = true; was = empty }
@@ -451,6 +453,8 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
 // The message box, with the microphone and the one round button for sending or stopping.
 @Composable fun Composer(m: Pane) { val focus = LocalFocusManager.current; val tell = rememberLauncherForActivityResult(RequestPermission()) { }
     val go = { focus.clearFocus(); if (Build.VERSION.SDK_INT >= 33) tell.launch(Manifest.permission.POST_NOTIFICATIONS); meant(m)?.let { m.text = it; m.send() } }; val draw = m.shape.isNotEmpty(); val v = m.m.voice; val ask = rememberLauncherForActivityResult(RequestPermission()) { if (it) v.listen(m) else v.note = "Allow the microphone to talk instead of typing." }
+    val type = remember { androidx.compose.ui.focus.FocusRequester() }; val board = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    if (!m.code) LaunchedEffect(m.m.wish) { val w = m.m.wish; if (w == "ask" || w == "picture" || w == "talk") { kotlinx.coroutines.delay(300); if (w == "talk") { if (!v.hearing) ask.launch(Manifest.permission.RECORD_AUDIO) } else { try { type.requestFocus(); board?.show() } catch (e: IllegalStateException) { } }; m.m.wish = "" } }
     Column(Modifier.padding(12.dp, 4.dp, 12.dp, 4.dp)) {
         if (v.note.isNotEmpty()) Text(v.note, Modifier.padding(8.dp, 4.dp).clickable { v.note = "" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         androidx.compose.animation.AnimatedVisibility(v.hearing) { Little("hear", "Say it. It stops by itself when you do.", v.loud.coerceAtLeast(.02f)) }
@@ -464,7 +468,7 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
         Slash(m) { m.optionsOpen = true }; Filling(m)
         val busy by animateColorAsState(if (m.working) gold else Color.Transparent, tween(400), label = "busy"); val can = m.text.isNotBlank() || m.photo != null || m.docs.isNotEmpty(); val h = LocalHapticFeedback.current
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).drawWithContent { drawContent(); drawRect(busy, androidx.compose.ui.geometry.Offset(0f, size.height - 3.dp.toPx()), androidx.compose.ui.geometry.Size(size.width, 3.dp.toPx())) }.padding(end = 6.dp), verticalAlignment = Alignment.Bottom) {
-            TextField(m.text, { m.text = it }, Modifier.weight(1f), placeholder = { Text(if (v.hearing) "Listening" else if (m.shape == "edit") "What should change?" else if (m.shape.startsWith("video")) "Describe the video" else if (draw) "Describe the picture" else if (m.working) "Steer it while it works" else if (m.code) "Describe the task" else "Ask anything") }, maxLines = 6, textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),
+            TextField(m.text, { m.text = it }, Modifier.weight(1f).focusRequester(type), placeholder = { Text(if (v.hearing) "Listening" else if (m.shape == "edit") "What should change?" else if (m.shape.startsWith("video")) "Describe the video" else if (draw) "Describe the picture" else if (m.working) "Steer it while it works" else if (m.code) "Describe the task" else "Ask anything") }, maxLines = 6, textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
             // the microphone is always there: what is said comes after the text. Then one round button for the next thing to do: send or stop
             Box(Modifier.padding(bottom = 4.dp), Alignment.Center) { if (v.hearing) Box(Modifier.size((40 + 16 * v.loud).dp).background(gold.copy(alpha = .3f), CircleShape))

@@ -49,6 +49,8 @@ Many tools for local models show a spinner or a wall of logs. In Juno, one star 
 - **Has commands.** Type `/` for everything Juno can do, such as `/private`, `/offline` or `/compact`, and add your own. Skills and MCP servers get commands too.
 - **Changes its settings when you say so.** “Don't look anything up” takes the chat offline. Going back to less strict needs your fingerprint or passphrase.
 - **Looks the way you like.** Eight themes, or any colour for the background, your bubbles, the star and the buttons. You also choose the text size and how Juno talks.
+- **Sits on your home screen.** Two Android widgets: a box to ask or talk with buttons for photos, files, code and mail, and one that loads models and shows how busy the laptop is.
+- **Tidies your mail.** Move emails to the trash of their account, after two questions. Only you can do that, not the model.
 - **Has a test bench.** One model or all of them get random tasks on practice websites and apps, such as booking a hotel or sorting files, on screen or silently, with a scoreboard at the end.
 
 ## How well each model uses the screen

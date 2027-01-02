@@ -251,6 +251,13 @@ class Model(val app: Application) : AndroidViewModel(app) {
     fun halt() { val s = screen ?: return; if (halting) return; halting = true; viewModelScope.launch { try { if (s.optBoolean("test")) one("bench", "do" to "stop") else one("stop", "mode" to "chat", "id" to s.getString("id")) } catch (e: Throwable) { Toast.makeText(app, fail(e), Toast.LENGTH_LONG).show() } finally { halting = false } } }
     // Opens a chat from anywhere in the app.
     fun toChat(i: String, t: String) { keysOpen = false; learnedOpen = false; extrasOpen = false; filesOpen = false; file = null; menu = false; show(0); if (chat.id != i) chat.open(Past(i, t, 0, "", "", true)) }
+    /** What a button of the widget wants from the message box: to write, to talk or to pick a photo. Done as soon as the box is there. */
+    var wish by mutableStateOf("")
+    // Goes where a button of the widget on the home screen leads. A new chat is only begun if nothing is lost by it.
+    fun wished(w: String) { if (!paired && w != "mail") return; keysOpen = false; learnedOpen = false; extrasOpen = false; filesOpen = false; file = null; menu = false
+        when (w) { "code" -> show(1); "mail" -> show(2); "laptop" -> show(3); "files" -> { filesOpen = true; look(home) }; "skills" -> extrasOpen = true; "settings" -> { keysOpen = true; key(null) }
+            else -> { show(0); chat.shellOpen = false; if (chat.id != null && !chat.sending && chat.text.isBlank() && chat.docs.isEmpty() && chat.photo == null && !(chat.secret && chat.leave == "delete")) chat.fresh()
+                chat.shape = if (w == "picture") "square" else ""; when (w) { "shot" -> chat.snap(); "shell" -> chat.openShell() }; if (w in setOf("ask", "talk", "photo", "picture")) wish = w } } }
     // Opens what is using the screen: its chat, or the test bench.
     fun toScreen() { val s = screen ?: return; if (s.optBoolean("test")) keysOpen = true else toChat(s.getString("id"), s.optString("title")) }
     // Shows the answer in a chat that was written to from a notification.
@@ -403,7 +410,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     /** Something shared from another app. Nothing is sent until the user picks where it goes. */
-    private fun take(i: Intent?) { if (i == null || i.action != Intent.ACTION_SEND && i.action != Intent.ACTION_SEND_MULTIPLE) return
+    private fun take(i: Intent?) { if (i?.action == GO) { if (i.component?.className == MainActivity::class.java.name) m.wished(i.data?.schemeSpecificPart ?: ""); i.action = null; return }; if (i == null || i.action != Intent.ACTION_SEND && i.action != Intent.ACTION_SEND_MULTIPLE) return
         @Suppress("DEPRECATION") val u = (if (i.action == Intent.ACTION_SEND_MULTIPLE) i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) else i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { arrayListOf(it) })?.filterNotNull()?.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }?.take(20) ?: emptyList()
         m.incoming.clear(); m.incoming.addAll(u.map(m::doc)); m.incomingText = if (u.isEmpty()) i.getStringExtra(Intent.EXTRA_TEXT)?.take(50_000) ?: "" else ""; i.action = null }
     // Something was shared to Juno while it was open already.

@@ -101,11 +101,16 @@ U('Talk instead of type','Tap the microphone, and speak.','Your words are writte
 U('Small things in between','What is 18% of 4,368? Turn the volume down. Ring my phone.','Sums, weather, sound, brightness, the clipboard, and finding your phone.','Before it rings the phone or locks the laptop.')
 U('Keep an eye on it from the phone','(Nothing to say: the notification is there while Juno works.)','Shows the current step and how far it is, and brings each question with its buttons, also when the app is closed. **Stop** works without unlocking.','You answer right in the notification.','phone')
 
+U('Start from the home screen','(**Settings**, **Make it yours**, **Widgets**, then tap the box, the microphone or a button.)','Opens a new chat with the keyboard or the microphone, or goes straight to a photo, your files, Code, Mail or the laptop.','Nothing.')
+U('Load a model before you need it','(In the widget “My laptop”: pick a model with the arrows, then **Load**.)','Loads it on the laptop and shows when it is ready, next to how busy the processor, the memory and the graphics card are. **Unload** frees the graphics card again.','Nothing. While a model works, the button is off.')
+U('Tidy your inbox','(**Mail**, **Select**, pick some emails, then the bin.)','Moves them to the trash of their own account.','Twice. The model can’t do it, only you.')
+
 C('Skills, more tools, and making it yours')
 P('**Skills and MCP** is in the sidebar on the laptop and in the menu on the phone. Colours, text size and your own commands are under **Settings**, **Make it yours**.')
 U('Teach Juno a job','(**Skills and MCP**, **Find skills**, then **pdf**.) Merge these three PDFs and add page numbers.','Scans the skill before you install it and shows you what it found. After that, Juno reads it whenever a job fits.','Before it installs the skill, and before a program in it runs.','','A clean scan doesn’t prove that a skill is harmless.')
 U('Connect another tool','(**Find servers**, search for weather, and add one without a key.) What will the weather be in Ooty on Sunday?','Uses the server’s tool and says where the answer is from.','For tools that do more than read. Twice for money and deleting.','','What you ask a server on the internet goes to whoever runs it.')
 U('Change the chat by saying it','Don’t look anything up in this chat.','Takes this chat offline. “You can go online again” brings it back, with your fingerprint or passphrase.','Only on the way back.')
+U('Use one server by its name','/weather will it rain in Ooty on Sunday?','Every server that is on has a command with its name. If it has ready-made prompts, they are in the same list, and their text goes into the message box for you to read first.','As always with that server.')
 U('Use a command','/compact','Sums up the earlier part of the chat, to make room. Type only `/` to see all commands.','Nothing.')
 U('Make your own command','(**Make it yours**, **Add a command**: morning, “Tell me the weather, my reminders for today and three tech headlines.”) /morning','Does all of it, each time you type `/morning`.','Nothing.')
 C('Private chats, and what Juno may reach')
@@ -163,7 +168,7 @@ H('Only tried with examples so far')
 L('Videos started from the phone','Moving files with the real model','The shell in Code mode, in the apps','OpenSky with a model that isn’t Qwen','A whole round of “Improve this setup” by the model alone')
 H('Better check it yourself')
 L('**Prices, dates and names**, before you pay or send. Juno reads them off a picture.','**The first message** of a list, because its text goes to everybody.','**Facts that matter**, such as health, law or money. A local model can be wrong and sound sure.','**What it says it did.** Look at the steps above the answer if it is important.')
-E.append(f'<p>{COUNT[0]} uses, with {sum(1 for x in E if "uc pic" in x)} example pictures. Made on 30 December 2026, for phone app 4.9.</p></section>')
+E.append(f'<p>{COUNT[0]} uses, with {sum(1 for x in E if "uc pic" in x)} example pictures. Made on 30 December 2026, for phone app 5.4.</p></section>')
 
 i=src.index("CSS='''"); exec(src[i:src.index("star='<svg")])
 CSS=CSS.replace('Juno: architecture guide','Juno: what it can do for you').replace('#c20,#c22{break-before:page;margin-top:0;padding-top:0;border:0}','#c4,#c10{break-before:page;margin-top:0;padding-top:0;border:0}')+'''.uc{break-inside:avoid;margin:0 0 13pt;padding-bottom:11pt;border-bottom:1px solid #e0e5e3}.uc h3{margin:0 0 4pt}.uc p{margin:0 0 4.500pt}.uc.pic{display:grid;grid-template-columns:43% 1fr;gap:14pt;align-items:start}.uc img{width:100%;border-radius:7px;border:1px solid #c9d4d1}.say{color:#1d6b70;font-size:11pt;line-height:1.4}.ask{font-size:9.6pt}.tip{background:#faf3e1;border-radius:5px;padding:5pt 8pt;font-size:9.4pt}'''

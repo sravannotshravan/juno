@@ -49,8 +49,12 @@ Check everything with `./install.sh check`.
 | Switch off what Juno can reach | In the same place: online, files and commands, desktop, mail, memories, lessons, or **Everything**. For that chat only. |
 | Change a chat's settings by saying it | “Don't look anything up”, “this stays between us”, “answer without thinking first”. Stricter happens at once or after a tap. Less strict needs your fingerprint (phone) or the passphrase of your private chats (laptop). |
 | Use a command | Type `/` in the message box. Your own commands are under **Settings**, **Make it yours**. |
-| Add a skill | **Skills and MCP** (laptop) or **Skills** in the menu (phone), then **Find skills** or **Add from a link**. You see what the scan found before you install it. |
-| Connect an MCP server | On the same page: **Find servers** or **Add your own**, with an address, a command, a GitHub link or the “mcpServers” text from a guide. |
+| Add a skill | **Skills and MCP** (laptop) or **Skills** in the menu (phone), then **Find skills** or **Add from a link**. You see what the scan found before you install it. From a bundle you pick the ones you want. If the scan advises against one, Juno asks twice. |
+| Use one MCP server | Type `/` and its name, such as `/weather will it rain tomorrow`. Its ready-made prompts are in the same list. |
+| Put Juno on your phone's home screen | **Settings**, **Make it yours**, **Widgets**: one to ask, talk and open things, one to load models and see how busy the laptop is. |
+| Remove emails | In **Mail**, **Select** some, or use the bin above an open one. Juno asks twice, and they go to the trash of that account. |
+| Remove an email account | The bin next to it: on the laptop in the mail window, on the phone in **Mail**, **Laptop**. Your mailbox stays as it is. |
+| Connect an MCP server | On the same page: **Find servers** or **Add your own**, with an address, a command, a GitHub link or the “mcpServers” text from a guide. If it wants a sign-in, its own page opens in your browser. |
 | Change colours, text size or how Juno talks | **Settings**, **Make it yours**. It counts for both apps. |
 | Dictate in another language | **Settings**, **Dictation** (laptop): **TinyASR** or **Whisper**, and the language you speak. |
 | Give a chat another name | Juno names it by itself after the first answer. **Rename** is in the menu next to the chat. |

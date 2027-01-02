@@ -45,7 +45,7 @@ object Mine { var theme by mutableStateOf("juno"); var colors by mutableStateOf(
     fun start(s: SharedPreferences) { if (set != null) return; set = s; s.getString("mine", null)?.let { try { take(JSONObject(it)) } catch (e: JSONException) { } } }
     /** Takes over what the laptop says. */
     fun take(o: JSONObject) { theme = o.optString("theme", "juno"); look = o.optString("look", "auto"); size = o.optDouble("size", 1.0).toFloat(); talk = o.optString("talk"); colors = o.optJSONObject("colors")?.let { c -> PARTS.map { it.first }.filter { Regex("#[0-9a-f]{6}").matches(c.optString(it)) }.associateWith { c.getString(it) } } ?: emptyMap()
-        commands = o.optJSONArray("commands")?.objects()?.map { it.getString("name") to it.getString("text") } ?: emptyList(); set?.edit()?.putString("mine", o.toString())?.apply() }
+        commands = o.optJSONArray("commands")?.objects()?.map { it.getString("name") to it.getString("text") } ?: emptyList(); set?.edit()?.putString("mine", o.toString())?.apply(); Model.live?.app?.let(::widgets) }
     // Nothing chosen: Juno's own colours, as they are in Look.kt.
     val plain get() = theme == "juno" && colors.isEmpty()
     // Whether the theme is shown with its dark side.
@@ -59,6 +59,8 @@ object Mine { var theme by mutableStateOf("juno"); var colors by mutableStateOf(
     // Sends one change to the laptop.
     val put = { k: String, v: Any -> bad = ""; m.mine(k to v) { bad = it } }; val head = @Composable { t: String -> Text(t, Modifier.padding(top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
     Text("Colours and commands are the same on the laptop.", color = soft, style = small)
+    head("Widgets"); Text("For your home screen, in these colours: one to ask, talk and open things, and one to load models and see how busy the laptop is.", color = soft, style = small); val here = androidx.compose.ui.platform.LocalContext.current
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilledTonalButton({ pin(here, AskWidget::class.java) }) { Text("Add Juno") }; FilledTonalButton({ pin(here, DeskWidget::class.java) }) { Text("Add my laptop") } }
     THEMES.chunked(4).forEach { r -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { r.forEach { t -> val p = Mine.four(dark, t[0], emptyMap()); val on = Mine.theme == t[0] && Mine.colors.isEmpty()
         Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).then(if (on) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)) else Modifier).clickable { bad = ""; m.mine("theme" to t[0], "colors" to JSONObject()) { bad = it } }.semantics(mergeDescendants = true) { selected = on; role = Role.RadioButton }.padding(5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(7.dp)).background(p.bg).border(1.dp, Color.Gray.copy(alpha = .28f), RoundedCornerShape(7.dp)).padding(7.dp)) { val bar = RoundedCornerShape(4.dp); Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(.5f).height(11.dp).background(p.me, bar)); Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(.65f).height(11.dp).background(p.up, bar)); Star(16.dp, Modifier.align(Alignment.BottomStart), p.gold); Box(Modifier.align(Alignment.BottomEnd).fillMaxWidth(.3f).height(11.dp).background(p.fill, bar)) }
