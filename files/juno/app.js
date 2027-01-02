@@ -104,7 +104,7 @@ class Flow {
 
 // ---------- dialogs and small menus ----------
 // A window with a title, some content and buttons. Tells which one was clicked.
-function ask(title, body, buttons) { return new Promise(ok => { const d = h('dialog', { onclose: () => { d.remove(); ok(d.returnValue) } }, title && h('h2', {}, title), body, h('div', { class: 'bar' }, btn('Cancel', () => d.close('')), buttons.map(([t, go, c]) => btn(t, async () => { if (await go?.(d) === false) return; d.close(t) }, c)))); document.body.append(d); d.showModal(); d.addEventListener('click', e => e.target === d && d.close('')) }) }
+function ask(title, body, buttons) { return new Promise(ok => { const d = h('dialog', { onclose: () => { d.remove(); ok(d.returnValue) } }, title && h('h2', {}, title), body, h('div', { class: 'bar' }, btn('Cancel', () => d.close('')), buttons.map(([t, go, c]) => btn(t, async () => { if (await go?.(d) === false) return; d.close(t) }, c)))); document.body.append(d); d.showModal(); let down; d.addEventListener('mousedown', e => { down = e.target === d }); d.addEventListener('click', e => e.target === d && down && d.close('')) }) }
 // Opens a small menu next to a button, or closes it if it is open.
 let popped; function pop(at, kids, above) { const again = popped?.at === at; popped?.close(); if (again) return
   const e = h('div', { class: 'pop' }, kids), away = x => { if (!e.contains(x.target) && !at.contains(x.target) && !x.target.closest?.('dialog')) p.close() }, esc = x => x.key === 'Escape' && p.close(); const p = popped = { at, e, close() { e.remove(); popped = null; removeEventListener('pointerdown', away, true); removeEventListener('keydown', esc) } }
