@@ -450,7 +450,7 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
 
 // The message box, with the microphone and the one round button for sending or stopping.
 @Composable fun Composer(m: Pane) { val focus = LocalFocusManager.current; val tell = rememberLauncherForActivityResult(RequestPermission()) { }
-    val go = { focus.clearFocus(); if (Build.VERSION.SDK_INT >= 33) tell.launch(Manifest.permission.POST_NOTIFICATIONS); m.text = meant(m); m.send() }; val draw = m.shape.isNotEmpty(); val v = m.m.voice; val ask = rememberLauncherForActivityResult(RequestPermission()) { if (it) v.listen(m) else v.note = "Allow the microphone to talk instead of typing." }
+    val go = { focus.clearFocus(); if (Build.VERSION.SDK_INT >= 33) tell.launch(Manifest.permission.POST_NOTIFICATIONS); meant(m)?.let { m.text = it; m.send() } }; val draw = m.shape.isNotEmpty(); val v = m.m.voice; val ask = rememberLauncherForActivityResult(RequestPermission()) { if (it) v.listen(m) else v.note = "Allow the microphone to talk instead of typing." }
     Column(Modifier.padding(12.dp, 4.dp, 12.dp, 4.dp)) {
         if (v.note.isNotEmpty()) Text(v.note, Modifier.padding(8.dp, 4.dp).clickable { v.note = "" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         androidx.compose.animation.AnimatedVisibility(v.hearing) { Little("hear", "Say it. It stops by itself when you do.", v.loud.coerceAtLeast(.02f)) }
@@ -461,7 +461,7 @@ fun blocks(l: List<Bit>, shown: Boolean = false): List<Block> { val o = ArrayLis
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 (if (m.shape.startsWith("video")) listOf("video" to "Quick, 2 min", "video-full" to "Full, 16 min") else listOf("square" to "Square", "wide" to "Wide", "tall" to "Tall").filter { m.photo == null } + ("edit" to if (m.photo != null) "Change this photo" else "Change last")).forEach { (k, n) -> FilterChip(m.shape == k, { m.shape = k }, { Text(n) }) } }
             IconButton({ m.shape = "" }) { Icon(R.drawable.ic_close, "Leave this mode") } }
-        Slash(m) { m.optionsOpen = true }
+        Slash(m) { m.optionsOpen = true }; Filling(m)
         val busy by animateColorAsState(if (m.working) gold else Color.Transparent, tween(400), label = "busy"); val can = m.text.isNotBlank() || m.photo != null || m.docs.isNotEmpty(); val h = LocalHapticFeedback.current
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).drawWithContent { drawContent(); drawRect(busy, androidx.compose.ui.geometry.Offset(0f, size.height - 3.dp.toPx()), androidx.compose.ui.geometry.Size(size.width, 3.dp.toPx())) }.padding(end = 6.dp), verticalAlignment = Alignment.Bottom) {
             TextField(m.text, { m.text = it }, Modifier.weight(1f), placeholder = { Text(if (v.hearing) "Listening" else if (m.shape == "edit") "What should change?" else if (m.shape.startsWith("video")) "Describe the video" else if (draw) "Describe the picture" else if (m.working) "Steer it while it works" else if (m.code) "Describe the task" else "Ask anything") }, maxLines = 6, textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),

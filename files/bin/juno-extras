@@ -4,7 +4,7 @@
 A skill is a folder with a SKILL.md: instructions for one kind of job, which the model reads when it needs them. It is first put into a waiting folder, scanned with NVIDIA's SkillSpector without any model, shown, and only then installed.
 An MCP server is a program or an address that offers tools. Programs run walled off: they see the system, a folder of their own and the folders they were given, not the rest of the user's files. Tools that are new or have changed since the user saw them are not used.
 """
-import base64, concurrent.futures, contextlib, hashlib, html, json, os, queue, re, secrets, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, concurrent.futures, contextlib, hashlib, html, json, os, queue, re, secrets, shutil, subprocess, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
 HOME = os.path.expanduser("~"); BASE = os.environ.get("JUNO_EXTRAS") or HOME + "/.local/share/juno-extras"; CONF = os.environ.get("QWEN_CHAT_DIR") or HOME + "/.config/qwen-chat"; CODE = HOME + "/.config/opencode/skills"
 COLLECTIONS = [("anthropics/skills", "Anthropic"), ("openai/skills", "OpenAI"), ("huggingface/skills", "Hugging Face"), ("vercel-labs/agent-skills", "Vercel"), ("obra/superpowers", "Superpowers")]
 class SignIn(RuntimeError):
@@ -256,7 +256,7 @@ class Server:
             except OSError: raise RuntimeError("The program of this server could not be started.") from None
             threading.Thread(target=self.listen, daemon=True).start(); threading.Thread(target=self.mutter, daemon=True).start()
         else: self.heads = {k: str(v) for k, v in keys.items() if re.fullmatch(r"[A-Za-z0-9][\w-]*", k) and "\n" not in str(v)}; self.oauth = keys.get("_oauth"); self.badge()
-        r = self.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "Juno", "version": "1"}}, 90); self.version = r.get("protocolVersion") or "2025-06-18"; self.tell("notifications/initialized")
+        r = self.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "Juno", "version": "1"}}, 90); self.version = r.get("protocolVersion") or "2025-06-18"; self.can = r.get("capabilities") or {}; self.tell("notifications/initialized")
     # Takes in what the program says, line by line.
     def listen(self):
         for l in self.p.stdout:
@@ -350,12 +350,38 @@ def connect(i):
         s = servers().get(i)
         if not s: raise RuntimeError("That server is not here.")
         r = Server(i, s); RUN[i] = r
-    try: r.start(); return r
+    try: r.start()
     except BaseException: RUN.pop(i, None); r.close(); raise
+    if "prompts" not in s: quiet(prompts, i, r)  # added before Juno knew about them
+    return r
+def prompts(i, c):
+    """Asks a server for its ready-made prompts, and keeps their names. Their texts are fetched only when the user picks one."""
+    got = []; at = None
+    for _ in range(5 if "prompts" in c.can else 0):
+        r = c.ask("prompts/list", {"cursor": at} if at else {}, 20); got += [p for p in r.get("prompts") or [] if isinstance(p, dict) and isinstance(p.get("name"), str)]; at = r.get("nextCursor")
+        if not at: break
+    l = [{"name": p["name"][:100], "cmd": re.sub(r"[^a-z0-9]+", "-", f"{i}-{p['name']}".lower()).strip("-")[:70], "about": one(p.get("description") or p.get("title"), 300), "args": [{"name": a["name"][:60], "about": one(a.get("description"), 200), "must": bool(a.get("required"))} for a in (p.get("arguments") or [])[:8] if isinstance(a, dict) and isinstance(a.get("name"), str)]} for p in got[:30]]
+    with LOCK:
+        s = servers()
+        if i in s: s[i]["prompts"] = l; keep(s)
+def prompt(i, n, a):
+    """The text of one of these prompts. It is only for the message box: the user reads it there, and sends it or not. Signs that can't be seen are taken out, so that nothing is hidden in it."""
+    s = servers().get(i) or {}; p = next((p for p in s.get("prompts") or [] if p["name"] == n), None)
+    if not p or not s.get("on"): raise RuntimeError("That prompt is not here, or its server is switched off.")
+    a = {x["name"]: str(a[x["name"]])[:4000] for x in p["args"] if str((a or {}).get(x["name"]) or "").strip()}
+    if m := next((x["name"] for x in p["args"] if x["must"] and x["name"] not in a), None): raise RuntimeError(f"Fill in “{m}” first.")
+    out = []
+    for m in connect(i).ask("prompts/get", {"name": n, "arguments": a}).get("messages") or []:
+        for c in (m.get("content") if isinstance(m.get("content"), list) else [m.get("content")]) if isinstance(m, dict) else []:
+            if isinstance(c, dict): out.append(str(c.get("text") or (c.get("resource") or {}).get("text") or ""))
+    t = "".join(c for c in "\n\n".join(x for x in out if x) if c in "\n\t" or unicodedata.category(c)[0] != "C").strip()
+    if not t: raise RuntimeError("This prompt is empty.")
+    if len(t) > 12000: raise RuntimeError("This prompt is too long for the message box.")
+    return t
 mark = lambda t: hashlib.sha256(json.dumps([t["name"], t.get("description"), t.get("inputSchema"), t.get("annotations")], sort_keys=True).encode()).hexdigest()[:20]
 def tools(i, accept=False):
     """Asks a server for its tools, and keeps them. A tool that is new or has changed since the user last saw it is marked, and isn't used until then. accept: the user sees them now."""
-    c = connect(i); got = []; at = None
+    c = connect(i); got = []; at = None; quiet(prompts, i, c)
     for _ in range(10):
         r = c.ask("tools/list", {"cursor": at} if at else {}); got += [t for t in r.get("tools") or [] if isinstance(t, dict) and isinstance(t.get("name"), str)]; at = r.get("nextCursor")
         if not at: break
@@ -533,7 +559,7 @@ def tidy():
         if time.time() - r.used > 600 and not r.wait or not r.alive(): RUN.pop(i, None); r.close()
 def overview():
     """Everything for the page in the apps, without keys."""
-    return {"skills": [{"name": n, "about": x["about"], "on": x["on"], "own": x["own"], "from": x["id"].split(":")[0] if x["own"] else "Code", "state": x["state"]} for n, x in sorted(installed().items())], "servers": [{"id": i, "name": s["name"], "about": s.get("about", ""), "on": s.get("on", False), "where": s.get("url") or " ".join(s.get("command") or []), "online": bool(s.get("url")), "signed": bool(s.get("signed")), "lost": bool(s.get("lost")), "folders": s.get("folders") or [], "tools": [{"name": t["name"], "about": t["about"], "on": t["on"], "new": t.get("new", False), "only_reads": t["only_reads"]} for t in s.get("tools") or []]} for i, s in servers().items()], "scanner": os.path.exists(SPECTOR)}
+    return {"skills": [{"name": n, "about": x["about"], "on": x["on"], "own": x["own"], "from": x["id"].split(":")[0] if x["own"] else "Code", "state": x["state"]} for n, x in sorted(installed().items())], "servers": [{"id": i, "name": s["name"], "about": s.get("about", ""), "on": s.get("on", False), "where": s.get("url") or " ".join(s.get("command") or []), "online": bool(s.get("url")), "signed": bool(s.get("signed")), "lost": bool(s.get("lost")), "folders": s.get("folders") or [], "tools": [{"name": t["name"], "about": t["about"], "on": t["on"], "new": t.get("new", False), "only_reads": t["only_reads"]} for t in s.get("tools") or []], "prompts": s.get("prompts") or []} for i, s in servers().items()], "scanner": os.path.exists(SPECTOR)}
 if __name__ == "__main__" and sys.argv[1:2] == ["--fence"] and len(sys.argv) > 2:
     fence()
     try: os.execvp(sys.argv[2], sys.argv[2:])

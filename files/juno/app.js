@@ -500,7 +500,7 @@ const note = t => { F.note.textContent = t; F.note.hidden = !t }
 // Makes the message box as high as its text.
 const grow = () => { F.t.style.height = 'auto'; F.t.style.height = F.t.scrollHeight + 'px' }
 // Sends the message.
-const go = () => { note(''); const p = now(), m = /^\/([\w-]+)\s+([\s\S]+)$/.exec(p.text), own = m && mine.commands.find(c => c.name === m[1]); if (own) p.text = own.text + '\n\n' + m[2]; else if (m && !p.code && plugged.some(s => s.name === m[1])) p.text = `Use the skill “${m[1]}”: ${m[2]}`; p.send() }
+const go = () => { note(''); const p = now(), m = /^\/([\w-]+)\s+([\s\S]+)$/.exec(p.text), own = m && mine.commands.find(c => c.name === m[1]); if (own) p.text = own.text + '\n\n' + m[2]; else if (m && !p.code && plugged.some(s => s.name === m[1])) p.text = `Use the skill “${m[1]}”: ${m[2]}`; else if (m) { const c = serverCommands(p).find(c => c.cmd === m[1]); if (c?.prompt) return void fromServer(p, c, m[2]); if (c) p.text = `Use the MCP server “${c.name}”: ${m[2]}` } p.send() }
 // Brings the message box up to date: the text, the buttons and the context ring.
 function compose() { const p = now(), can = p.text.trim() || p.photo || p.docs.length; if (F.t.value !== p.text) { F.t.value = p.text; grow() } F.t.placeholder = rec ? 'Listening' : p.shape === 'edit' ? 'What should change?' : p.shape.startsWith('video') ? 'Describe the video' : p.shape ? 'Describe the picture' : p.busy ? 'Steer it while it works' : p.code ? 'Describe the task' : 'Ask anything'
   F.box.classList.toggle('busy', p.busy); F.stop.classList.toggle('gone', !p.busy && !p.sending); F.send.classList.toggle('gone', p.sending || p.busy && !can); F.send.disabled = !can || p.sending; const m = models.find(x => x.id === p.model); F.model.replaceChildren(icon('tune'), m?.name || 'Model'); const c = p.st?.ctx, cs = c && p.id ? `${Math.round(100 * fullness(c))}% ${c.at / c.room}` : ''; F.ctx.hidden = !cs; if (F.ctx.dataset.s !== cs) { F.ctx.dataset.s = cs; if (cs) { F.ctx.replaceChildren(ring(c), `${Math.round(100 * fullness(c))}%`); F.ctx.setAttribute('aria-label', `Context ${Math.round(100 * fullness(c))} percent full`); F.ctx.classList.toggle('near', c.used > c.at * .9) } } F.where.hidden = !p.code; F.where.replaceChildren(icon('folder'), nice(p.folder)); F.where.disabled = !!p.id; chips(); slash() }
@@ -663,6 +663,13 @@ function yours(root) {
 }
 // ---------- commands: type / in the message box ----------
 let plugged = []  // the skills that are on
+let wired = []  // the MCP servers that are on
+// A command for each server that this chat may use, and one for each of its ready-made prompts.
+const serverCommands = p => { const off = p.code ? [] : shutNow(p); return p.code || off.includes('online') ? [] : wired.filter(s => !s.folders.length || !off.includes('files')).flatMap(s => [{ cmd: s.id, id: s.id, name: s.name, about: s.about || 'Use this MCP server' }, ...s.prompts.map(x => ({ cmd: x.cmd, id: s.id, name: s.name, about: x.about || x.name, prompt: x }))]) }
+// Puts a server's ready-made prompt into the message box, after asking for what it needs. The user reads it and sends it.
+async function fromServer(p, c, words = '') { const a = c.prompt.args, get = async args => { const r = await call('mcp_prompt', { id: c.id, name: c.prompt.name, args, chat: p.id }); p.text = r.text + (words && !a.length ? '\n\n' + words : ''); compose(); grow(); F.t.focus(); toast(`From ${c.name}. Read it before you send it.`) }
+  if (!a.length) { toast(`Asking ${c.name}…`); return get({}).catch(e => toast(e.message)) }
+  const bad = h('div', { class: 'bad small', role: 'alert' }), l = a.map((x, i) => [x, h('input', { type: 'text', value: i ? '' : words })]); await ask(c.name, h('div', { class: 'finder' }, h('p', { class: 'soft small' }, c.about), l.map(([x, e]) => h('label', { class: 'field' }, h('span', {}, (x.about || x.name) + (x.must ? '' : ' (optional)')), e)), bad), [['Continue', () => get(Object.fromEntries(l.map(([x, e]) => [x.name, e.value]))).then(() => true, e => { bad.textContent = e.message; return false }), 'go']]) }
 // Every command: its name, what it does, and the doing. Only what is possible right now is offered.
 function commands() {
   const p = now(), m = models.find(x => x.id === p.model), go = v => () => { view = v; paint(true) }, at = (v, id) => () => { go(v)(); setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), 120) }, shape = s => () => { p.shape = s; compose(); F.t.focus() }
@@ -685,6 +692,7 @@ function commands() {
   l.push(['learned', 'What Juno has remembered and learned', go('learned')], ['laptop', 'How busy the laptop is', go('laptop')], ['inbox', 'Open your mail', () => call('mail').catch(e => toast(e.message))], ['models', 'Load, find and remove models', at('settings', 'models')], ['bench', 'Test how good a model is', at('settings', 'bench')], ['colours', 'Change colours, text size and how Juno talks', at('settings', 'yours')], ['settings', 'Open the settings', go('settings')], p.code ? ['chat', 'Go to Chat', () => swap('chat')] : ['code', 'Go to Code', () => swap('code')])
   for (const c of mine.commands) { const own = [c.name, c.text, () => { p.text = c.text; compose(); p.send() }, 'yours'], i = l.findIndex(x => x[0] === c.name); i < 0 ? l.push(own) : l[i] = own }
   if (!p.code) for (const s of plugged) if (!l.some(x => x[0] === s.name)) l.push([s.name, s.about, () => { p.text = `Use the skill “${s.name}”: `; compose(); F.t.focus(); F.t.setSelectionRange(p.text.length, p.text.length) }, 'skill'])
+  for (const c of serverCommands(p)) if (!l.some(x => x[0] === c.cmd)) l.push([c.cmd, c.about, c.prompt ? () => fromServer(p, c) : () => { p.text = `Use the MCP server “${c.name}”: `; compose(); F.t.focus(); F.t.setSelectionRange(p.text.length, p.text.length) }, c.prompt ? c.name : 'server'])
   return l
 }
 // Sends the switches of a chat to the laptop. Before the first message they only count here.
@@ -693,7 +701,7 @@ let slashAt = 0, slashHush = ''
 // The commands that fit what was typed after the /, best first.
 function slashList() { const t = now().text; if (!/^\/[\w-]*$/.test(t) || t === slashHush) return []; const q = t.slice(1).toLowerCase(); return commands().filter(c => c[0].includes(q) || q.length > 2 && c[1].toLowerCase().includes(q)).sort((a, b) => b[0].startsWith(q) - a[0].startsWith(q)) }
 // Shows the list over the message box while a command is being typed.
-function slash() { const l = view === 'talk' ? slashList() : []; F.slash.hidden = !l.length; if (now().text !== F.slash.dataset.t) { if (now().text === '/') call('extras').then(r => { plugged = r.skills.filter(s => s.on) }).catch(() => { }); slashAt = 0; F.slash.dataset.t = now().text } if (!l.length) return; slashAt = Math.min(slashAt, l.length - 1)
+function slash() { const l = view === 'talk' ? slashList() : []; F.slash.hidden = !l.length; if (now().text !== F.slash.dataset.t) { if (now().text === '/') call('extras').then(r => { plugged = r.skills.filter(s => s.on); wired = r.servers.filter(s => s.on); slash() }).catch(() => { }); slashAt = 0; F.slash.dataset.t = now().text } if (!l.length) return; slashAt = Math.min(slashAt, l.length - 1)
   F.slash.replaceChildren(...l.map((c, i) => h('button', { role: 'option', 'aria-selected': String(i === slashAt), onmousedown: e => e.preventDefault(), onclick: () => slashGo(c) }, h('b', {}, '/' + c[0]), h('span', { class: 'soft' }, c[1]), c[3] && h('small', { class: 'soft' }, c[3])))); F.slash.children[slashAt].scrollIntoView({ block: 'nearest' }) }
 // Runs a command and empties the message box.
 function slashGo(c) { now().text = ''; compose(); c[2]() }

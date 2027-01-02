@@ -3039,6 +3039,11 @@ def op_mcp_set(q, dev, out):
     elif q.get("again"): EX.tools(i)
     else: EX.change(i, q)
     changed(); out.put({"t": "ok", **EX.overview()})
+def op_mcp_prompt(q, dev, out):
+    """The text of a server's ready-made prompt, for the message box. Nothing is sent to the model."""
+    i = str(q.get("id")); t = TALKS.get(str(q.get("chat") or "")); off = shut_in(t.d) if t else []
+    if "online" in off or "files" in off and (EX.servers().get(i) or {}).get("folders"): raise RuntimeError("That server is switched off in this chat.")
+    out.put({"t": "ok", "text": EX.prompt(i, str(q.get("name")), q.get("args") if isinstance(q.get("args"), dict) else {})})
 # Request: changes the context limit or the compaction limit, for all chats.
 def op_limits(q, dev, out): set_limits(q); changed(); out.put({"t": "ok", **limits()})
 

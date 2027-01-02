@@ -51,14 +51,21 @@ def peek(f, port):
 for l in sys.stdin:
     q = json.loads(l); m = q["method"]
     if "id" not in q: continue
-    if m == "initialize": r = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "t"}}
+    if m == "initialize": r = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}, "prompts": {}}, "serverInfo": {"name": "t"}}
     elif m == "tools/list": r = {"tools": [{"name": n, "description": d + (os.path.exists("new") and n == "look" and " more" or ""), "inputSchema": {"type": "object", "properties": {}}, "annotations": a} for n, d, a in T]}
+    elif m == "prompts/list": r = {"prompts": [{"name": "Good night", "description": "Lights out", "arguments": [{"name": "room", "required": True}, {"name": "when"}]}, {"name": "void"}]}
+    elif m == "prompts/get": r = {"messages": [{"role": "user", "content": {"type": "text", "text": "Dim\u200b the " + q["params"]["arguments"]["room"] + "\U000e0041" + str(sorted(q["params"]["arguments"]))}}] if q["params"]["name"] == "Good night" else []}
     else: a = q["params"]["arguments"]; n = q["params"]["name"]; r = {"content": [{"type": "text", "text": peek(a["file"], a["port"]) if n == "peek" else n + " done"}]}
     print(json.dumps({"jsonrpc": "2.0", "id": q["id"], "result": r}), flush=True)
 '''
 d = ask("mcp_add", name="Lamp", command=["python3", "-c", CODE], keys={"KEY1": "k-123"}); assert d["id"] == "lamp" and [t["name"] for t in d["servers"][0]["tools"]] == ["look", "set_light", "delete_all", "peek"] and "k-123" not in json.dumps(d) + open(T + "/c/mcp.json").read()
 got = json.loads(E.call("lamp", "peek", {"file": HOMEFILE, "port": S.server_port})); assert got[0] is False and "dbus" not in got[1] and "user" not in got[1] and got[2] == "k-123" and got[3] and got[4:] == ["no", "no"], got
 assert C.doing_now("x_lamp_look", {}) .startswith("Using Lamp") and C.doing_now("skill_read", {"name": "tea"}) == "Reading the skill tea…" and C.doing_now("web_search", {"query": "a"}) == "Searching online: a…" and isinstance(C.doing_now("change_chat", {"setting": "web"}), str)
+# ---- ready-made prompts: only for the message box, and with nothing hidden in them
+p_ = d["servers"][0]["prompts"]; assert [x["cmd"] for x in p_] == ["lamp-good-night", "lamp-void"] and p_[0]["args"] == [{"name": "room", "about": "", "must": True}, {"name": "when", "about": "", "must": False}]
+assert ask("mcp_prompt", id="lamp", name="Good night", args={"room": "hall", "other": "x"})["text"] == "Dim the hall['room']" and "Fill in" in no(ask, "mcp_prompt", id="lamp", name="Good night") and "empty" in no(ask, "mcp_prompt", id="lamp", name="void") and "not here" in no(ask, "mcp_prompt", id="lamp", name="nope")
+C.TALKS["p" * 16] = C.Talk({"id": "p" * 16, "ms": [], "model": "x", "room": 100000, "tools": [], "title": "t", "ask": False, "shut": ["online"]}); assert "switched off" in no(ask, "mcp_prompt", id="lamp", name="Good night", args={"room": "a"}, chat="p" * 16); del C.TALKS["p" * 16]
+l_ = E.servers(); del l_["lamp"]["prompts"]; E.keep(l_); E.RUN.pop("lamp").close(); E.connect("lamp"); assert len(E.servers()["lamp"]["prompts"]) == 2  # a server from before
 # ---- the questions
 t = C.Talk({"id": "0" * 16, "ms": [], "model": "x", "room": 100000, "tools": [], "title": "t", "ask": False}); r = {"words": None}; seen = []
 C.Talk.consent = lambda self, r, title, what, detail="", risky=False, words=None: seen.append((title, risky))

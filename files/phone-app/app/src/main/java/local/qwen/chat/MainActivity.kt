@@ -68,6 +68,7 @@ class Pane(val m: Model, val code: Boolean) {
     var shut by mutableStateOf(setOf<String>()); var leave by mutableStateOf("lock"); val secret get() = "private" in shut
     var askFirst by mutableStateOf(true); var plan by mutableStateOf(false)
     var past by mutableStateOf(listOf<Past>()); var search by mutableStateOf(""); var pastNote by mutableStateOf("")
+    /** A server's ready-made prompt that is being filled in. */ var fill by mutableStateOf<Fill?>(null)
     var text by mutableStateOf(""); var photo by mutableStateOf<ByteArray?>(null); private var original: Uri? = null; private var up = ""; private var ext = ""; var photoInfo by mutableStateOf(""); var progress by mutableStateOf(""); var saving by mutableStateOf(""); var shape by mutableStateOf("")  // not empty: what you write is a picture to make
     val docs = mutableStateListOf<Doc>()  // files from this phone that go with the next message
     val waiting get() = asks.size + forms.size > 0

@@ -46,7 +46,7 @@ Many tools for local models show a spinner or a wall of logs. In Juno, one star 
 - **Manages its models.** Load, unload, download and delete them in the app, on the laptop or the phone.
 - **Answers in your style.** Creative, Balanced or Precise for each chat, or your own temperature.
 - **Takes skills and MCP servers.** Find them in the app or paste a link. NVIDIA's SkillSpector scans each skill before you install it, and a server's program runs in a box without your files. One comes with Juno: [humanizer](skills/humanizer/SKILL.md), which makes a text sound less like AI. Tools that do more than read ask first.
-- **Has commands.** Type `/` for everything Juno can do, such as `/private`, `/offline` or `/compact`, and add your own.
+- **Has commands.** Type `/` for everything Juno can do, such as `/private`, `/offline` or `/compact`, and add your own. Skills and MCP servers get commands too.
 - **Changes its settings when you say so.** “Don't look anything up” takes the chat offline. Going back to less strict needs your fingerprint or passphrase.
 - **Looks the way you like.** Eight themes, or any colour for the background, your bubbles, the star and the buttons. You also choose the text size and how Juno talks.
 - **Has a test bench.** One model or all of them get random tasks on practice websites and apps, such as booking a hotel or sorting files, on screen or silently, with a scoreboard at the end.

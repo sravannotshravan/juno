@@ -45,7 +45,7 @@ H('The ideas behind it')
 L('**Local by default.** Models, chats, files and pictures stay on the laptop. Chapter 13 lists exactly what goes out.','**One model at a time.** 8 GB of graphics memory doesn’t hold two.','**The laptop is the single source of truth.** Phone and laptop show the same chats because neither keeps its own.','**Safety is code, not a request in the prompt.** A model can forget an instruction. It can’t skip a function that has to return yes first.','**Nothing the model reads is an order.** Pages, mail, files and text on the screen are treated as untrusted.','**Every change can be undone.** The setup keeps its last 20 versions and goes back by itself when a change breaks it.')
 H('The hardware it is built for')
 T(['Part','This laptop'],[['Model','ASUS TUF Gaming A14 FA401WV, Ryzen AI 9 HX 370'],['Graphics','NVIDIA RTX 4060 Laptop with 8 GB'],['Memory','32 GB, of which 30 GB can be used'],['System','Ubuntu 26.04, GNOME 50, Wayland']],[25,75])
-SM('This guide was written on 27 December 2026 and brought up to date on 2 January 2027, from the source code of phone app 5.1. Where it gives a measured number, chapter 17 says how it was measured.')
+SM('This guide was written on 27 December 2026 and brought up to date on 2 January 2027, from the source code of phone app 5.2. Where it gives a measured number, chapter 17 says how it was measured.')
 
 C('The whole system')
 b=box(10,8,220,56,'Phone app',['Kotlin and Compose'],'p')+box(260,8,220,56,'Laptop window',['HTML, CSS, JavaScript'],'p')+box(510,8,200,56,'Other apps',['OpenCode, OpenSky, Zed'],'p')
