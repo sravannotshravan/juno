@@ -302,6 +302,7 @@ def sharing_command(c):
 def final_command(c, d=None):
     """What a command would do that can't be taken back, or share, in words, or None. Also looks into a script that it runs."""
     c = str(c or ""); m = FINAL.search(c)
+    if s := EX.flagged(c, d): return f"It uses the skill {s}, which SkillSpector advises against."
     if not m and (why := sharing_command(c)): return why
     if m: return f"It uses “{qm.one_line(m[0], 40)}”, which can delete, change or send things for good."
     here = lambda p: os.path.join(d or HOME, os.path.expanduser(p.strip("'\"")))
@@ -3004,7 +3005,7 @@ def op_skill_find(q, dev, out): out.put({"t": "ok", "list": EX.market(qm.one_lin
 # Request: gets one skill, scans it and shows it. Nothing is installed yet.
 def op_skill_look(q, dev, out): out.put({"t": "ok", **EX.look(q.get("from"))})
 # Request: installs the skill that was just shown.
-def op_skill_add(q, dev, out): n = EX.install(q.get("key")); changed(); out.put({"t": "ok", "name": n})
+def op_skill_add(q, dev, out): n = EX.install(q.get("key"), q.get("sure")); changed(); out.put({"t": "ok", **({"name": n} if n else {"again": True})})
 # Request: switches a skill on or off, or removes it.
 def op_skill_set(q, dev, out): EX.remove(str(q.get("name"))) if q.get("remove") else EX.switch(str(q.get("name")), q.get("on")); changed(); out.put({"t": "ok", **EX.overview()})
 # Request: servers in the official list that fit some words.

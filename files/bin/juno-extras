@@ -102,7 +102,7 @@ def scan(d):
     try:
         subprocess.run([SPECTOR, "scan", d, "--no-llm", "--format", "json", "--output", o], capture_output=True, timeout=90, env={k: v for k, v in os.environ.items() if not re.search(r"KEY|TOKEN|SECRET|PASS", k)}); r = json.load(open(o)); a = r["risk_assessment"]
         state = "bad" if a.get("recommendation") == "DO_NOT_INSTALL" or a.get("severity") == "CRITICAL" else "fine" if a.get("severity") in ("LOW", "NONE", "SAFE") and a.get("max_issue_severity") not in ("HIGH", "CRITICAL") else "careful"
-        return {"state": state, "score": a.get("score"), "say": {"bad": "SkillSpector says: do not install.", "careful": "SkillSpector found things to look at.", "fine": "SkillSpector found nothing serious."}[state], "issues": [{"what": one(i.get("pattern") or i.get("category"), 80), "level": str(i.get("severity") or "").lower(), "where": one((i.get("location") or {}).get("file"), 120) + (f", line {i['location']['start_line']}" if (i.get("location") or {}).get("start_line") else ""), "text": one(i.get("finding"), 160)} for i in sorted(r.get("issues") or [], key=lambda i: ["CRITICAL", "HIGH", "MEDIUM", "LOW"].index(i.get("severity")) if i.get("severity") in ("CRITICAL", "HIGH", "MEDIUM", "LOW") else 9)[:30]]}
+        return {"state": state, "score": a.get("score"), "critical": sum(i.get("severity") == "CRITICAL" for i in r.get("issues") or []), "say": {"bad": "SkillSpector says: do not install.", "careful": "SkillSpector found things to look at.", "fine": "SkillSpector found nothing serious."}[state], "issues": [{"what": one(i.get("pattern") or i.get("category"), 80), "level": str(i.get("severity") or "").lower(), "where": one((i.get("location") or {}).get("file"), 120) + (f", line {i['location']['start_line']}" if (i.get("location") or {}).get("start_line") else ""), "text": one(i.get("finding"), 160)} for i in sorted(r.get("issues") or [], key=lambda i: ["CRITICAL", "HIGH", "MEDIUM", "LOW"].index(i.get("severity")) if i.get("severity") in ("CRITICAL", "HIGH", "MEDIUM", "LOW") else 9)[:30]]}
     except (OSError, subprocess.SubprocessError, ValueError, KeyError): return {"state": "none", "score": None, "say": "SkillSpector could not check this skill.", "issues": []}
     finally:
         with contextlib.suppress(OSError): os.remove(o)
@@ -142,13 +142,15 @@ def look(t):
         for old in [x for x, w in WAIT.items() if w["at"] < time.time() - 3600]: shutil.rmtree(f"{BASE}/waiting/{old}", ignore_errors=True); WAIT.pop(old)
         WAIT[k] = {"at": time.time(), "name": n, "about": h.get("description", ""), "id": f"{repo}{'@' + ref if ref else ''}:{path or '.' * whole}", "commit": tr["commit"], "digest": digest(d), "scan": s}
     return {"key": k, "name": n, "about": h.get("description", ""), "from": f"github.com/{repo}" + (", without tests and hidden files" if less else ""), "files": [{"name": p, "size": x[0]} for p, x in sorted(f.items())], "text": t[:30000], "scan": s, "runs": [p for p in f if re.search(r"\.(?:py|sh|js|ts|rb|pl|bash)$", p)]}
-def install(k):
-    """Installs a skill that was looked at just before. What SkillSpector warns against most strongly is refused."""
+def install(k, sure=0):
+    """Installs a skill that was looked at just before. What SkillSpector advises against needs two OKs of the user, one after the other: sure is 1 for the first, which installs nothing and gives back nothing, and 2 for the second."""
     with LOCK:
         w = WAIT.get(str(k)); d = f"{BASE}/waiting/{k}"
         if not w or not os.path.isdir(d): raise RuntimeError("Look at the skill again first.")
         if digest(d) != w["digest"]: raise RuntimeError("The skill changed after it was checked. Nothing was installed.")
-        if w["scan"]["state"] == "bad": raise RuntimeError("SkillSpector advises against this skill, so Juno doesn't install it.")
+        if w["scan"]["state"] == "bad":
+            if sure == 1: w["sure"] = time.time(); return None
+            if sure != 2 or not .5 < time.time() - w.get("sure", 0) < 600: raise RuntimeError("SkillSpector advises against this skill, so it needs two OKs.")
         l = load(BASE + "/skills.json", {}); n = w["name"]
         if n in l and l[n]["id"] != w["id"]: raise RuntimeError(f"There is another skill called {n}. Remove that one first.")
         os.makedirs(BASE + "/skills", mode=0o700, exist_ok=True); shutil.rmtree(f"{BASE}/skills/{n}", ignore_errors=True); os.replace(d, f"{BASE}/skills/{n}"); l[n] = {"id": w["id"], "about": w["about"], "commit": w["commit"], "digest": w["digest"], "on": True, "score": w["scan"]["score"], "state": w["scan"]["state"]}; save(BASE + "/skills.json", l); WAIT.pop(k); return n
@@ -171,6 +173,9 @@ def remove(n):
         l = load(BASE + "/skills.json", {})
         if n not in l: raise RuntimeError("Only skills that were added in Juno can be removed here.")
         l.pop(n); save(BASE + "/skills.json", l); shutil.rmtree(f"{BASE}/skills/{slug(n)}", ignore_errors=True)
+def flagged(c, d=""):
+    """The installed skill that the scan advises against and that a command uses, or none. Its programs ask twice, whatever is set."""
+    c = re.sub(r"~(?=/)|\$HOME\b|\$\{HOME\}", HOME, str(c)) + "\n" + os.path.realpath(d or "/") + "/"; return next((n for n, x in installed().items() if x["state"] == "bad" and (x["dir"] + "/" in c or os.path.realpath(x["dir"]) + "/" in c or re.search(re.escape(x["dir"]) + r"(?![\w-])", c))), None)
 # What the model is told at the start: the name of each skill, and when to use it.
 def brief(): l = [(n, x) for n, x in installed().items() if x["on"]][:30]; return "\n".join(f"- {n}: {one(x['about'], 260)}" for n, x in l)
 def read(n, file=""):
